@@ -1,0 +1,83 @@
+# World-Class File-by-File Audit Checkpoint (2026-12-25)
+
+- **Base commit**: `dfc97d6` (local branch `kredit-fixes`, **never push to `origin`**)
+- **Total tracked files in scope**: `1,458` (exact mapping in [manifest.json](manifest.json))
+- **Audit shards**: `26` divided into `5` resumable waves under `shards/`
+- **Remediation batches**: `7` planned under `batches/` (generated after all 26 shards finish)
+
+## How to Resume (if credits run out)
+
+1. Open this file (`docs/audits/2026-12-25-worldclass-audit/INDEX.md`) and find the first `[ ] pending` shard or batch below.
+2. Each completed shard is already saved atomically to `shards/<shard>.json` and `shards/<shard>.md` and committed locally on `kredit-fixes`.
+3. Ask the next session: *"Resume the 2026-12-25 world-class audit from `docs/audits/2026-12-25-worldclass-audit/INDEX.md`."*
+4. Completed shards are skipped automatically; only remaining pending or failed shards run.
+
+## Baseline Checks (`dfc97d6`)
+
+See [baseline-checks.md](baseline-checks.md) for full details.
+
+- [x] `go test ./...` — Passed (all packages green)
+- [x] `golangci-lint run --timeout=5m ./...` — Printed `0 issues.` then timed out (exit 4)
+- [x] `go test -race ./internal/collections ./internal/credit ./internal/payments ./internal/reports` — Passed
+- [x] `pnpm run audit` — Passed (`repository-audit`, `legal-publication-check`, `product-contract-sync`, `frontend-api-coverage`, `content-audit`)
+- [x] `pnpm --dir web check` — Passed (`0 errors, 0 warnings`)
+- [x] `pnpm --dir web lint` — Passed (eslint + prettier clean)
+- [x] `bash scripts/api-lint.sh` — Valid with `409 warnings` (incl. `info-license`, `no-ambiguous-paths` on `/ops/team/roles/{assignmentID}` vs `/ops/team/{userID}/roles`)
+- [x] `bash scripts/phase6-governance-test.sh` — Passed
+- [x] `python3 scripts/phase6-context-audit.py` — Passed
+- [x] `bash scripts/readme-conformance.sh` — Passed
+- [x] `bash scripts/sub-processor-check-test.sh` — Passed
+- [x] `bash scripts/sub-processor-check.sh` — Passed
+- [x] `bash scripts/implementation-plan-conformance-test.sh` — Passed
+- [x] `bash scripts/load-env-test.sh` — Passed
+- [x] `bash scripts/deploy-gate-test.sh` — Passed
+- [x] `bash scripts/security.sh` — Completed (all 5 scanners skipped: `govulncheck`/`gosec`/`osv-scanner`/`trivy` missing, `staticcheck` incompatible with Go toolchain)
+- [x] `bash scripts/supply-chain-pin-check.sh` — Passed baseline ratchet (`5 unpinned reference(s) remaining`)
+
+## Audit Shards (26 Shards / 5 Waves)
+
+### Wave 1 — Core Backend & Money Entrypoints
+- [ ] `01_cmd_all` (20 files, 2,464 lines) — pending
+- [ ] `02_internal_web_core` (34 files, 6,174 lines) — pending
+- [ ] `03_internal_web_handlers` (34 files, 8,224 lines) — pending
+- [ ] `05_internal_collections` (34 files, 6,930 lines) — pending
+- [ ] `06_internal_providers` (36 files, 4,735 lines) — pending
+
+### Wave 2 — Financial Core, Auth & Tenancy
+- [ ] `07_internal_money_core` (40 files, 7,355 lines) — pending
+- [ ] `08_internal_money_workflows` (40 files, 8,068 lines) — pending
+- [ ] `09_internal_auth_access_tenancy` (44 files, 6,734 lines) — pending
+- [ ] `10_internal_buyers_mandates_onboarding` (41 files, 7,120 lines) — pending
+- [ ] `11_internal_platform_ops_config` (57 files, 8,889 lines) — pending
+
+### Wave 3 — DB, RLS, Jobs, Infra & Scripts
+- [ ] `12_internal_db_jobs_reliability` (58 files, 6,946 lines) — pending
+- [ ] `14_db_migrations_early` (120 files, 7,332 lines) — pending
+- [ ] `15_db_migrations_recent_and_roles` (105 files, 5,793 lines) — pending
+- [ ] `23_infra_ci_root_config` (54 files, 6,267 lines) — pending
+- [ ] `24_scripts_all` (69 files, 4,674 lines) — pending
+
+### Wave 4 — Frontend SvelteKit & OpenAPI
+- [ ] `16_web_core_and_lib_1` (75 files, 13,470 lines) — pending
+- [ ] `17_web_lib_2` (50 files, 4,727 lines) — pending
+- [ ] `18_web_routes_public_auth_admin` (106 files, 16,907 lines) — pending
+- [ ] `19_web_routes_workspace_1` (18 files, 4,818 lines) — pending
+- [ ] `20_web_routes_workspace_2` (19 files, 5,536 lines) — pending
+- [ ] `22_api_openapi` (4 files, 11,760 lines) — pending
+
+### Wave 5 — Tests, Comms/Misc & Documentation
+- [ ] `04_internal_web_tests` (38 files, 3,587 lines) — pending
+- [ ] `13_internal_comms_docs_misc` (74 files, 9,455 lines) — pending
+- [ ] `21_web_tests_and_support` (44 files, 6,559 lines) — pending
+- [ ] `25_docs_active` (182 files, 20,678 lines) — pending
+- [ ] `26_docs_historical_audits` (62 files, 502,669 lines) — pending
+
+## Remediation Batches (Synthesized After Wave 5)
+
+- [ ] `batches/01-security-and-auth.md` — pending synthesis
+- [ ] `batches/02-financial-and-collections.md` — pending synthesis
+- [ ] `batches/03-tenant-isolation-and-sql-rls.md` — pending synthesis
+- [ ] `batches/04-backend-reliability-and-concurrency.md` — pending synthesis
+- [ ] `batches/05-frontend-svelte-ux-and-a11y.md` — pending synthesis
+- [ ] `batches/06-openapi-infra-ci-and-scripts.md` — pending synthesis
+- [ ] `batches/07-tests-docs-and-worldclass-polish.md` — pending synthesis
