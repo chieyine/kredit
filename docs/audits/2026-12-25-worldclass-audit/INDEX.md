@@ -51,11 +51,11 @@ See [baseline-checks.md](baseline-checks.md) for full details.
 - [x] `11_internal_platform_ops_config` (57/57 files, 8,889 lines) — 28 findings (`C=0 H=6 M=10 L=12`) — [md](shards/11_internal_platform_ops_config.md) / [json](shards/11_internal_platform_ops_config.json)
 
 ### Wave 3 — DB, RLS, Jobs, Infra & Scripts
-- [ ] `12_internal_db_jobs_reliability` (58 files, 6,946 lines) — pending
-- [ ] `14_db_migrations_early` (120 files, 7,332 lines) — pending
-- [ ] `15_db_migrations_recent_and_roles` (105 files, 5,793 lines) — pending
-- [ ] `23_infra_ci_root_config` (54 files, 6,267 lines) — pending
-- [ ] `24_scripts_all` (69 files, 4,674 lines) — pending
+- [x] `12_internal_db_jobs_reliability` (58/58 files, 6,946 lines) — 18 findings (`C=0 H=5 M=9 L=4`) — [md](shards/12_internal_db_jobs_reliability.md) / [json](shards/12_internal_db_jobs_reliability.json)
+- [x] `14_db_migrations_early` (120/120 files, 7,332 lines) — 21 findings (`C=0 H=6 M=9 L=6`) — [md](shards/14_db_migrations_early.md) / [json](shards/14_db_migrations_early.json)
+- [x] `15_db_migrations_recent_and_roles` (105/105 files, 5,793 lines) — 29 findings (`C=0 H=10 M=14 L=5`) — [md](shards/15_db_migrations_recent_and_roles.md) / [json](shards/15_db_migrations_recent_and_roles.json)
+- [x] `23_infra_ci_root_config` (54/54 files, 6,267 lines) — 22 findings (`C=1 H=7 M=10 L=4`) — [md](shards/23_infra_ci_root_config.md) / [json](shards/23_infra_ci_root_config.json)
+- [x] `24_scripts_all` (69/69 files, 4,674 lines) — 30 findings (`C=0 H=5 M=14 L=11`) — [md](shards/24_scripts_all.md) / [json](shards/24_scripts_all.json)
 
 ### Wave 4 — Frontend SvelteKit & OpenAPI
 - [ ] `16_web_core_and_lib_1` (75 files, 13,470 lines) — pending
