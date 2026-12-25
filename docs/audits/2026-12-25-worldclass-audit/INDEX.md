@@ -44,11 +44,11 @@ See [baseline-checks.md](baseline-checks.md) for full details.
 - [x] `06_internal_providers` (36/36 files, 4,735 lines) — 38 findings (`C=0 H=4 M=22 L=12`) — [md](shards/06_internal_providers.md) / [json](shards/06_internal_providers.json)
 
 ### Wave 2 — Financial Core, Auth & Tenancy
-- [ ] `07_internal_money_core` (40 files, 7,355 lines) — pending
-- [ ] `08_internal_money_workflows` (40 files, 8,068 lines) — pending
-- [ ] `09_internal_auth_access_tenancy` (44 files, 6,734 lines) — pending
-- [ ] `10_internal_buyers_mandates_onboarding` (41 files, 7,120 lines) — pending
-- [ ] `11_internal_platform_ops_config` (57 files, 8,889 lines) — pending
+- [x] `07_internal_money_core` (40/40 files, 7,355 lines) — 25 findings (`C=0 H=5 M=12 L=8`) — [md](shards/07_internal_money_core.md) / [json](shards/07_internal_money_core.json)
+- [x] `08_internal_money_workflows` (40/40 files, 8,068 lines) — 29 findings (`C=0 H=8 M=13 L=8`) — [md](shards/08_internal_money_workflows.md) / [json](shards/08_internal_money_workflows.json)
+- [x] `09_internal_auth_access_tenancy` (44/44 files, 6,734 lines) — 21 findings (`C=0 H=5 M=12 L=4`) — [md](shards/09_internal_auth_access_tenancy.md) / [json](shards/09_internal_auth_access_tenancy.json)
+- [x] `10_internal_buyers_mandates_onboarding` (41/41 files, 7,120 lines) — 37 findings (`C=0 H=12 M=16 L=9`) — [md](shards/10_internal_buyers_mandates_onboarding.md) / [json](shards/10_internal_buyers_mandates_onboarding.json)
+- [x] `11_internal_platform_ops_config` (57/57 files, 8,889 lines) — 28 findings (`C=0 H=6 M=10 L=12`) — [md](shards/11_internal_platform_ops_config.md) / [json](shards/11_internal_platform_ops_config.json)
 
 ### Wave 3 — DB, RLS, Jobs, Infra & Scripts
 - [ ] `12_internal_db_jobs_reliability` (58 files, 6,946 lines) — pending
