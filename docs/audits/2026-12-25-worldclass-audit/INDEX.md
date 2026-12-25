@@ -37,11 +37,11 @@ See [baseline-checks.md](baseline-checks.md) for full details.
 ## Audit Shards (26 Shards / 5 Waves)
 
 ### Wave 1 — Core Backend & Money Entrypoints
-- [ ] `01_cmd_all` (20 files, 2,464 lines) — pending
-- [ ] `02_internal_web_core` (34 files, 6,174 lines) — pending
-- [ ] `03_internal_web_handlers` (34 files, 8,224 lines) — pending
-- [ ] `05_internal_collections` (34 files, 6,930 lines) — pending
-- [ ] `06_internal_providers` (36 files, 4,735 lines) — pending
+- [x] `01_cmd_all` (20/20 files, 2,464 lines) — 20 findings (`C=0 H=3 M=8 L=9`) — [md](shards/01_cmd_all.md) / [json](shards/01_cmd_all.json)
+- [x] `02_internal_web_core` (34/34 files, 6,174 lines) — 21 findings (`C=0 H=6 M=9 L=6`) — [md](shards/02_internal_web_core.md) / [json](shards/02_internal_web_core.json)
+- [x] `03_internal_web_handlers` (34/34 files, 8,224 lines) — 17 findings (`C=0 H=4 M=10 L=3`) — [md](shards/03_internal_web_handlers.md) / [json](shards/03_internal_web_handlers.json)
+- [x] `05_internal_collections` (34/34 files, 6,930 lines) — 19 findings (`C=1 H=5 M=7 L=6`) — [md](shards/05_internal_collections.md) / [json](shards/05_internal_collections.json)
+- [x] `06_internal_providers` (36/36 files, 4,735 lines) — 38 findings (`C=0 H=4 M=22 L=12`) — [md](shards/06_internal_providers.md) / [json](shards/06_internal_providers.json)
 
 ### Wave 2 — Financial Core, Auth & Tenancy
 - [ ] `07_internal_money_core` (40 files, 7,355 lines) — pending
