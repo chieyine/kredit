@@ -85,12 +85,28 @@ func (s *PostgresStore) Create(ctx context.Context, input CreateInput) (Claim, e
 	if input.PaidAt.After(now.Add(5 * time.Minute)) {
 		return Claim{}, errors.New("payment date cannot be in the future")
 	}
+	// The obligation lock above serializes this check. A repeated or often
+	// unconfirmed report is still saved for the supplier to review, but it no
+	// longer holds back collection.
+	reference := payments.NormalizeReference(input.TransferReference)
+	var used, repeated bool
+	var unconfirmed int
+	if err = tx.QueryRow(ctx, `WITH earlier AS (SELECT state,hold_expires_at,upper(regexp_replace(transfer_reference,'[^A-Za-z0-9]','','g'))=$2 AND $2<>'' same FROM app.payment_claims WHERE obligation_id=$1::uuid)
+ SELECT COALESCE(bool_or(same AND (state='confirmed' OR state='pending' AND hold_expires_at>now())),false) OR EXISTS(SELECT 1 FROM app.payments WHERE obligation_id=$1::uuid AND state='recognized' AND $2<>'' AND upper(regexp_replace(COALESCE(provider_reference,''),'[^A-Za-z0-9]','','g'))=$2),
+ COALESCE(bool_or(same AND (state IN ('rejected','expired') OR state='pending' AND hold_expires_at<=now())),false),
+ count(*) FILTER(WHERE state IN ('rejected','expired') OR state='pending' AND hold_expires_at<=now()) FROM earlier`, input.ObligationID, reference).Scan(&used, &repeated, &unconfirmed); err != nil {
+		return Claim{}, err
+	}
+	if used {
+		return Claim{}, ErrReferenceUsed
+	}
+	hold := !repeated && unconfirmed < maxUnconfirmedClaims
 	var claim Claim
 	err = tx.QueryRow(ctx, `INSERT INTO app.payment_claims
   (id,obligation_id,buyer_user_id,supplier_organization_id,amount_kobo,currency,paid_at,source_account_masked,transfer_reference,evidence_document_id,hold_expires_at,idempotency_key)
-  VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,NULLIF($8,''),$9,NULLIF($10,'')::uuid,$11,$12)
+  VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,NULLIF($8,''),$9,NULLIF($10,'')::uuid,CASE WHEN $13 THEN $11::timestamptz ELSE now()+interval '1 microsecond' END,$12)
   RETURNING id::text,obligation_id::text,buyer_user_id::text,supplier_organization_id::text,amount_kobo,currency,paid_at,COALESCE(source_account_masked,''),transfer_reference,COALESCE(evidence_document_id::text,''),state,hold_expires_at,COALESCE(reviewed_by::text,''),COALESCE(review_reason,''),COALESCE(payment_id::text,''),created_at,reviewed_at`,
-		identifier.New(), input.ObligationID, input.BuyerUserID, supplier, int64(input.AmountKobo), currency, input.PaidAt, input.SourceAccountMasked, input.TransferReference, input.EvidenceDocumentID, now.Add(24*time.Hour), input.IdempotencyKey).Scan(claimFields(&claim)...)
+		identifier.New(), input.ObligationID, input.BuyerUserID, supplier, int64(input.AmountKobo), currency, input.PaidAt, input.SourceAccountMasked, input.TransferReference, input.EvidenceDocumentID, now.Add(24*time.Hour), input.IdempotencyKey, hold).Scan(claimFields(&claim)...)
 	if err != nil {
 		return Claim{}, err
 	}

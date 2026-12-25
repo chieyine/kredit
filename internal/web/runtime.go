@@ -50,6 +50,7 @@ import (
 	"kredit/internal/tradelines"
 	"kredit/internal/usercontrol"
 	"kredit/internal/whatsapp"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -493,7 +494,11 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 	if cfg.PilotMaxActiveExposureKobo > 0 {
 		creditStore.SetMaxActiveExposure(ledger.Money(cfg.PilotMaxActiveExposureKobo))
 	}
-	readinessReport := readiness.Evaluate(cfg)
+	savedWhatsApp, connectorErr := notifications.ResolveConnector(context.Background(), platformSettingsStore, notifications.ChannelWhatsApp)
+	if connectorErr != nil {
+		slog.Default().Error("saved WhatsApp connection could not be read for the readiness report")
+	}
+	readinessReport := readiness.EvaluateWith(cfg, savedWhatsApp)
 	tracer := observability.NewNoopTracer()
 	if cfg.Environment != "development" {
 		if configuredTracer, err := observability.NewTracer(context.Background(), cfg.OTelEndpoint, "kredit-api"); err == nil {

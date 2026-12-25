@@ -142,8 +142,9 @@ func (p *PostgresProvider) CreateAuthorizationSession(ctx context.Context, input
 	}
 	var saved []byte
 	// Reuse only mandates explicitly scoped to the same supplier, with enough
-	// unused capacity and a validity period covering the requested horizon.
-	err = tx.QueryRow(ctx, `SELECT metadata FROM app.payment_mandates m WHERE provider=$1 AND buyer_subject_id=$2::uuid AND supplier_organization_id=NULLIF($4,'')::uuid AND state IN ('active','pending') AND metadata->>'variable'='true' AND amount_ceiling_kobo >= $3 AND (ends_at IS NULL OR ends_at >= $5) AND (starts_at IS NULL OR starts_at <= now()) AND amount_ceiling_kobo-COALESCE((SELECT SUM(a.succeeded_amount_kobo) FROM app.collection_attempts a JOIN app.collection_reservations r ON r.id=a.reservation_id WHERE r.mandate_id=m.id),0)-COALESCE((SELECT SUM(reserved_amount_kobo) FROM app.collection_reservations r WHERE r.mandate_id=m.id AND r.state IN ('PROCESSING','COMPLETED')),0) >= $3 ORDER BY created_at DESC LIMIT 1`, p.name, input.BusinessID, input.AmountCeiling, input.SupplierOrganizationID, input.RequiredUntil).Scan(&saved)
+	// capacity left after every debt and credit line that already relies on
+	// them, and a validity period covering the requested horizon.
+	err = tx.QueryRow(ctx, `SELECT metadata FROM app.payment_mandates m WHERE provider=$1 AND buyer_subject_id=$2::uuid AND supplier_organization_id=NULLIF($4,'')::uuid AND state IN ('active','pending') AND metadata->>'variable'='true' AND amount_ceiling_kobo >= $3 AND (ends_at IS NULL OR ends_at >= $5) AND (starts_at IS NULL OR starts_at <= now()) AND app.mandate_unused_capacity(m.id) >= $3 ORDER BY created_at DESC LIMIT 1`, p.name, input.BusinessID, input.AmountCeiling, input.SupplierOrganizationID, input.RequiredUntil).Scan(&saved)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Mandate{}, err
 	}

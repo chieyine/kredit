@@ -38,6 +38,7 @@ kredit_app app.collection_attempts insert,select,update
 kredit_app app.collection_events insert,select
 kredit_app app.collection_notice_acknowledgements insert,select
 kredit_app app.collection_provider_events insert,select,update
+kredit_app app.collection_rechecks select
 kredit_app app.collection_reservations insert,select,update
 kredit_app app.collection_settlement_routes insert,select
 kredit_app app.consumer_events insert,select
@@ -188,6 +189,7 @@ kredit_worker app.collection_attempts insert,select,update
 kredit_worker app.collection_events insert,select
 kredit_worker app.collection_notice_acknowledgements select
 kredit_worker app.collection_provider_events insert,select,update
+kredit_worker app.collection_rechecks select
 kredit_worker app.collection_reservations insert,select,update
 kredit_worker app.collection_settlement_routes insert,select
 kredit_worker app.consumer_events insert,select
@@ -227,7 +229,7 @@ kredit_worker app.idempotency_records insert,select,update
 kredit_worker app.identity_consents insert,select,update
 kredit_worker app.invoice_billing_approvals select
 kredit_worker app.job_dead_letters insert,select,update
-kredit_worker app.legal_holds insert,select,update
+kredit_worker app.legal_holds select
 kredit_worker app.mandate_authorization_intents select
 kredit_worker app.mandate_events insert,select,update
 kredit_worker app.mandates insert,select,update
@@ -257,10 +259,10 @@ kredit_worker app.payments insert,select,update
 kredit_worker app.persons insert,select,update
 kredit_worker app.pilot_limit_configs insert,select,update
 kredit_worker app.platform_governance select
-kredit_worker app.platform_role_assignments insert,select,update
+kredit_worker app.platform_role_assignments select
 kredit_worker app.platform_settings select
 kredit_worker app.platform_settings_history select
-kredit_worker app.platform_suspensions insert,select,update
+kredit_worker app.platform_suspensions select
 kredit_worker app.privacy_exports insert,select,update
 kredit_worker app.privacy_request_events insert,select,update
 kredit_worker app.privacy_requests insert,select,update
@@ -276,7 +278,7 @@ kredit_worker app.relationship_consents select
 kredit_worker app.release_evidence insert,select,update
 kredit_worker app.repayment_schedules insert,select,update
 kredit_worker app.request_rate_limits insert,select,update
-kredit_worker app.risk_holds insert,select,update
+kredit_worker app.risk_holds select
 kredit_worker app.runtime_process_instances delete,insert,select,update
 kredit_worker app.schedule_items insert,select,update
 kredit_worker app.seller_settlement_receipts select

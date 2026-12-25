@@ -96,6 +96,9 @@ func (s *Server) requestAccountRecovery(w http.ResponseWriter, r *http.Request) 
 	id, _ := s.runtime.UserControl.RequestRecovery(r.Context(), in.Identifier, in.Channel, s.clientIP(r))
 	if id != "" {
 		if req, err := s.runtime.UserControl.Recovery(r.Context(), id); err == nil {
+			// Send to the contact named in this request, which can differ from the
+			// one that opened it.
+			req.RequestedChannel = strings.ToLower(strings.TrimSpace(in.Channel))
 			if err := s.runtime.UserControl.SendRecoveryInstructions(r.Context(), req, ""); err != nil {
 				s.logger.Error("recovery instruction delivery failed")
 			}

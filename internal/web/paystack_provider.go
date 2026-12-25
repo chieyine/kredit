@@ -61,7 +61,7 @@ func (r *Runtime) handlePaystackNotice(ctx context.Context, args jobs.ProviderWe
 		return errors.New("unverified provider notice")
 	}
 	var notice paystack.Notice
-	if json.Unmarshal(args.Payload, &notice) != nil || notice.Type != "charge.success" || notice.Reference == "" {
+	if json.Unmarshal(args.Payload, &notice) != nil || (notice.Type != "charge.success" && !providerMoneyReturn(notice.Type)) || notice.Reference == "" {
 		return errors.New("invalid payment notice")
 	}
 	var id, org string
@@ -78,6 +78,9 @@ func (r *Runtime) handlePaystackNotice(ctx context.Context, args jobs.ProviderWe
 	attempt, ok := reader.GetAttemptContext(ctx, id)
 	if !ok || attempt.Provider != args.Provider {
 		return errors.New("payment belongs to another collection account")
+	}
+	if providerMoneyReturn(notice.Type) {
+		return r.reviewMoneyReturn(ctx, attempt, notice.Type)
 	}
 	_, err := r.Collections.Reconcile(ctx, id)
 	return err

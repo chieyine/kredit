@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"kredit/internal/consumer"
 	"kredit/internal/mandates"
 	"kredit/internal/referrals"
@@ -14,6 +15,8 @@ import (
 	"kredit/internal/config"
 	"kredit/internal/db"
 	"kredit/internal/jobs"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // EnqueueCollectionWork discovers work independently of frontend activity.
@@ -27,72 +30,132 @@ func (r *Runtime) EnqueueCollectionWork(ctx context.Context, cfg config.Config) 
 	if err := r.enqueueTenantCollectionPages(ctx, `SELECT resource_id,organization_id::text FROM app.collection_attempt_work_page($1,100)`, jobs.OpReconcileProvider); err != nil {
 		return err
 	}
-	if err := (&consumer.Store{Pool: r.Database.Raw()}).EnqueueReminders(ctx); err != nil {
-		return err
+	// The remaining steps are independent. One failing must not stop the others,
+	// and only the policy and the pre-debit notices may hold back new debits.
+	var failed []error
+	step := func(name string, err error) bool {
+		if err != nil {
+			failed = append(failed, fmt.Errorf("%s: %w", name, err))
+		}
+		return err == nil
 	}
-	if err := (&referrals.Store{Pool: r.Database.Raw()}).Refresh(ctx); err != nil {
-		return err
-	}
+	step("customer reminders", (&consumer.Store{Pool: r.Database.Raw()}).EnqueueReminders(ctx))
+	step("referrals", (&referrals.Store{Pool: r.Database.Raw()}).Refresh(ctx))
 	if r.FeeBilling != nil {
-		rows, err := r.Database.Raw().Query(ctx, `SELECT organization_id::text FROM app.fee_billing_work()`)
+		step("fee billing", r.enqueueFeeBilling(ctx))
+	}
+	if r.PlatformOps != nil {
+		step("financial reviews", r.PlatformOps.RefreshFinancialReviews(ctx))
+	}
+	step("collection rechecks", r.enqueueCollectionRechecks(ctx))
+	policy := businesspolicy.Defaults(cfg)
+	policyKnown := true
+	if r.BusinessPolicies != nil {
+		snapshot, err := r.BusinessPolicies.Read(ctx)
+		if policyKnown = step("business policy", err); policyKnown {
+			policy = snapshot.Values
+		}
+	}
+	noticesReady := true
+	if cfg.RealCollections || cfg.MonoSweepEnabled {
+		_, err := r.Database.Raw().Exec(ctx, `SELECT app.enqueue_pre_debit_notices()`)
+		noticesReady = step("pre-debit notices", err)
+	}
+	_, err := r.Database.Raw().Exec(ctx, `SELECT app.enqueue_due_payment_notices($1)`, int(policy.UpcomingNoticeDays))
+	step("payment notices", err)
+	if r.Mandates != nil {
+		_, err = r.Database.Raw().Exec(ctx, `INSERT INTO app.outbox_events(aggregate_type,aggregate_id,event_type,payload,idempotency_key) SELECT 'payment_mandate',id::text,'notification.requested',jsonb_build_object('event','MANDATE_EXPIRING','ends_at',ends_at),'mandate-expiring:'||id::text||':'||ends_at::text FROM app.payment_mandates WHERE state='active' AND ends_at>now() AND ends_at<=now()+make_interval(days=>$1) ON CONFLICT(idempotency_key) DO NOTHING`, int(policy.MandateNoticeDays))
+		step("mandate notices", err)
+		step("mandate checks", r.enqueueCollectionPages(ctx, `SELECT id::text,provider||':'||provider_mandate_id FROM app.payment_mandates WHERE state IN ('pending','active') AND (provider_updated_at IS NULL OR provider_updated_at<now()-interval '5 minutes') AND id::text>$1 ORDER BY id::text LIMIT 100`, "reconcile_mandate"))
+	}
+	if policyKnown && noticesReady && policy.CollectionsEnabled && policy.AutomaticCollection {
+		step("due collections", r.enqueueTenantCollectionPages(ctx, `SELECT resource_id,organization_id::text FROM app.collection_due_work_page($1,100)`, "collect_due"))
+	}
+	return errors.Join(failed...)
+}
+
+func (r *Runtime) enqueueFeeBilling(ctx context.Context) error {
+	rows, err := r.Database.Raw().Query(ctx, `SELECT organization_id::text FROM app.fee_billing_work()`)
+	if err != nil {
+		return err
+	}
+	orgs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, org := range orgs {
+		if err = r.WebhookJobs.EnqueueCollection(ctx, jobs.CollectionArgs{Operation: "fee_billing", ResourceID: org, OrganizationID: org}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const opRecheckCollection = "recheck_collection"
+
+// enqueueCollectionRechecks asks providers again, once a day, about debits that
+// succeeded in the last 120 days. A bank can return money long after success,
+// and not every provider announces it.
+func (r *Runtime) enqueueCollectionRechecks(ctx context.Context) error {
+	for {
+		rows, err := r.Database.Raw().Query(ctx, `SELECT attempt_id,organization_id FROM app.claim_collection_rechecks(200)`)
 		if err != nil {
 			return err
 		}
-		orgs := []string{}
-		for rows.Next() {
-			var org string
-			if err = rows.Scan(&org); err != nil {
-				break
-			}
-			orgs = append(orgs, org)
-		}
-		if err == nil {
-			err = rows.Err()
-		}
-		rows.Close()
+		type item struct{ ID, Organization string }
+		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
 		if err != nil {
 			return err
 		}
-		for _, org := range orgs {
-			if err = r.WebhookJobs.EnqueueCollection(ctx, jobs.CollectionArgs{Operation: "fee_billing", ResourceID: org, OrganizationID: org}); err != nil {
+		for _, v := range items {
+			if err = r.WebhookJobs.EnqueueCollection(ctx, jobs.CollectionArgs{Operation: opRecheckCollection, ResourceID: v.ID, OrganizationID: v.Organization}); err != nil {
 				return err
 			}
 		}
-	}
-	policy := businesspolicy.Defaults(cfg)
-	if r.BusinessPolicies != nil {
-		snapshot, err := r.BusinessPolicies.Read(ctx)
-		if err != nil {
-			return err
-		}
-		policy = snapshot.Values
-	}
-	if r.PlatformOps != nil {
-		if err := r.PlatformOps.RefreshFinancialReviews(ctx); err != nil {
-			return err
+		if len(items) < 200 {
+			return nil
 		}
 	}
-	if cfg.RealCollections || cfg.MonoSweepEnabled {
-		if _, err := r.Database.Raw().Exec(ctx, `SELECT app.enqueue_pre_debit_notices()`); err != nil {
-			return err
-		}
-	}
+}
 
-	if _, err := r.Database.Raw().Exec(ctx, `SELECT app.enqueue_due_payment_notices($1)`, int(policy.UpcomingNoticeDays)); err != nil {
-		return err
+// recheckCollection confirms a recorded collection. A reported reversal is
+// saved by Reconcile; any other disagreement is put in front of a reviewer.
+// Neither changes the balance.
+func (r *Runtime) recheckCollection(ctx context.Context, id string) error {
+	_, err := r.Collections.Reconcile(ctx, id)
+	if errors.Is(err, collections.ErrPaymentNotConfirmed) || errors.Is(err, collections.ErrCollectionNotFound) {
+		return r.flagCollectionDispute(ctx, id, "The provider no longer confirms this debit")
 	}
-	if r.Mandates != nil {
-		if _, err := r.Database.Raw().Exec(ctx, `INSERT INTO app.outbox_events(aggregate_type,aggregate_id,event_type,payload,idempotency_key) SELECT 'payment_mandate',id::text,'notification.requested',jsonb_build_object('event','MANDATE_EXPIRING','ends_at',ends_at),'mandate-expiring:'||id::text||':'||ends_at::text FROM app.payment_mandates WHERE state='active' AND ends_at>now() AND ends_at<=now()+make_interval(days=>$1) ON CONFLICT(idempotency_key) DO NOTHING`, int(policy.MandateNoticeDays)); err != nil {
-			return err
-		}
-		if err := r.enqueueCollectionPages(ctx, `SELECT id::text,provider||':'||provider_mandate_id FROM app.payment_mandates WHERE state IN ('pending','active') AND (provider_updated_at IS NULL OR provider_updated_at<now()-interval '5 minutes') AND id::text>$1 ORDER BY id::text LIMIT 100`, "reconcile_mandate"); err != nil {
-			return err
+	return err
+}
+
+func (r *Runtime) flagCollectionDispute(ctx context.Context, id, reason string) error {
+	_, err := r.Database.Raw().Exec(ctx, `SELECT app.flag_collection_dispute($1::uuid,$2)`, id, reason)
+	return err
+}
+
+// providerMoneyReturn reports whether an event concerns money going back to the
+// customer. It matches words, because providers name these events differently.
+func providerMoneyReturn(eventType string) bool {
+	name := strings.ToLower(eventType)
+	for _, word := range []string{"refund", "dispute", "chargeback", "reversal", "reversed"} {
+		if strings.Contains(name, word) {
+			return true
 		}
 	}
-	if !policy.CollectionsEnabled || !policy.AutomaticCollection {
+	return false
+}
+
+// reviewMoneyReturn records a signed refund or dispute event for review, then
+// asks the provider. The event alone never changes a balance.
+func (r *Runtime) reviewMoneyReturn(ctx context.Context, attempt collections.Attempt, eventType string) error {
+	if attempt.SucceededAmountKobo <= 0 {
 		return nil
 	}
-	return r.enqueueTenantCollectionPages(ctx, `SELECT resource_id,organization_id::text FROM app.collection_due_work_page($1,100)`, "collect_due")
+	if err := r.flagCollectionDispute(ctx, attempt.ID, "Provider event "+eventType); err != nil {
+		return err
+	}
+	return r.recheckCollection(ctx, attempt.ID)
 }
 
 // Page through the entire eligible set so unresolved early rows cannot starve
@@ -173,7 +236,7 @@ func (r *Runtime) HandleCollectionJob(ctx context.Context, cfg config.Config, ar
 		return r.FeeBilling.Run(ctx, args.OrganizationID)
 	}
 	operation, id := args.Operation, args.ResourceID
-	if (operation == jobs.OpReconcileProvider || operation == "collect_due") && args.OrganizationID == "" {
+	if (operation == jobs.OpReconcileProvider || operation == opRecheckCollection || operation == "collect_due") && args.OrganizationID == "" {
 		return errors.New("collection tenant context is required")
 	}
 	if args.OrganizationID != "" {
@@ -190,6 +253,9 @@ func (r *Runtime) HandleCollectionJob(ctx context.Context, cfg config.Config, ar
 			return err
 		}
 		return r.applyVerifiedMandate(ctx, mandate, "mandate-reconciliation:"+id)
+	}
+	if operation == opRecheckCollection {
+		return r.recheckCollection(ctx, id)
 	}
 	if operation == jobs.OpReconcileProvider {
 		_, err := r.Collections.Reconcile(ctx, id)

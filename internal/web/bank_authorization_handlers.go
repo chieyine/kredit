@@ -131,6 +131,9 @@ func (r *Runtime) handleNativeBankNotice(ctx context.Context, args jobs.Provider
 		if !ok || attempt.Provider != args.Provider {
 			return errors.New("payment belongs to another provider account")
 		}
+		if providerMoneyReturn(args.EventType) {
+			return r.reviewMoneyReturn(ctx, attempt, args.EventType)
+		}
 		_, err := r.Collections.Reconcile(ctx, id)
 		return err
 	}

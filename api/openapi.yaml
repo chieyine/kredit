@@ -4862,7 +4862,7 @@ components:
               paid_kobo: {type: integer, format: int64}
     CustomerBalance:
       type: object
-      required: [id, buyer_user_id, buyer_business_id, legal_name, trading_name, state, request_count, outstanding_kobo]
+      required: [id, buyer_user_id, buyer_business_id, legal_name, trading_name, state, request_count, outstanding_kobo, overdue_kobo]
       properties:
         id: {type: string, format: uuid}
         buyer_user_id: {type: string, format: uuid}
@@ -4874,6 +4874,11 @@ components:
         request_count: {type: integer, minimum: 0}
         outstanding_kobo:
           description: Exact decimal kobo; the in-memory development adapter may return an integer.
+          oneOf:
+            - {type: string, pattern: '^[0-9]+$'}
+            - {type: integer, format: int64, minimum: 0}
+        overdue_kobo:
+          description: Unpaid part of instalments whose payment date and grace period have passed, in exact decimal kobo.
           oneOf:
             - {type: string, pattern: '^[0-9]+$'}
             - {type: integer, format: int64, minimum: 0}
@@ -4925,7 +4930,7 @@ components:
       type: object
       required: [action]
       properties:
-        action: {type: string, enum: [start, authorize, pause, resume, customer, approve]}
+        action: {type: string, enum: [start, authorize, pause, resume, customer, approve, cancel]}
         id: {type: string, format: uuid}
         email: {type: string, format: email}
         phone: {type: string}
@@ -4939,7 +4944,7 @@ components:
       type: object
       required: [action]
       properties:
-        action: {type: string, enum: [bank, reconcile, reversed, clear_review]}
+        action: {type: string, enum: [bank, reconcile, reversed, clear_review, not_received]}
         id: {type: string, format: uuid}
         provider: {type: string}
         direction: {type: string, enum: [received, returned]}
@@ -5263,6 +5268,7 @@ components:
         currency: {type: string, enum: [NGN]}
         provider: {type: string}
         provider_reference: {type: string}
+        confirm_duplicate_reference: {type: boolean, description: Records a payment although this sale already has one with the same transfer reference. Without it such a payment is refused with 409 payment_reference_used.}
         paid_at: {type: string, format: date-time}
         idempotency_key: {type: string}
     PaymentClaimInput:
@@ -5346,7 +5352,7 @@ components:
         retryable: {type: boolean}
         settlement_state: {type: string, enum: [settled, settlement_pending, reversed]}
         settlement_reference: {type: string}
-        signature: {type: string}
+        signature: {type: string, description: 'Lowercase hex HMAC-SHA256 of this object as compact JSON, with every field present in the documented order and an empty signature. See docs/platform-improvements/PROVIDER-CONTRACTS.md.'}
     ProviderStatus:
       type: object
       required: [name, feature_enabled, capabilities, health]

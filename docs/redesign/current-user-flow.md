@@ -31,6 +31,6 @@ See [current pages](current-pages.md) for the route map and [implementation reco
 
 ## Operational boundary
 
-The backend requires migrations through **218**. Migration 213 rejects ambiguous/missing active ownership before removing the unused staff schema; it does not choose an owner automatically. Follow the [stopped-writer cutover procedure](../operations/production-cutover-runbook.md).
+The backend requires migrations through **221**. Migration 213 rejects ambiguous/missing active ownership before removing the unused staff schema; it does not choose an owner automatically. Follow the [stopped-writer cutover procedure](../operations/production-cutover-runbook.md).
 
 Each new financial projection reads one database snapshot. The business and personal domains are still separate requests; a combined screen is not a single cross-domain accounting snapshot. No tests, browser journeys, database changes, migration execution or deployment were performed for this implementation.

@@ -164,6 +164,39 @@ func (s *FeeService) ReviewDebit(ctx context.Context, org, actor, id, action, ev
 		}
 		return s.reconcile(ctx, org, id)
 	}
+	if action == "not_received" {
+		if len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
+			return errors.New("record how you confirmed that the provider never received this debit")
+		}
+		var provider, mandate, state string
+		var amount int64
+		var old bool
+		if err = tx.QueryRow(ctx, `SELECT a.provider,a.mandate_reference,d.state,d.amount_kobo,d.created_at<=now()-$3::interval FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid FOR UPDATE OF d`, id, org, debitNotReceivedAfter).Scan(&provider, &mandate, &state, &amount, &old); err != nil {
+			return err
+		}
+		if state != "pending" || !old {
+			return errors.New("only a debit that is still unanswered after 24 hours can be closed this way")
+		}
+		p := s.Providers[provider]
+		if p == nil {
+			return errors.New("original provider account is required")
+		}
+		// Whatever the owner saw, a debit the provider can show is never closed.
+		result, answer := p.ReadFeeDebit(ctx, FeeDebitRequest{mandate, "fee-debit-" + id, amount})
+		if answer == nil {
+			return errors.New("the provider has this debit with status " + result.State + "; reconcile it instead")
+		}
+		if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET state='failed',checked_at=now() WHERE id=$1::uuid`, id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.debit.not_received','fee_debit',$3,'success','high',jsonb_build_object('evidence',$4::text,'amount_kobo',$5::bigint,'provider_confirmed_absence',$6::boolean))`, actor, org, id, evidence, amount, errors.Is(answer, ErrDebitNotFound)); err != nil {
+			return err
+		}
+		if err = notify(ctx, tx, org, id, "FeeDebitfailed"); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
 	if action == "clear_review" {
 		if len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
 			return errors.New("record the bank evidence reviewed")

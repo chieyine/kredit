@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"filippo.io/age"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -50,6 +51,12 @@ func runBackup(ctx context.Context, directory string, keepDays int) (err error) 
 			return errors.New("complete non-placeholder R2 bucket and credentials are required")
 		}
 	}
+	// Both kinds of age key are accepted, because many servers still ship an age
+	// that cannot make post-quantum ones ("age-keygen -pq").
+	recipients, err := age.ParseRecipients(strings.NewReader(os.Getenv("BACKUP_AGE_RECIPIENT"))) //nolint:staticcheck // See above.
+	if err != nil || len(recipients) != 1 {
+		return errors.New("BACKUP_AGE_RECIPIENT must be the age public key whose private key is kept off this server")
+	}
 	container := envDefault("BACKUP_POSTGRES_CONTAINER", "kredit-prod-postgres-1")
 	user := envDefault("BACKUP_POSTGRES_USER", "kredit")
 	database := envDefault("BACKUP_POSTGRES_DB", "kredit")
@@ -63,10 +70,10 @@ func runBackup(ctx context.Context, directory string, keepDays int) (err error) 
 	defer func() { err = errors.Join(err, root.Close()) }()
 	now := time.Now().UTC()
 	timestamp := now.Format("20060102T150405Z")
-	name := "kredit-" + timestamp + ".dump.gz"
+	name := "kredit-" + timestamp + ".dump.gz.age"
 	dumpCtx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	archive, err := captureArchive(root, name, func(writer io.Writer) error {
+	archive, err := captureArchive(root, name, recipients[0], func(writer io.Writer) error {
 		// Fixed executable and argument positions; identifiers are restricted above.
 		// No shell, free-form flags or connection strings are accepted.
 		cmd := exec.CommandContext(dumpCtx, "docker", "exec", container, "pg_dump", "-U", user, "-d", database, "--format=custom") // #nosec G204 G702 -- validated identifiers; fixed docker/pg_dump argument vector, no shell.
@@ -98,7 +105,7 @@ func runBackup(ctx context.Context, directory string, keepDays int) (err error) 
 	key := "database-backups/" + name
 	if _, err = store.PutObject(uploadCtx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(key), Body: archive.file,
-		ContentLength: aws.Int64(archive.size), ContentType: aws.String("application/gzip"), IfNoneMatch: aws.String("*"),
+		ContentLength: aws.Int64(archive.size), ContentType: aws.String("application/octet-stream"), IfNoneMatch: aws.String("*"),
 		Metadata: map[string]string{"sha256": archive.checksum, "created-at": timestamp, "environment": "production"},
 	}); err != nil {
 		return fmt.Errorf("R2 archive replication failed; local backup retained and retention skipped: %w", err)

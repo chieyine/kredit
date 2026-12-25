@@ -374,4 +374,14 @@ BEGIN
 END
 $$;
 
+-- Only the application, on behalf of a signed-in administrator, changes roles
+-- and holds. Background work reads them.
+REVOKE INSERT,UPDATE,DELETE ON app.platform_role_assignments,app.legal_holds,app.risk_holds,app.platform_suspensions FROM kredit_worker;
+
+-- Rechecks are written only through their functions.
+REVOKE INSERT,UPDATE,DELETE ON app.collection_rechecks FROM kredit_app,kredit_worker;
+GRANT EXECUTE ON FUNCTION app.claim_collection_rechecks(integer),app.flag_collection_dispute(uuid,text),app.purge_expired_private_data() TO kredit_worker;
+GRANT EXECUTE ON FUNCTION app.mandate_unused_capacity(uuid),app.operations_notice_recipients(text,uuid) TO kredit_app;
+GRANT EXECUTE ON FUNCTION app.notification_for_submission(text,text) TO kredit_app,kredit_worker;
+
 COMMIT;

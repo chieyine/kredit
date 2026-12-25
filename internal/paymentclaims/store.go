@@ -23,6 +23,14 @@ const (
 	Expired   = "expired"
 )
 
+// maxUnconfirmedClaims is how many claims on one debt may end without the
+// supplier confirming them before further claims stop holding back collection.
+const maxUnconfirmedClaims = 2
+
+// ErrReferenceUsed refuses a second report of a transfer that is already
+// recorded or already waiting for the supplier.
+var ErrReferenceUsed = errors.New("this transfer reference is already recorded or waiting for the supplier to check")
+
 type ObligationSnapshot struct {
 	ID                     string
 	BuyerUserID            string
@@ -122,7 +130,28 @@ func (s *Store) Create(_ context.Context, input CreateInput) (Claim, error) {
 	if paidAt.After(now.Add(5 * time.Minute)) {
 		return Claim{}, errors.New("payment date cannot be in the future")
 	}
-	claim := &Claim{ID: identifier.New(), ObligationID: snapshot.ID, BuyerUserID: input.BuyerUserID, SupplierOrganizationID: snapshot.SupplierOrganizationID, AmountKobo: input.AmountKobo, Currency: snapshot.Currency, PaidAt: paidAt, SourceAccountMasked: strings.TrimSpace(input.SourceAccountMasked), TransferReference: strings.TrimSpace(input.TransferReference), EvidenceDocumentID: strings.TrimSpace(input.EvidenceDocumentID), State: Pending, HoldExpiresAt: now.Add(s.holdFor), CreatedAt: now}
+	holdFor := s.holdFor
+	unconfirmed := 0
+	reference := payments.NormalizeReference(input.TransferReference)
+	for _, other := range s.items {
+		if other.ObligationID != input.ObligationID {
+			continue
+		}
+		same := reference != "" && payments.NormalizeReference(other.TransferReference) == reference
+		if same && (other.State == Confirmed || other.State == Pending && now.Before(other.HoldExpiresAt)) {
+			return Claim{}, ErrReferenceUsed
+		}
+		if other.State == Rejected || other.State == Expired || other.State == Pending && !now.Before(other.HoldExpiresAt) {
+			unconfirmed++
+			if same {
+				holdFor = 0
+			}
+		}
+	}
+	if unconfirmed >= maxUnconfirmedClaims {
+		holdFor = 0
+	}
+	claim := &Claim{ID: identifier.New(), ObligationID: snapshot.ID, BuyerUserID: input.BuyerUserID, SupplierOrganizationID: snapshot.SupplierOrganizationID, AmountKobo: input.AmountKobo, Currency: snapshot.Currency, PaidAt: paidAt, SourceAccountMasked: strings.TrimSpace(input.SourceAccountMasked), TransferReference: strings.TrimSpace(input.TransferReference), EvidenceDocumentID: strings.TrimSpace(input.EvidenceDocumentID), State: Pending, HoldExpiresAt: now.Add(holdFor), CreatedAt: now}
 	s.items[claim.ID] = claim
 	s.byKey[input.IdempotencyKey] = claim.ID
 	return cloneClaim(*claim), nil

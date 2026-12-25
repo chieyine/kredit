@@ -75,6 +75,9 @@ type RecordInput struct {
 	PaidAt            time.Time
 	RecordedBy        string
 	IdempotencyKey    string
+	// ConfirmDuplicateReference records a payment although this debt already has
+	// one with the same transfer reference.
+	ConfirmDuplicateReference bool
 }
 type SnapshotFunc func(string) (ObligationSnapshot, error)
 type ApplyFunc func(string, ledger.Money) error
@@ -151,6 +154,9 @@ func (s *Store) Record(input RecordInput) (recorded Payment, allocated Allocatio
 	if input.SourceType == SourceCollected && !validCollectedPayment(input) {
 		return Payment{}, Allocation{}, errors.New("collected payments require collection-worker provenance, provider identity, and an attempt idempotency key")
 	}
+	if reservedKey(input) {
+		return Payment{}, Allocation{}, errors.New("this idempotency key is reserved")
+	}
 	input.PaidAt = input.PaidAt.UTC().Truncate(time.Microsecond)
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -178,6 +184,13 @@ func (s *Store) Record(input RecordInput) (recorded Payment, allocated Allocatio
 	}
 	if s.ledger == nil || s.lookup == nil || s.apply == nil {
 		return Payment{}, Allocation{}, errors.New("payment dependencies unavailable")
+	}
+	if reference := NormalizeReference(input.ProviderReference); reference != "" && input.SourceType != SourceCollected && !input.ConfirmDuplicateReference {
+		for _, other := range s.payments {
+			if other.ObligationID == input.ObligationID && other.State == StateRecognized && NormalizeReference(other.ProviderReference) == reference {
+				return Payment{}, Allocation{}, ErrReferenceUsed
+			}
+		}
 	}
 	snapshot, err := s.lookup(input.ObligationID)
 	if err != nil {
@@ -306,6 +319,32 @@ func samePaymentIntent(existing Payment, requested RecordInput) bool {
 		return false
 	}
 	return requested.PaidAt.IsZero() || requested.PaidAt.Equal(existing.PaidAt)
+}
+
+// ErrReferenceUsed stops one bank transfer from reducing a debt twice.
+var ErrReferenceUsed = errors.New("this debt already has a payment with the same transfer reference; check the payment history before recording it again")
+
+// NormalizeReference compares transfer references as people type them.
+func NormalizeReference(reference string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z':
+			return r - 'a' + 'A'
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			return r
+		}
+		return -1
+	}, reference)
+}
+
+// reservedKey reports a key that names another kind of payment evidence. Other
+// code decides what a payment is from these prefixes, so a caller-supplied key
+// may never use them.
+func reservedKey(input RecordInput) bool {
+	key := input.IdempotencyKey
+	return strings.HasPrefix(key, CollectionKeyPrefix) && input.SourceType != SourceCollected ||
+		strings.HasPrefix(key, "payment-claim:") && input.SourceType != SourceBuyerClaim ||
+		strings.HasPrefix(key, "reversal:")
 }
 
 func validSource(source string) bool {

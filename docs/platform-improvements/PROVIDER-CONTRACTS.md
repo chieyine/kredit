@@ -42,6 +42,18 @@ Kredit saves an immutable encrypted connection per event before sending. Changin
 
 ## Financial and identity adapters
 
+### Signed collection events
+
+A collection connector posts events to `/api/v1/webhooks/collection/<provider name>` as one JSON object:
+
+```json
+{"event_id":"evt-1","external_reference":"kredit-reference","state":"succeeded","provider_collection_id":"provider-id","succeeded_amount_kobo":500000,"failure_code":"","retryable":false,"settlement_state":"","settlement_reference":"","signature":"<hex>"}
+```
+
+`signature` is the lowercase hex HMAC-SHA256, keyed with the connector's webhook secret, of the same object written as compact JSON: exactly these fields, in this order, none left out, no spaces, and `"signature":""`. Text uses Go's JSON escaping, which writes `<`, `>` and `&` as `\u003c`, `\u003e` and `\u0026`. Amounts are whole kobo. `TestSignedWebhookFormatIsStable` fixes this form.
+
+### Interfaces
+
 Existing interfaces are `identity.IdentityProvider`, `mandates.Provider`, and `collections.Provider`, with separate optional capability, reference lookup, cancellation and health interfaces. Additional providers must implement these contracts against their own published APIs. Configuration alone is not proof of a capability or approval to debit.
 
 Collection attempts already record their provider identity. Reconciliation, callbacks, cancellation and payment attribution now select that identity rather than the currently selected provider. Retained collection adapters can be registered at startup with `RegisterRetainedProvider`; do not reuse one provider name for a different provider account. Missing retained adapters hold the original work for review. A bank authorization issued by another provider cannot be passed to the current provider to start a new debit.

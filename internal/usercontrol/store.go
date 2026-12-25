@@ -193,8 +193,10 @@ func (s *Store) RequestRecovery(ctx context.Context, identifier, channel, finger
 		var id string
 		err = tx.QueryRow(ctx, `INSERT INTO app.account_recovery_requests(target_user_id,requested_channel,request_fingerprint,risk_facts) VALUES($1::uuid,$2,$3,$4) ON CONFLICT(target_user_id) WHERE state IN ('PENDING_VERIFICATION','PENDING_REVIEW','COOLING_OFF','APPROVED') DO NOTHING RETURNING id::text`, userID, channel, s.digest(fingerprint), jsonBytes(map[string]string{"request_channel": channel})).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			// Repeat the private instructions when the first delivery was lost.
-			err = tx.QueryRow(ctx, `SELECT id::text FROM app.account_recovery_requests WHERE target_user_id=$1::uuid AND requested_channel=$2 AND state='PENDING_VERIFICATION' AND expires_at>now()`, userID, channel).Scan(&id)
+			// Repeat the private instructions when the first delivery was lost, or
+			// send them to the person's other verified contact. recovery_account has
+			// already matched this contact to the account.
+			err = tx.QueryRow(ctx, `SELECT id::text FROM app.account_recovery_requests WHERE target_user_id=$1::uuid AND state='PENDING_VERIFICATION' AND expires_at>now()`, userID).Scan(&id)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return "", nil
 			}
@@ -237,7 +239,7 @@ func (s *Store) RequestRecovery(ctx context.Context, identifier, channel, finger
 				r.Version++
 				continue
 			}
-			if r.State == RecoveryPendingVerification && r.RequestedChannel == channel {
+			if r.State == RecoveryPendingVerification {
 				return r.ID, nil
 			}
 			return "", nil

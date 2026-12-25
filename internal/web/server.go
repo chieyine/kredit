@@ -42,7 +42,8 @@ type Server struct {
 }
 
 const (
-	rateLimitPerMinute = 120
+	rateLimitPerMinute        = 120
+	webhookRateLimitPerMinute = 3000
 	// rateWindowTTL bounds how long an idle client entry stays in the rate
 	// table so the map cannot grow without limit.
 	rateWindowTTL = 5 * time.Minute
@@ -54,7 +55,11 @@ const (
 	// so those routes are additionally counted in PostgreSQL and share one
 	// budget across every replica.
 	sensitiveRateLimitPerWindow = 20
-	sensitiveRateLimitWindow    = 10 * time.Minute
+	// Many people behind one mobile network share an address, and signing in
+	// takes two requests. Guessing is limited per contact and per code instead
+	// (auth.ErrOTPTargetLimited), so the address limit only stops floods.
+	signInRateLimitPerWindow = 200
+	sensitiveRateLimitWindow = 10 * time.Minute
 )
 
 // sensitiveRateLimitRoute groups the authentication surfaces that share a
@@ -797,7 +802,12 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		key := s.clientIP(r)
+		key, limit := s.clientIP(r), rateLimitPerMinute
+		if strings.HasPrefix(r.URL.Path, "/api/v1/webhooks/") {
+			// Providers send bursts from few addresses, and a refused event delays
+			// a payment. Every event must still carry a valid signature.
+			key, limit = "webhook\x00"+key, webhookRateLimitPerMinute
+		}
 		now := time.Now()
 		s.rateMu.Lock()
 		s.pruneRateWindows(now)
@@ -808,7 +818,7 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 		window.count++
 		s.rate[key] = window
 		s.rateMu.Unlock()
-		if window.count > rateLimitPerMinute {
+		if window.count > limit {
 			w.Header().Set("Retry-After", "60")
 			writeProblem(w, http.StatusTooManyRequests, "rate_limited", "too many requests")
 			return
@@ -847,7 +857,11 @@ func (s *Server) withinSharedAuthenticationBudget(w http.ResponseWriter, r *http
 		writeProblem(w, http.StatusServiceUnavailable, "rate_limit_unavailable", "verification is temporarily unavailable; please retry")
 		return false
 	}
-	if attempts > sensitiveRateLimitPerWindow {
+	limit := sensitiveRateLimitPerWindow
+	if route == "auth" {
+		limit = signInRateLimitPerWindow
+	}
+	if attempts > limit {
 		s.recordSecurityEvent(r, "auth.rate_limited", "rate_limit", "denied", "warning")
 		w.Header().Set("Retry-After", fmt.Sprint(int(sensitiveRateLimitWindow.Seconds())))
 		writeProblem(w, http.StatusTooManyRequests, "rate_limited", "too many verification attempts; please wait before trying again")

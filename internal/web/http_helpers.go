@@ -54,18 +54,21 @@ func writeProblem(w http.ResponseWriter, status int, code, detail string) {
 // the saved request and let the person correct it. Leave a code out when any
 // use of it can follow a write or a provider call.
 var refusedBeforeWriting = map[string]bool{
-	"collection_not_reversed":      true,
-	"dispute_closed":               true,
-	"feature_disabled":             true,
-	"order_conflict":               true,
-	"order_debt_not_active":        true,
-	"organization_suspended":       true,
-	"rate_limited":                 true,
-	"recovery_cooling_off":         true,
-	"risk_hold_active":             true,
-	"supplier_not_ready":           true,
-	"supplier_onboarding_required": true,
-	"support_case_closed":          true,
+	"collection_not_reversed":        true,
+	"dispute_closed":                 true,
+	"feature_disabled":               true,
+	"order_conflict":                 true,
+	"order_debt_not_active":          true,
+	"organization_suspended":         true,
+	"payment_claim_already_recorded": true,
+	"payment_claim_reference_used":   true,
+	"payment_reference_used":         true,
+	"rate_limited":                   true,
+	"recovery_cooling_off":           true,
+	"risk_hold_active":               true,
+	"supplier_not_ready":             true,
+	"supplier_onboarding_required":   true,
+	"support_case_closed":            true,
 }
 
 // writeRefusal reports a failed change made in a single database transaction.

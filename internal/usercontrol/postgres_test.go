@@ -159,7 +159,14 @@ func TestPostgresRecoveryAndPrivacyControls(t *testing.T) {
 	}
 
 	// A real owner can finish work alone only under explicit solo governance.
+	// The application role cannot grant itself ownership; the bootstrap does.
+	if _, err := tx.Exec(ctx, `RESET ROLE`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_owner',$1::uuid,'Synthetic privacy owner')`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SET LOCAL ROLE kredit_app`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE app.platform_governance SET mode='solo_owner'`); err != nil {

@@ -277,7 +277,7 @@ func (s *Server) executeOperationsCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: in.OrganizationID, Action: "operations.command.applied", ResourceType: in.TargetType, ResourceID: in.TargetID, Outcome: "success", Severity: "high", RequestID: in.CorrelationID, Metadata: map[string]string{"command_id": command.ID, "command_type": in.Type, "reason": in.Reason}})
-	s.notifyOperationsTarget(r, in, command)
+	s.notifyOperationsTarget(r, user.ID, in, command)
 	writeJSON(w, http.StatusOK, map[string]any{"command": command})
 }
 
@@ -303,49 +303,33 @@ func (s *Server) operationsDiagnostics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"diagnostics": diagnostics})
 }
 
-func (s *Server) notifyOperationsTarget(r *http.Request, in platformops.CommandInput, command platformops.Command) {
+func (s *Server) notifyOperationsTarget(r *http.Request, actorID string, in platformops.CommandInput, command platformops.Command) {
 	if s.runtime.Database == nil || s.runtime.Notifications == nil {
 		return
 	}
-	recipients := []struct{ ID, Email, Phone string }{}
 	if affected, ok := command.Result["affected_target_id"].(string); ok && affected != "" {
 		in.TargetID = affected
 	}
 	switch in.TargetType {
-	case "user", "buyer":
-		var recipient struct{ ID, Email, Phone string }
-		recipient.ID = in.TargetID
-		if s.runtime.Database.Raw().QueryRow(r.Context(), `SELECT COALESCE(normalized_email,''),COALESCE(normalized_phone,'') FROM app.users WHERE id=$1::uuid`, in.TargetID).Scan(&recipient.Email, &recipient.Phone) == nil {
-			recipients = append(recipients, recipient)
+	case "user", "buyer", "organization", "supplier", "collection":
+	default:
+		return
+	}
+	type recipient struct{ ID, Email, Phone string }
+	var recipients []recipient
+	// The lookup proves the operator's current role and returns only the people
+	// this command affects; their own records stay closed to the operator.
+	err := s.runtime.Database.WithTenantTx(r.Context(), actorID, "", func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `SELECT id,email,phone FROM app.operations_notice_recipients($1,$2::uuid)`, in.TargetType, in.TargetID)
+		if err != nil {
+			return err
 		}
-	case "organization", "supplier":
-		rows, err := s.runtime.Database.Raw().Query(r.Context(), `SELECT u.id::text,COALESCE(u.normalized_email,''),COALESCE(u.normalized_phone,'') FROM app.memberships m JOIN app.users u ON u.id=m.user_id WHERE m.organization_id=$1::uuid AND m.role IN('owner','administrator') AND m.status='active'`, in.TargetID)
-		if err == nil {
-			for rows.Next() {
-				var item struct{ ID, Email, Phone string }
-				if rows.Scan(&item.ID, &item.Email, &item.Phone) == nil {
-					recipients = append(recipients, item)
-				}
-			}
-			if rows.Err() != nil {
-				s.logger.Error("operations target notification recipients could not be fully loaded", "target_type", in.TargetType, "target_id", in.TargetID, "error", rows.Err())
-			}
-			rows.Close()
-		}
-	case "collection":
-		rows, err := s.runtime.Database.Raw().Query(r.Context(), `SELECT u.id::text,COALESCE(u.normalized_email,''),COALESCE(u.normalized_phone,'') FROM app.collection_attempts ca JOIN app.obligations o ON o.id=ca.obligation_id JOIN app.credit_requests cr ON cr.id=o.credit_request_id JOIN app.users u ON u.id=cr.buyer_user_id WHERE ca.id=$1::uuid UNION SELECT u.id::text,COALESCE(u.normalized_email,''),COALESCE(u.normalized_phone,'') FROM app.collection_attempts ca JOIN app.obligations o ON o.id=ca.obligation_id JOIN app.memberships m ON m.organization_id=o.supplier_organization_id AND m.role IN('owner','administrator') AND m.status='active' JOIN app.users u ON u.id=m.user_id WHERE ca.id=$1::uuid`, in.TargetID)
-		if err == nil {
-			for rows.Next() {
-				var item struct{ ID, Email, Phone string }
-				if rows.Scan(&item.ID, &item.Email, &item.Phone) == nil {
-					recipients = append(recipients, item)
-				}
-			}
-			if rows.Err() != nil {
-				s.logger.Error("operations target notification recipients could not be fully loaded", "target_type", in.TargetType, "target_id", in.TargetID, "error", rows.Err())
-			}
-			rows.Close()
-		}
+		recipients, err = pgx.CollectRows(rows, pgx.RowToStructByPos[recipient])
+		return err
+	})
+	if err != nil || len(recipients) == 0 {
+		s.logger.Error("nobody was notified about an operations command", "command_id", command.ID, "target_type", in.TargetType, "target_id", in.TargetID, "error", err)
+		return
 	}
 	for _, recipient := range recipients {
 		_, _ = s.runtime.EmitNotification(r.Context(), notifications.Event{ID: "operations:" + command.ID + ":" + recipient.ID, Type: "OperationsControlApplied", RecipientID: recipient.ID, Email: recipient.Email, Phone: recipient.Phone, OrganizationID: in.OrganizationID, Priority: notifications.PriorityCritical, Reference: fmt.Sprintf("%s (%s)", in.Type, command.ID), NextAction: "Review this protected account or organization change and contact support if unexpected.", SecurePath: "/workspace/settings"})

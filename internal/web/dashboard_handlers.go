@@ -12,6 +12,7 @@ import (
 	"kredit/internal/disputes"
 	"kredit/internal/ledger"
 	"kredit/internal/mandates"
+	"kredit/internal/schedules"
 	"kredit/internal/tradelines"
 )
 
@@ -97,25 +98,32 @@ func (s *Server) listOrganizationOverdue(w http.ResponseWriter, r *http.Request)
 		if financialReadError(w, err) {
 			return
 		}
-		var overdue int64
-		for _, item := range scheduleItems {
-			if item.State != "PAID" && item.State != "CANCELLED" && !now.Before(item.CollectionAt) {
-				remaining := item.PrincipalDueKobo - item.AllocatedKobo
-				if remaining <= 0 {
-					continue
-				}
-				total, err := ledger.CheckedAdd(ledger.Money(overdue), remaining)
-				if financialReadError(w, err) {
-					return
-				}
-				overdue = int64(total)
-			}
+		overdue, err := dueNow(scheduleItems, now)
+		if financialReadError(w, err) {
+			return
 		}
 		if overdue > 0 {
 			items = append(items, map[string]any{"id": view.Request.ID, "buyer_legal_name": view.Request.BuyerLegalName, "description": view.Request.GoodsDescription, "state": "OVERDUE", "amount_kobo": overdue, "due_date": view.Request.DueDate})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"overdue": items})
+}
+
+// dueNow adds up what remains on instalments whose collection day has come.
+func dueNow(items []schedules.Item, now time.Time) (ledger.Money, error) {
+	var total ledger.Money
+	for _, item := range items {
+		remaining := item.PrincipalDueKobo - item.AllocatedKobo
+		if item.State == "PAID" || item.State == "CANCELLED" || now.Before(item.CollectionAt) || remaining <= 0 {
+			continue
+		}
+		sum, err := ledger.CheckedAdd(total, remaining)
+		if err != nil {
+			return 0, err
+		}
+		total = sum
+	}
+	return total, nil
 }
 
 func (s *Server) listOrganizationCustomers(w http.ResponseWriter, r *http.Request) {
@@ -136,6 +144,7 @@ func (s *Server) listOrganizationCustomers(w http.ResponseWriter, r *http.Reques
 		fields       map[string]any
 		requestCount int
 		outstanding  ledger.Money
+		overdue      ledger.Money
 	}
 	customers := map[string]*customerSummary{}
 	var buyerRows []buyers.Customer
@@ -171,6 +180,19 @@ func (s *Server) listOrganizationCustomers(w http.ResponseWriter, r *http.Reques
 				return
 			}
 			customer.outstanding = total
+			if view.Obligation.OutstandingKobo > 0 {
+				_, scheduleItems, err := s.runtime.Schedules.ForContext(r.Context()).GetForObligation(view.Obligation.ID)
+				if financialReadError(w, err) {
+					return
+				}
+				due, err := dueNow(scheduleItems, time.Now())
+				if financialReadError(w, err) {
+					return
+				}
+				if customer.overdue, err = ledger.CheckedAdd(customer.overdue, due); financialReadError(w, err) {
+					return
+				}
+			}
 		}
 	}
 	canReadFinancial := access.Can(membership.Role, access.PermissionReadFinancial)
@@ -183,6 +205,7 @@ func (s *Server) listOrganizationCustomers(w http.ResponseWriter, r *http.Reques
 		if canReadFinancial {
 			customer.fields["request_count"] = customer.requestCount
 			customer.fields["outstanding_kobo"] = int64(customer.outstanding)
+			customer.fields["overdue_kobo"] = int64(customer.overdue)
 		}
 		legalName, _ := customer.fields["legal_name"].(string)
 		sorted = append(sorted, sortableCustomer{key: key, legalName: legalName, fields: customer.fields})

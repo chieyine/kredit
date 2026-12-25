@@ -110,6 +110,7 @@ func productionBase() Config {
 		MoneyUnit:          "kobo",
 		CollectionProvider: "provider",
 		AdminSurfaces:      []string{"all"},
+		TrustedProxies:     []string{"10.0.0.2"},
 
 		SessionSigningKey:       "session-signing-key-fixture-0123456789abcdef",
 		OTPHMACKey:              "otp-hmac-key-fixture-0123456789abcdef0123",
@@ -142,6 +143,14 @@ func productionBase() Config {
 // The public site and the bookkeeping product must be able to run in production
 // with no bank provider, no identity provider and no messaging provider — that
 // separation is the whole point of splitting infrastructure from capabilities.
+func TestProductionNamesItsReverseProxy(t *testing.T) {
+	cfg := productionBase()
+	cfg.TrustedProxies = nil
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "API_TRUSTED_PROXIES") {
+		t.Fatalf("webhook senders would share one address: %v", err)
+	}
+}
+
 func TestProductionRunsWithoutAnyExternalProvider(t *testing.T) {
 	if err := productionBase().Validate(); err != nil {
 		t.Fatalf("production with no external capability should be valid, got %v", err)

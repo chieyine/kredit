@@ -236,9 +236,14 @@ func (p *Pool) CheckPersistenceContract(ctx context.Context) error {
 	// that lags lets a partially migrated database pass startup and serve
 	// traffic: at 167 it was 32 versions behind, which included the branch
 	// row-level security added in 189.
-	const requiredMigration = 218
+	const requiredMigration = 221
 	if version < requiredMigration {
 		return fmt.Errorf("database migrations are incomplete: version %d, require at least %d", version, requiredMigration)
+	}
+	// An older program must not write to a schema it does not know, for example
+	// when a reboot restarts the previous release after a failed upgrade.
+	if version > requiredMigration {
+		return fmt.Errorf("database schema version %d is newer than this release supports (%d); deploy the matching release", version, requiredMigration)
 	}
 	return nil
 }

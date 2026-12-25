@@ -20,6 +20,10 @@ type Connector struct {
 	readOnly              bool
 }
 
+// errFeeRecordMissing is a JSON 404 from the connector itself. An HTML 404 from
+// a proxy or a wrong address proves nothing.
+var errFeeRecordMissing = errors.New("fee provider has no such record")
+
 func NewConnector(name, endpoint, token string, readOnly bool) (*Connector, error) {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || token == "" || name == "" {
@@ -51,6 +55,9 @@ func (c *Connector) call(ctx context.Context, method, path string, in, out any) 
 		return errors.New("fee provider request is unconfirmed")
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusNotFound && method == http.MethodGet && strings.HasPrefix(res.Header.Get("Content-Type"), "application/") && strings.Contains(res.Header.Get("Content-Type"), "json") {
+		return errFeeRecordMissing
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return errors.New("fee provider response is unconfirmed")
 	}
@@ -115,5 +122,9 @@ func (c *Connector) SubmitFeeDebit(ctx context.Context, in FeeDebitRequest) (Fee
 	return c.debit(ctx, "POST", "/fee-debits", in)
 }
 func (c *Connector) ReadFeeDebit(ctx context.Context, in FeeDebitRequest) (FeeDebitResult, error) {
-	return c.debit(ctx, "GET", "/fee-debits/"+url.PathEscape(in.Reference), in)
+	out, err := c.debit(ctx, "GET", "/fee-debits/"+url.PathEscape(in.Reference), in)
+	if errors.Is(err, errFeeRecordMissing) {
+		err = ErrDebitNotFound
+	}
+	return out, err
 }

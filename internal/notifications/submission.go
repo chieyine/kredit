@@ -11,11 +11,31 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// ErrSubmissionDiffers means this event was already answered with other text.
+var ErrSubmissionDiffers = errors.New("saved message differs from this request; provider review is required")
+
 var ErrSubmissionUnknown = errors.New("message submission is unconfirmed; review the original provider request before retrying")
 
 type submissionProvider interface {
 	Provider
 	SubmissionIdentity() string
+}
+
+func submissionKey(key []byte, channel, event string) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(channel + ":" + event))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// Submitted reports whether a message for this event was already handed to the
+// provider, whatever the outcome.
+func (p *ConfiguredProvider) Submitted(ctx context.Context, event string) (bool, error) {
+	if p.pool == nil {
+		return false, nil
+	}
+	var found bool
+	err := p.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.message_submissions WHERE event_key=$1)`, submissionKey(p.submissionKey, p.channel, event)).Scan(&found)
+	return found, err
 }
 
 // Meta and Mesaj do not document a send idempotency key. An uncertain POST is
@@ -39,7 +59,7 @@ func sendWithSubmission(ctx context.Context, pool *pgxpool.Pool, key []byte, pro
 		Message  Message
 	}{native.SubmissionIdentity(), m})
 	fingerprint := hash(payload)
-	result, err := pool.Exec(ctx, `INSERT INTO app.message_submissions(event_key,channel,payload_hash,state,notification_id) VALUES($1,$2,$3,'STARTED',(SELECT id FROM app.notifications WHERE channel=$2 AND event_reference=$4)) ON CONFLICT(event_key) DO NOTHING`, event, m.Channel, fingerprint, m.EventID)
+	result, err := pool.Exec(ctx, `INSERT INTO app.message_submissions(event_key,channel,payload_hash,state,notification_id) VALUES($1,$2,$3,'STARTED',app.notification_for_submission($2,$4)) ON CONFLICT(event_key) DO NOTHING`, event, m.Channel, fingerprint, m.EventID)
 	if err != nil {
 		return "", err
 	}
@@ -49,7 +69,7 @@ func sendWithSubmission(ctx context.Context, pool *pgxpool.Pool, key []byte, pro
 			return "", err
 		}
 		if original != fingerprint {
-			return "", errors.New("saved message differs from this request; provider review is required")
+			return "", ErrSubmissionDiffers
 		}
 		if state == "ACCEPTED" && reference != "" {
 			return reference, nil

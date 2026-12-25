@@ -12,7 +12,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"filippo.io/age"
 )
+
+// Generated for each run; it protects nothing.
+var testIdentity = func() *age.HybridIdentity {
+	identity, err := age.GenerateHybridIdentity()
+	if err != nil {
+		panic(err)
+	}
+	return identity
+}()
 
 func TestBackupDestinationRejectsUntrustedOrigins(t *testing.T) {
 	account := strings.Repeat("a", 32)
@@ -66,9 +77,9 @@ func TestBackupCaptureBindsUploadedDescriptorAndChecksum(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	name := "kredit-20260920T120000Z.dump.gz"
+	name := "kredit-20260920T120000Z.dump.gz.age"
 	original := []byte("PGDMP synthetic archive data")
-	archive, err := captureArchive(root, name, func(w io.Writer) error { _, err := w.Write(original); return err })
+	archive, err := captureArchive(root, name, testIdentity.Recipient(), func(w io.Writer) error { _, err := w.Write(original); return err })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +92,21 @@ func TestBackupCaptureBindsUploadedDescriptorAndChecksum(t *testing.T) {
 	if archive.checksum != hex.EncodeToString(h[:]) || archive.size != int64(len(data)) {
 		t.Fatal("archive metadata does not describe actual bytes")
 	}
-	z, err := gzip.NewReader(bytes.NewReader(data))
+	if bytes.Contains(data, original) {
+		t.Fatal("archive left the server unencrypted")
+	}
+	stranger, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = age.Decrypt(bytes.NewReader(data), stranger); err == nil {
+		t.Fatal("archive opened with another key")
+	}
+	plain, err := age.Decrypt(bytes.NewReader(data), testIdentity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := gzip.NewReader(plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,12 +145,12 @@ func TestBackupCaptureFailsBeforeProducerOnCollisionAndCleansPartial(t *testing.
 		t.Fatal(err)
 	}
 	defer func() { _ = root.Close() }()
-	name := "kredit-20260920T120000Z.dump.gz"
+	name := "kredit-20260920T120000Z.dump.gz.age"
 	if err = root.WriteFile(name+".sha256", []byte("preserve"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	called := false
-	_, err = captureArchive(root, name, func(io.Writer) error { called = true; return nil })
+	_, err = captureArchive(root, name, testIdentity.Recipient(), func(io.Writer) error { called = true; return nil })
 	if err == nil || called {
 		t.Fatal("producer ran despite preexisting companion")
 	}
@@ -140,7 +165,7 @@ func TestBackupCaptureFailsBeforeProducerOnCollisionAndCleansPartial(t *testing.
 		t.Fatal(err)
 	}
 	for _, fail := range []bool{false, true} {
-		_, err = captureArchive(root, name, func(w io.Writer) error {
+		_, err = captureArchive(root, name, testIdentity.Recipient(), func(w io.Writer) error {
 			if fail {
 				_, e := w.Write([]byte("partial"))
 				return errors.Join(e, errors.New("synthetic producer failure"))
@@ -200,8 +225,8 @@ func TestBackupRetentionOnlyRemovesRecognizedPairs(t *testing.T) {
 
 func TestBackupEvidenceMatchesTheRecordedTableFormat(t *testing.T) {
 	archive := &backupArchive{checksum: strings.Repeat("a", 64), size: 42}
-	want := "INSERT INTO app.backup_runs(archive,sha256,size_bytes) VALUES('kredit-20261225T062300Z.dump.gz','" + archive.checksum + "',42)"
-	if got := backupEvidence("kredit-20261225T062300Z.dump.gz", archive); got != want {
+	want := "INSERT INTO app.backup_runs(archive,sha256,size_bytes) VALUES('kredit-20261225T062300Z.dump.gz.age','" + archive.checksum + "',42)"
+	if got := backupEvidence("kredit-20261225T062300Z.dump.gz.age", archive); got != want {
 		t.Fatalf("unexpected statement %q", got)
 	}
 }

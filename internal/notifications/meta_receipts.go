@@ -101,6 +101,27 @@ func (s *Store) RecordMetaStatus(ctx context.Context, phoneID, id, recipient, st
 	return s.RecordDeliveryReceipt(ctx, ChannelWhatsApp, DeliveryReceipt{EventID: "meta:" + hex.EncodeToString(digest[:]), NotificationEventID: item.event, MessageID: id, DeliveredAt: at})
 }
 
+const replyEventPrefix = "whatsapp-reply:"
+
+// WhatsAppReplySubmitted reports whether an incoming message was already
+// answered, so that a repeated delivery does no work twice.
+func (s *Store) WhatsAppReplySubmitted(ctx context.Context, event string) (bool, error) {
+	s.mu.Lock()
+	provider := s.providers[ChannelWhatsApp]
+	s.mu.Unlock()
+	if tracked, ok := provider.(interface {
+		Submitted(context.Context, string) (bool, error)
+	}); ok {
+		return tracked.Submitted(ctx, replyEventPrefix+event)
+	}
+	return false, nil
+}
+
+// ReplyFinished reports an outcome that a repeated delivery cannot improve.
+func ReplyFinished(err error) bool {
+	return errors.Is(err, ErrSubmissionUnknown) || errors.Is(err, ErrSubmissionDiffers) || permanentDeliveryFailure(err)
+}
+
 func (s *Store) SendWhatsAppReply(ctx context.Context, event, to, body string) error {
 	s.mu.Lock()
 	provider := s.providers[ChannelWhatsApp]
@@ -108,6 +129,6 @@ func (s *Store) SendWhatsAppReply(ctx context.Context, event, to, body string) e
 	if provider == nil {
 		return errors.New("WhatsApp connection is unavailable")
 	}
-	_, err := provider.Send(ctx, Message{EventID: "whatsapp-reply:" + event, RecipientID: to, Channel: ChannelWhatsApp, Template: "WhatsAppCommandResponse", TemplateVersion: "v1", Body: body, Destination: to})
+	_, err := provider.Send(ctx, Message{EventID: replyEventPrefix + event, RecipientID: to, Channel: ChannelWhatsApp, Template: "WhatsAppCommandResponse", TemplateVersion: "v1", Body: body, Destination: to})
 	return err
 }

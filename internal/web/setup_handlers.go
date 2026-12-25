@@ -37,6 +37,7 @@ func (s *Server) ownerSetup(w http.ResponseWriter, r *http.Request) {
 		}
 		tasks = append(tasks, setupTask{id, label, state, detail, path})
 	}
+	var whatsApp *platformsettings.NotificationConnector
 	for _, channel := range []string{notifications.ChannelEmail, notifications.ChannelSMS, notifications.ChannelWhatsApp} {
 		configured := false
 		switch channel {
@@ -51,6 +52,9 @@ func (s *Server) ownerSetup(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeProblem(w, 503, "setup_unavailable", "A saved messaging connection could not be read.")
 			return
+		}
+		if channel == notifications.ChannelWhatsApp {
+			whatsApp = connection
 		}
 		if connection != nil {
 			configured = connection.Enabled
@@ -67,7 +71,7 @@ func (s *Server) ownerSetup(w http.ResponseWriter, r *http.Request) {
 	add("settlement", "Seller bank accounts", s.runtime.Settlement != nil, "Choose the bank registration provider. Review business ownership before activating a destination.", link("integrations.runtime.settlement"))
 	add("storage", "Private file storage", s.config.ObjectStorageEndpoint != "" && s.config.ObjectStorageAccessKey != "", "Connect the private storage bucket used for invoices and evidence.", link("integrations.runtime.storage"))
 	add("scanner", "Document safety checks", s.config.DocumentScannerEndpoint != "", "Connect the document scanner. Files stay unavailable until their scan passes.", link("integrations.runtime.scanner"))
-	report := readiness.Evaluate(s.config)
+	report := readiness.EvaluateWith(s.config, whatsApp)
 	add("approvals", "Launch evidence and operating limits", report.Ready, "Record genuine review references and operating limits. Entering a reference does not perform the review.", link("integrations.runtime.launch"))
 	tasks = append(tasks, setupTask{"consumer-sales", "Consumer sales", "review_required", "Eligible retailers activate automatically using their verified business and receiving account. Manage exceptions and escalated returns.", "/admin/consumer-sales"})
 	tasks = append(tasks, setupTask{"legal", "Website and legal documents", "review_required", "Review and publish your business details, terms and privacy policy.", "/admin/website"})

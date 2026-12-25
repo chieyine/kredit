@@ -547,6 +547,16 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 			return out, nil
 		}
 	}
+	unresolved := attempt.State == AttemptPending || attempt.State == AttemptSubmitted || attempt.State == AttemptUnknown
+	if unresolved && event.SucceededAmountKobo > 0 && (event.State == ProviderSettled || event.State == ProviderSettlementPending) {
+		// Money that is settling was collected. Record the payment first; the
+		// settlement state travels with it.
+		event.SettlementState = event.State
+		event.State = ProviderSucceeded
+		if event.SucceededAmountKobo < attempt.RequestedAmountKobo {
+			event.State = ProviderPartial
+		}
+	}
 	if event.State == ProviderSettled || event.State == ProviderSettlementPending || event.State == ProviderReversed {
 		attempt.SettlementState = event.State
 		attempt.SettlementReference = event.SettlementReference
@@ -710,7 +720,7 @@ func (e *Engine) Reconcile(ctx context.Context, attemptID string) (Attempt, erro
 		return Attempt{}, errors.New("provider lookup did not return a collection identity")
 	}
 	if saved.SucceededAmountKobo > 0 && response.State != ProviderSettled && response.State != ProviderSettlementPending && response.State != ProviderReversed && ((response.State != ProviderSucceeded && response.State != ProviderPartial) || response.SucceededAmountKobo != saved.SucceededAmountKobo) {
-		return Attempt{}, errors.New("provider lookup does not confirm recorded payment; controlled reconciliation required")
+		return Attempt{}, ErrPaymentNotConfirmed
 	}
 	encoded, _ := json.Marshal(response)
 	digest := sha256.Sum256(encoded)

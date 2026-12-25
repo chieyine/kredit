@@ -185,26 +185,33 @@ func (w *MaintenanceWorker) Work(ctx context.Context, job *river.Job[Maintenance
 	if w.Pool == nil {
 		return errors.New("maintenance worker database is not configured")
 	}
+	// The steps of one operation are independent: run them all, then report
+	// every failure so the job is retried.
+	var failed []error
 	switch job.Args.Operation {
 	case OpExpireReservations:
 		if w.CleanupDocuments != nil {
 			if err := w.CleanupDocuments(ctx); err != nil {
-				return fmt.Errorf("clean expired upload objects: %w", err)
+				// An object-storage outage must not hold back buyers' credit limits.
+				failed = append(failed, fmt.Errorf("clean expired upload objects: %w", err))
 			}
 		}
 		if err := ExpireDrawdownReservations(ctx, w.Pool); err != nil {
-			return err
+			failed = append(failed, err)
 		}
 		// The shared authentication rate-limit buckets are keyed by client and
 		// route, so the table would otherwise grow with every distinct caller.
 		// Pruning here keeps it bounded without a separate scheduled job.
 		if _, err := w.Pool.Exec(ctx, `SELECT app.prune_rate_limits($1)`, sharedRateLimitWindow); err != nil {
-			return fmt.Errorf("prune shared rate limits: %w", err)
+			failed = append(failed, fmt.Errorf("prune shared rate limits: %w", err))
+		}
+		if _, err := w.Pool.Exec(ctx, `SELECT app.purge_expired_private_data()`); err != nil {
+			failed = append(failed, fmt.Errorf("erase expired private data: %w", err))
 		}
 	case OpEvaluateSchedules:
 		if w.MaturedCredit != nil {
 			if err := w.MaturedCredit(ctx); err != nil {
-				return fmt.Errorf("activate eligible sales: %w", err)
+				failed = append(failed, fmt.Errorf("activate eligible sales: %w", err))
 			}
 		}
 		_, err := w.Pool.Exec(ctx, `
@@ -217,17 +224,20 @@ func (w *MaintenanceWorker) Work(ctx context.Context, job *river.Job[Maintenance
 			WHERE state NOT IN ('PAID','CANCELLED','PARTIALLY_PAID')
 			  AND allocated_kobo = 0`)
 		if err != nil {
-			return fmt.Errorf("evaluate repayment schedules: %w", err)
+			failed = append(failed, fmt.Errorf("evaluate repayment schedules: %w", err))
 		}
 	case OpReconcileSupplierOnboarding:
 		if err := billing.NewStore(w.Pool).IssueDue(ctx, time.Now().UTC()); err != nil {
-			return fmt.Errorf("issue platform fee invoices: %w", err)
+			failed = append(failed, fmt.Errorf("issue platform fee invoices: %w", err))
 		}
 		if _, err := w.Pool.Exec(ctx, `SELECT app.reconcile_supplier_onboarding(now())`); err != nil {
-			return fmt.Errorf("reconcile supplier onboarding: %w", err)
+			failed = append(failed, fmt.Errorf("reconcile supplier onboarding: %w", err))
 		}
 	default:
 		return fmt.Errorf("unsupported maintenance operation %q", job.Args.Operation)
+	}
+	if err := errors.Join(failed...); err != nil {
+		return err
 	}
 	if w.Logger != nil {
 		w.Logger.Info("maintenance job completed", "operation", job.Args.Operation)

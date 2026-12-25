@@ -18,7 +18,11 @@ set -euo pipefail
 #   and app.provider_customer_bindings - all of which hold customer data and
 #   relied entirely on the application remembering its WHERE clause.
 #
-# Both gates fail on anything not in their baseline, and also when a baseline
+# GATE 3 - a table that has policies while row-level security is switched off.
+#   PostgreSQL ignores such policies without a warning. There is no baseline:
+#   the list must be empty.
+#
+# Gates 1 and 2 fail on anything not in their baseline, and also when a baseline
 # entry has been fixed but not removed, so the lists can only shrink.
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -49,20 +53,17 @@ compare() {
 
 # --- Gate 1: blanket role policy OR'd over a tenant policy -------------------
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -A -t -c "
-SELECT schemaname||'.'||tablename
-FROM pg_policies
-WHERE schemaname IN ('app','ledger')
-GROUP BY schemaname, tablename
-HAVING count(*) FILTER (
-         WHERE permissive = 'PERMISSIVE'
-           AND (qual ILIKE '%current_organization_id%' OR qual ILIKE '%current_user_id%')
-       ) > 0
-   AND count(*) FILTER (
-         WHERE permissive = 'PERMISSIVE'
-           AND qual ILIKE '%current_user%kredit_app%'
-           AND qual NOT ILIKE '%current_organization_id%'
-           AND qual NOT ILIKE '%current_user_id%'
-       ) > 0
+SELECT DISTINCT b.schemaname||'.'||b.tablename
+FROM pg_policies b
+JOIN pg_policies t ON t.schemaname = b.schemaname AND t.tablename = b.tablename
+-- PostgreSQL only combines policies that apply to the same command.
+ AND (t.cmd = b.cmd OR 'ALL' IN (t.cmd, b.cmd))
+WHERE b.schemaname IN ('app','ledger')
+  AND b.permissive = 'PERMISSIVE' AND t.permissive = 'PERMISSIVE'
+  AND (t.qual ILIKE '%current_organization_id%' OR t.qual ILIKE '%current_user_id%')
+  AND b.qual ILIKE '%current_user%kredit_app%'
+  AND b.qual NOT ILIKE '%current_organization_id%'
+  AND b.qual NOT ILIKE '%current_user_id%'
 ORDER BY 1" > "$actual"
 compare 'Gate 1 (tenant policy OR-ed away by a blanket role policy)' "$ored_baseline" \
   '+ lines are tables that newly OR a blanket role check over a tenant policy.' \
@@ -88,10 +89,27 @@ WHERE c.relkind = 'r'
         SELECT 1 FROM pg_policy p
         WHERE p.polrelid = c.oid
           AND p.polpermissive
+          AND p.polcmd IN ('r', '*')
           AND (pg_get_expr(p.polqual, p.polrelid) ILIKE '%current_organization_id%'
-            OR pg_get_expr(p.polqual, p.polrelid) ILIKE '%current_user_id%')
+            OR pg_get_expr(p.polqual, p.polrelid) ILIKE '%current_user_id%'
+            -- Following the parent sale applies that sale's own tenant policy.
+            OR pg_get_expr(p.polqual, p.polrelid) ~ 'IN \( SELECT (credit_requests|drawdowns)\.id\s+FROM app\.(credit_requests|drawdowns)\)')
       )
 ORDER BY 1" > "$actual"
 compare 'Gate 2 (tenant column with no tenant policy)' "$missing_baseline" \
   '+ lines are tables carrying a tenant column with no row-level tenant policy.' \
   "- lines are tables that now have one and must be removed from $missing_baseline."
+
+# --- Gate 3: policies that PostgreSQL ignores -------------------------------
+ignored="$(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -A -t -c "
+SELECT DISTINCT n.nspname||'.'||c.relname
+FROM pg_policy p
+JOIN pg_class c ON c.oid = p.polrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname IN ('app','ledger')
+WHERE NOT c.relrowsecurity
+ORDER BY 1")"
+if [[ -n "$ignored" ]]; then
+  printf 'Gate 3: these tables have policies but row-level security is off:\n%s\n' "$ignored" >&2
+  exit 1
+fi
+printf 'Gate 3 (policies in force): every table with a policy enforces it.\n'

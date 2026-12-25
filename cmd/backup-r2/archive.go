@@ -13,12 +13,16 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"filippo.io/age"
 )
 
 var r2Host = regexp.MustCompile(`^[a-f0-9]{32}(\.(eu|us|fedramp))?\.r2\.cloudflarestorage\.com$`)
 var backupContainer = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 var backupDatabaseIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,62}$`)
-var backupName = regexp.MustCompile(`^kredit-[0-9]{8}T[0-9]{6}Z\.dump\.gz$`)
+
+// Archives made before encryption have no .age ending; retention still knows them.
+var backupName = regexp.MustCompile(`^kredit-[0-9]{8}T[0-9]{6}Z\.dump\.gz(\.age)?$`)
 
 func validateBackupDestination(endpoint string) error {
 	u, err := url.Parse(endpoint)
@@ -67,8 +71,9 @@ func (a *backupArchive) sidecar() string { return a.checksum + "  " + a.name + "
 
 // Both paths are exclusively created before starting the producer. The same
 // archive descriptor is subsequently uploaded, not a replaceable pathname.
-func captureArchive(root *os.Root, name string, produce func(io.Writer) error) (archive *backupArchive, err error) {
-	if root == nil || !backupName.MatchString(name) || produce == nil {
+// recipient is a public key: this server can write a backup but not read one.
+func captureArchive(root *os.Root, name string, recipient age.Recipient, produce func(io.Writer) error) (archive *backupArchive, err error) {
+	if root == nil || !backupName.MatchString(name) || !strings.HasSuffix(name, ".age") || recipient == nil || produce == nil {
 		return nil, errors.New("invalid backup capture")
 	}
 	file, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
@@ -96,10 +101,14 @@ func captureArchive(root *os.Root, name string, produce func(io.Writer) error) (
 		}
 	}()
 	hash := sha256.New()
-	compressed := gzip.NewWriter(io.MultiWriter(file, hash))
+	encrypted, err := age.Encrypt(io.MultiWriter(file, hash), recipient)
+	if err != nil {
+		return nil, err
+	}
+	compressed := gzip.NewWriter(encrypted)
 	counter := &countWriter{writer: compressed}
 	produceErr := produce(counter)
-	if err = errors.Join(produceErr, compressed.Close()); err != nil {
+	if err = errors.Join(produceErr, compressed.Close(), encrypted.Close()); err != nil {
 		return nil, err
 	}
 	if counter.bytes == 0 {

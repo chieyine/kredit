@@ -10,6 +10,7 @@ import (
 
 	"kredit/internal/config"
 	"kredit/internal/db"
+	"kredit/internal/notifications"
 	"kredit/internal/platformsettings"
 	"kredit/internal/readiness"
 )
@@ -33,6 +34,7 @@ func run(stored bool) error {
 	if err != nil {
 		return fmt.Errorf("production configuration rejected: %w", err)
 	}
+	var savedWhatsApp *platformsettings.NotificationConnector
 	if stored {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -46,8 +48,11 @@ func run(stored bool) error {
 		if err != nil {
 			return fmt.Errorf("saved runtime configuration rejected: %w", err)
 		}
+		if savedWhatsApp, err = notifications.ResolveConnector(ctx, settings, notifications.ChannelWhatsApp); err != nil {
+			return err
+		}
 	}
-	report := readiness.Evaluate(cfg)
+	report := readiness.EvaluateWith(cfg, savedWhatsApp)
 	if !report.Ready {
 		return fmt.Errorf("production readiness rejected; missing gates: %v", report.Missing)
 	}

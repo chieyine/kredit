@@ -122,6 +122,26 @@ func TestPostgresClaimIsRestartSafeAndExpiresHold(t *testing.T) {
 	if _, err = restricted.Decide(ctx, claim.ID, userID, Rejected, "Changed review details", ""); err == nil {
 		t.Fatal("changed rejection replay was accepted")
 	}
+	report := func(key, reference string) (Claim, error) {
+		return restricted.Create(ctx, CreateInput{ObligationID: obligationID, BuyerUserID: userID, AmountKobo: 2500, PaidAt: time.Now().UTC(), TransferReference: reference, IdempotencyKey: key + unique})
+	}
+	// The supplier already rejected this transfer, so naming it again is saved
+	// for review but does not stop collection.
+	again, err := report("again-", "bank "+unique)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hold := restricted.ActiveHold(ctx, obligationID, time.Now().Add(time.Second)); hold != 0 {
+		t.Fatalf("a rejected transfer held collection again: %d", hold)
+	}
+	fresh, err := report("fresh-", "NEW-"+unique)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hold := restricted.ActiveHold(ctx, obligationID, time.Now().Add(time.Second)); fresh.ID != again.ID && hold != 0 {
+		// Two earlier reports went unconfirmed.
+		t.Fatalf("holds can be renewed without limit: %d", hold)
+	}
 	app.Close()
 	if _, err = restricted.Get(ctx, claim.ID); err == nil || errors.Is(err, ErrNotFound) {
 		t.Fatalf("outage was reported as absence: %v", err)

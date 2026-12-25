@@ -269,8 +269,12 @@ func (c *Client) ParseWebhook(signature string, raw []byte) (Notice, error) {
 	var event struct {
 		Event string `json:"event"`
 		Data  struct {
-			Reference string `json:"reference"`
-			Domain    string `json:"domain"`
+			Reference            string `json:"reference"`
+			TransactionReference string `json:"transaction_reference"`
+			Transaction          struct {
+				Reference string `json:"reference"`
+			} `json:"transaction"`
+			Domain string `json:"domain"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(raw, &event) != nil {
@@ -278,12 +282,28 @@ func (c *Client) ParseWebhook(signature string, raw []byte) (Notice, error) {
 	}
 	// Authorization activation is refreshed through the authenticated buyer flow;
 	// Paystack's authorization event has no initialization reference to route by.
-	if event.Event != "charge.success" {
+	switch {
+	case event.Event == "charge.success":
+	case strings.HasPrefix(event.Event, "refund."), strings.HasPrefix(event.Event, "charge.dispute."):
+		// These name the original debit in a field of their own. One without it
+		// is skipped: the daily check still finds returned money.
+		event.Data.Reference = event.Data.TransactionReference
+		if event.Data.Reference == "" {
+			event.Data.Reference = event.Data.Transaction.Reference
+		}
+		// Refunds of payments made outside Kredit's debits are not ours to review.
+		if !strings.HasPrefix(event.Data.Reference, "kredit-") {
+			return Notice{}, nil
+		}
+	default:
 		return Notice{}, nil
 	}
 	domain := "test"
 	if c.live {
 		domain = "live"
+	}
+	if event.Data.Domain == "" && event.Event != "charge.success" {
+		event.Data.Domain = domain // The signature already proves the account.
 	}
 	if event.Data.Domain != domain || event.Data.Reference == "" {
 		return Notice{}, errors.New("paystack event mode or reference mismatch")

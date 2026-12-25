@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"kredit/internal/config"
+	"kredit/internal/platformsettings"
 )
 
 func TestEvaluateRequiresEvidenceAndPositivePilotLimits(t *testing.T) {
@@ -23,5 +24,27 @@ func TestProductionReadinessRequiresRealProviders(t *testing.T) {
 		if gate.Name == "real_collection_provider" && gate.Passed {
 			t.Fatal("mock collection provider must fail production readiness")
 		}
+	}
+}
+
+func TestSavedWhatsAppConnectionDecidesReadiness(t *testing.T) {
+	passed := func(report Report) bool {
+		for _, gate := range report.Gates {
+			if gate.Name == "phone_sign_in_channel" {
+				return gate.Passed
+			}
+		}
+		t.Fatal("phone sign-in gate is missing")
+		return false
+	}
+	deployed := config.Config{Environment: "production", WhatsApp: true, NotificationWhatsAppEndpoint: "https://deployment.test", NotificationWhatsAppToken: "deployment"}
+	if !passed(EvaluateWith(deployed, nil)) {
+		t.Fatal("the deployment connection was ignored")
+	}
+	if passed(EvaluateWith(deployed, &platformsettings.NotificationConnector{Enabled: false})) {
+		t.Fatal("a connection switched off in the console still counts")
+	}
+	if !passed(EvaluateWith(config.Config{Environment: "production"}, &platformsettings.NotificationConnector{Enabled: true, Endpoint: "https://saved.test", Token: "saved"})) {
+		t.Fatal("the saved connection was ignored")
 	}
 }

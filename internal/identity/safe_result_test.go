@@ -1,6 +1,10 @@
 package identity
 
-import "testing"
+import (
+	"errors"
+	"fmt"
+	"testing"
+)
 
 func TestVerificationFactsDiscardRawIdentityAndInvalidStatus(t *testing.T) {
 	result := SafeVerificationResult(map[string]string{
@@ -16,5 +20,16 @@ func TestVerificationFactsDiscardRawIdentityAndInvalidStatus(t *testing.T) {
 		if _, ok := result[key]; ok {
 			t.Fatalf("unsafe field retained: %s", key)
 		}
+	}
+}
+
+func TestOnlyADefiniteProviderAnswerReopensACheck(t *testing.T) {
+	for status, want := range map[int]bool{400: true, 404: true, 422: true, 401: false, 409: false, 429: false, 500: false, 504: false} {
+		if refused(fmt.Errorf("lookup: %w", providerStatus(status))) != want {
+			t.Errorf("status %d", status)
+		}
+	}
+	if refused(errors.New("connection reset")) {
+		t.Error("a lost connection was treated as an answer")
 	}
 }

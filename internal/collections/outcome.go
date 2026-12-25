@@ -24,6 +24,9 @@ var (
 	// never releases a reservation, because a slow provider can answer it for a
 	// debit still in flight.
 	ErrCollectionNotFound = errors.New("the provider has no record of this debit")
+	// ErrPaymentNotConfirmed means a recorded collection no longer matches the
+	// provider's own answer: a possible refund, chargeback or correction.
+	ErrPaymentNotConfirmed = errors.New("provider lookup does not confirm recorded payment; controlled reconciliation required")
 )
 
 const (

@@ -72,9 +72,13 @@ func LoadLedgerMovements(ctx context.Context, pool *pgxpool.Pool, org string, fr
 
 const ledgerMovementsSQL = `
  WITH authorized_obligations AS (
-  SELECT id FROM app.obligations WHERE supplier_organization_id=$1::uuid
+  SELECT id,credit_request_id FROM app.obligations WHERE supplier_organization_id=$1::uuid
  ), references_in_scope AS (
   SELECT 'obligation'::text AS kind,id::text AS reference FROM authorized_obligations
+  UNION
+  -- An ordinary sale posts its origination under the credit request; only a
+  -- trade-line drawdown posts it under the obligation.
+  SELECT 'obligation',credit_request_id::text FROM authorized_obligations
   UNION ALL
   SELECT 'payment',p.id::text FROM app.payments p JOIN authorized_obligations o ON o.id=p.obligation_id
   UNION ALL

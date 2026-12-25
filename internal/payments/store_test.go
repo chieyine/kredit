@@ -1,6 +1,7 @@
 package payments
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -137,5 +138,41 @@ func TestInvalidCollectionFeeFailsBeforeAnyMoneyMutation(t *testing.T) {
 	}
 	if mutations != 1 || len(store.payments) != 1 {
 		t.Fatal("corrected retry did not produce one payment")
+	}
+}
+
+func TestOneTransferReferenceReducesADebtOnce(t *testing.T) {
+	book := ObligationSnapshot{ID: "obl-1", BuyerUserID: "buyer", SupplierOrganizationID: "org", PrincipalKobo: 100000, OutstandingKobo: 100000, Currency: "NGN"}
+	store := NewStore(ledger.NewStore(), func(string) (ObligationSnapshot, error) { return book, nil }, func(_ string, delta ledger.Money) error { book.OutstandingKobo += delta; return nil })
+	in := RecordInput{ObligationID: "obl-1", SourceType: SourceSupplierTransfer, AmountKobo: 1000, RecordedBy: "supplier", IdempotencyKey: "one", ProviderReference: "TRF-123 456"}
+	first, _, err := store.Record(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.IdempotencyKey, in.ProviderReference = "two", "trf123456"
+	if _, _, err = store.Record(in); !errors.Is(err, ErrReferenceUsed) || book.OutstandingKobo != 99000 {
+		t.Fatalf("same transfer counted twice: %v %d", err, book.OutstandingKobo)
+	}
+	in.ConfirmDuplicateReference = true
+	if _, _, err = store.Record(in); err != nil {
+		t.Fatalf("a confirmed separate transfer was refused: %v", err)
+	}
+	in.IdempotencyKey, in.ConfirmDuplicateReference, in.ProviderReference = "three", false, ""
+	if _, _, err = store.Record(in); err != nil {
+		t.Fatalf("payment without a reference: %v", err)
+	}
+	if first.ID == "" {
+		t.Fatal("no payment id")
+	}
+}
+
+func TestCallersCannotUseReservedPaymentKeys(t *testing.T) {
+	store := NewStore(ledger.NewStore(), func(string) (ObligationSnapshot, error) {
+		return ObligationSnapshot{ID: "obl-1", BuyerUserID: "buyer", SupplierOrganizationID: "org", PrincipalKobo: 1000, OutstandingKobo: 1000, Currency: "NGN"}, nil
+	}, func(string, ledger.Money) error { return nil })
+	for _, key := range []string{CollectionKeyPrefix + "attempt", "payment-claim:claim", "reversal:payment"} {
+		if _, _, err := store.Record(RecordInput{ObligationID: "obl-1", SourceType: SourceSupplierTransfer, AmountKobo: 100, RecordedBy: "supplier", IdempotencyKey: key}); err == nil {
+			t.Fatalf("key %q was accepted for a supplier payment", key)
+		}
 	}
 }

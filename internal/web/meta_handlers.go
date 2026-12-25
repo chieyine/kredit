@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/hmac"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"kredit/internal/whatsapp"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func (s *Server) metaWebhook(w http.ResponseWriter, r *http.Request) {
@@ -128,9 +130,25 @@ func (s *Server) metaWebhook(w http.ResponseWriter, r *http.Request) {
 					writeProblem(w, 401, "wrong_phone", "The WhatsApp phone identity does not match.")
 					return
 				}
+				// Meta may stop waiting while the assistant reads a message. Finish and
+				// save the first answer, so that the repeated event finds it.
+				work, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
+				defer cancel()
 				for _, message := range value.Messages {
 					if message.Type != "text" && message.Type != "audio" && message.Type != "voice" {
 						continue
+					}
+					// Meta repeats an event until it is acknowledged. One that was
+					// already answered needs no second download, model call or reply.
+					if s.runtime.Notifications != nil {
+						answered, answeredErr := s.runtime.Notifications.WhatsAppReplySubmitted(r.Context(), message.ID)
+						if answeredErr != nil {
+							writeProblem(w, 503, "message_pending", "Incoming message tracking is unavailable.")
+							return
+						}
+						if answered {
+							continue
+						}
 					}
 					if s.runtime.WhatsApp == nil {
 						writeProblem(w, 503, "message_pending", "Incoming message tracking is unavailable.")
@@ -181,7 +199,7 @@ func (s *Server) metaWebhook(w http.ResponseWriter, r *http.Request) {
 							mediaID = message.Voice.ID
 						}
 						var dlErr error
-						audioBytes, audioMime, dlErr = provider.DownloadMedia(r.Context(), mediaID)
+						audioBytes, audioMime, dlErr = provider.DownloadMedia(work, mediaID)
 						if dlErr != nil {
 							if !s.sendMetaReply(w, r, message.ID, message.From, "Sorry, we could not retrieve that voice note. Please try sending it again.") {
 								return
@@ -202,9 +220,9 @@ func (s *Server) metaWebhook(w http.ResponseWriter, r *http.Request) {
 						var aiResult whatsapp.AIResult
 						var aiErr error
 						if isAudio {
-							aiResult, aiErr = s.runtime.WhatsAppAI.ParseAudio(r.Context(), audioBytes, audioMime)
+							aiResult, aiErr = s.runtime.WhatsAppAI.ParseAudio(work, audioBytes, audioMime)
 						} else {
-							aiResult, aiErr = s.runtime.WhatsAppAI.ParseText(r.Context(), rawText)
+							aiResult, aiErr = s.runtime.WhatsAppAI.ParseText(work, rawText)
 						}
 
 						reply = assistantReply(aiResult, aiErr, appURL)
@@ -242,8 +260,14 @@ func (s *Server) sendMetaReply(w http.ResponseWriter, r *http.Request, event, re
 		writeProblem(w, 503, "reply_pending", "The reply could not be confirmed.")
 		return false
 	}
-	err := s.runtime.Notifications.SendWhatsAppReply(r.Context(), event, recipient, body)
-	if err != nil && !errors.Is(err, notifications.ErrSubmissionUnknown) {
+	err := s.runtime.Notifications.SendWhatsAppReply(context.WithoutCancel(r.Context()), event, recipient, body)
+	if err != nil && notifications.ReplyFinished(err) {
+		if s.logger != nil {
+			s.logger.Warn("a WhatsApp reply was not delivered and will not be retried", "error", err)
+		}
+		return true
+	}
+	if err != nil {
 		writeProblem(w, 503, "reply_pending", "The reply could not be confirmed.")
 		return false
 	}

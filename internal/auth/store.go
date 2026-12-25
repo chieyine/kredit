@@ -103,6 +103,17 @@ type Store struct {
 	now           func() time.Time
 }
 
+const (
+	// Limits for one phone number or email address, across every challenge.
+	otpTargetWindow = time.Hour
+	maxUnusedCodes  = 10
+	maxWrongCodes   = 20
+)
+
+// ErrOTPTargetLimited protects one contact from guessing spread over many
+// codes and many network addresses.
+var ErrOTPTargetLimited = errors.New("too many codes were requested or entered wrongly for this contact; wait an hour and try again")
+
 func NewStore(tokenHashKey string) *Store {
 	return NewStoreWithKeys(tokenHashKey, tokenHashKey)
 }

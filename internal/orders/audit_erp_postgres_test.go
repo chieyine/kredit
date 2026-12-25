@@ -54,6 +54,10 @@ func TestAuditERPIncludesPaymentsReversalsAndCreditNotes(t *testing.T) {
 		}
 	}
 	check(3, 6500)
+	var differences int
+	if err = f.admin.QueryRow(f.ctx, `SELECT count(*) FROM app.financial_discrepancies WHERE kind='balance' AND target_id=$1`, f.obligation[0]).Scan(&differences); err != nil || differences != 0 {
+		t.Fatalf("an approved credit note is reported as a balance difference: %d %v", differences, err)
+	}
 	if _, err = paymentStore.ReverseContext(f.as(f.owner), p.ID, f.owner, "synthetic confirmed reversal"); err != nil {
 		t.Fatal(err)
 	}

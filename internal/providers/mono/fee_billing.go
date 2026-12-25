@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"kredit/internal/billing"
 	"kredit/internal/collections"
 	"kredit/internal/ledger"
@@ -101,6 +102,9 @@ func (c *Client) SubmitFeeDebit(ctx context.Context, in billing.FeeDebitRequest)
 }
 func (c *Client) ReadFeeDebit(ctx context.Context, in billing.FeeDebitRequest) (billing.FeeDebitResult, error) {
 	out, err := c.GetByReference(ctx, collections.Request{MandateReference: in.Mandate, ExternalReference: in.Reference, AmountKobo: ledger.Money(in.Amount), Currency: "NGN"})
+	if errors.Is(err, collections.ErrCollectionNotFound) {
+		err = fmt.Errorf("%w: %w", billing.ErrDebitNotFound, err)
+	}
 	return feeResult(out), err
 }
 

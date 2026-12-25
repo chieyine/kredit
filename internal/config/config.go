@@ -481,6 +481,11 @@ func (c Config) Validate() error {
 		if !c.ApprovedRetentionPolicy {
 			return errors.New("production requires FEATURE_APPROVED_RETENTION_POLICY and its written approval reference: the deployment retains personal records from its first sale")
 		}
+		// Providers post webhooks straight to the API. Without a named proxy they
+		// would all be counted as one caller.
+		if len(c.TrustedProxies) == 0 {
+			return errors.New("API_TRUSTED_PROXIES must name the reverse proxy in front of the API")
+		}
 		for name, value := range map[string]string{
 			"FRONTEND_PROXY_SIGNING_KEY":  c.FrontendProxySigningKey,
 			"SESSION_SIGNING_KEY":         c.SessionSigningKey,

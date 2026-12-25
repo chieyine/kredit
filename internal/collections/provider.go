@@ -138,17 +138,21 @@ type Response struct {
 	SettlementState      string
 	SettlementReference  string
 }
+
+// Webhook is the signed notification a connector sends. Its signature is the
+// lowercase hex HMAC-SHA256 of this struct's compact JSON, in this field order,
+// with every field present and "signature" set to "".
 type Webhook struct {
-	EventID              string
-	ExternalReference    string
-	State                string
-	ProviderCollectionID string
-	SucceededAmountKobo  ledger.Money
-	FailureCode          string
-	Retryable            bool
-	SettlementState      string
-	SettlementReference  string
-	Signature            string
+	EventID              string       `json:"event_id"`
+	ExternalReference    string       `json:"external_reference"`
+	State                string       `json:"state"`
+	ProviderCollectionID string       `json:"provider_collection_id"`
+	SucceededAmountKobo  ledger.Money `json:"succeeded_amount_kobo"`
+	FailureCode          string       `json:"failure_code"`
+	Retryable            bool         `json:"retryable"`
+	SettlementState      string       `json:"settlement_state"`
+	SettlementReference  string       `json:"settlement_reference"`
+	Signature            string       `json:"signature"`
 }
 type Provider interface {
 	Name() string

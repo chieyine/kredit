@@ -20,6 +20,7 @@ type CustomerBalance struct {
 	State           string `json:"state"`
 	RequestCount    int64  `json:"request_count"`
 	Outstanding     string `json:"outstanding_kobo"`
+	Overdue         string `json:"overdue_kobo"`
 }
 
 // CustomerBalances reads identities and balances in one scoped snapshot. Full
@@ -50,8 +51,14 @@ func (s *Store) CustomerBalances(ctx context.Context, org string) ([]CustomerBal
  SELECT c.buyer_user_id,c.buyer_business_id,count(*) request_count,COALESCE(sum(o.outstanding_kobo),0)::text outstanding
  FROM app.credit_requests c LEFT JOIN app.obligations o ON o.credit_request_id=c.id AND o.supplier_organization_id=c.supplier_organization_id
  WHERE c.supplier_organization_id=$1::uuid GROUP BY c.buyer_user_id,c.buyer_business_id
- ) SELECT n.buyer_user_id::text,n.buyer_business_id::text,n.legal_name,n.trading_name,n.industry,n.state,COALESCE(b.request_count,0),COALESCE(b.outstanding,'0')
- FROM identities n LEFT JOIN balances b ON b.buyer_user_id=n.buyer_user_id AND b.buyer_business_id=n.buyer_business_id
+ ), late AS (
+ SELECT o.id,least(o.outstanding_kobo,sum(i.principal_due_kobo-i.allocated_kobo)) kobo
+ FROM app.obligations o JOIN app.repayment_schedules r ON r.obligation_id=o.id JOIN app.schedule_items i ON i.schedule_id=r.id
+ WHERE o.supplier_organization_id=$1::uuid AND o.outstanding_kobo>0 AND i.state NOT IN('PAID','CANCELLED') AND i.collection_at<=now() GROUP BY o.id,o.outstanding_kobo
+ ), overdue AS (
+ SELECT c.buyer_user_id,c.buyer_business_id,sum(l.kobo)::text kobo FROM late l JOIN app.obligations o ON o.id=l.id JOIN app.credit_requests c ON c.id=o.credit_request_id GROUP BY c.buyer_user_id,c.buyer_business_id
+ ) SELECT n.buyer_user_id::text,n.buyer_business_id::text,n.legal_name,n.trading_name,n.industry,n.state,COALESCE(b.request_count,0),COALESCE(b.outstanding,'0'),COALESCE(v.kobo,'0')
+ FROM identities n LEFT JOIN balances b ON b.buyer_user_id=n.buyer_user_id AND b.buyer_business_id=n.buyer_business_id LEFT JOIN overdue v ON v.buyer_user_id=n.buyer_user_id AND v.buyer_business_id=n.buyer_business_id
  ORDER BY n.legal_name,n.buyer_business_id,n.buyer_user_id`, org)
 	if err != nil {
 		return nil, err
@@ -60,7 +67,7 @@ func (s *Store) CustomerBalances(ctx context.Context, org string) ([]CustomerBal
 	result := []CustomerBalance{}
 	for rows.Next() {
 		var row CustomerBalance
-		if err = rows.Scan(&row.BuyerUserID, &row.BuyerBusinessID, &row.LegalName, &row.TradingName, &row.Industry, &row.State, &row.RequestCount, &row.Outstanding); err != nil {
+		if err = rows.Scan(&row.BuyerUserID, &row.BuyerBusinessID, &row.LegalName, &row.TradingName, &row.Industry, &row.State, &row.RequestCount, &row.Outstanding, &row.Overdue); err != nil {
 			return nil, err
 		}
 		row.ID = row.BuyerUserID

@@ -340,7 +340,12 @@ func (c *Client) ParseNotice(headers http.Header, raw []byte) (bankdebit.Notice,
 			return bankdebit.Notice{}, errors.New("mandate reference missing")
 		}
 	default:
-		return bankdebit.Notice{}, nil
+		// A refund or chargeback that names Kredit's own debit is checked now.
+		// Others are found by the daily check of successful debits.
+		if !strings.HasPrefix(data.Data.TxRef, "kredit-") {
+			return bankdebit.Notice{}, nil
+		}
+		n.PaymentReference = data.Data.TxRef
 	}
 	return n, nil
 }

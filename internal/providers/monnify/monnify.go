@@ -347,6 +347,8 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 		out.State = collections.ProviderSucceeded
 		out.SucceededAmountKobo = ledger.Money(amount)
 		out.SettlementState = collections.ProviderSettlementPending
+	case "REVERSED":
+		out.State = collections.ProviderReversed
 	case "FAILED":
 		out.State = collections.ProviderFailed
 		// Monnify documents no reason for a failed debit. Every submission first
@@ -389,7 +391,9 @@ func (c *Client) ParseNotice(headers http.Header, raw []byte) (bankdebit.Notice,
 	if json.Unmarshal(raw, &event) != nil {
 		return bankdebit.Notice{}, errors.New("invalid Monnify payload")
 	}
-	if event.Type != "SUCCESSFUL_TRANSACTION" {
+	// Refund and reversal events that name Kredit's own debit are checked now.
+	// Others are found by the daily check of successful debits.
+	if event.Type != "SUCCESSFUL_TRANSACTION" && !strings.HasPrefix(event.Data.PaymentReference, "kredit-") {
 		return bankdebit.Notice{}, nil
 	}
 	if event.Data.PaymentReference == "" {

@@ -4,6 +4,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -109,5 +110,35 @@ func TestPostgresStepUpRejectsInactiveAccount(t *testing.T) {
 	}
 	if _, _, err := s.StepUpSession(token, TOTPCode(method.Secret, s.now())); err != nil {
 		t.Fatalf("active account could not verify: %v", err)
+	}
+}
+
+func TestPostgresCodeGuessingIsLimitedPerContact(t *testing.T) {
+	if os.Getenv("KREDIT_INTEGRATION") != "1" {
+		t.Skip("integration database required")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s := NewPostgresStore(pool, "audit-otp-budget")
+	target := "otp-budget-" + time.Now().Format("150405.000000000") + "@example.test"
+	challenge, _, err := s.RequestOTP(target, "email", "login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE app.otp_challenges SET attempt_count=$2,last_sent_at=now()-interval '10 minutes' WHERE id=$1::uuid`, challenge.ID, maxWrongCodes); err != nil {
+		t.Skipf("attempt count is capped per code: %v", err)
+	}
+	if _, _, err = s.RequestOTP(target, "email", "login"); !errors.Is(err, ErrOTPTargetLimited) {
+		t.Fatalf("guessing could continue with a new code: %v", err)
+	}
+	if _, err = pool.Exec(ctx, `UPDATE app.otp_challenges SET last_sent_at=now()-interval '2 hours' WHERE id=$1::uuid`, challenge.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.RequestOTP(target, "email", "login"); err != nil {
+		t.Fatalf("the limit did not end: %v", err)
 	}
 }

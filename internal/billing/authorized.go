@@ -272,6 +272,34 @@ func (s *FeeService) Review(ctx context.Context, org, actor, id, action, referen
 		if _, err = tx.Exec(ctx, `INSERT INTO app.invoice_billing_approvals(organization_id,billing_reference,payment_instructions,approved_by) VALUES($1::uuid,$2,$3,$4::uuid) ON CONFLICT(organization_id) DO UPDATE SET billing_reference=EXCLUDED.billing_reference,payment_instructions=EXCLUDED.payment_instructions,approved_by=EXCLUDED.approved_by,approved_at=now()`, org, id, evidence, actor); err != nil {
 			return a, err
 		}
+	case "cancel":
+		if a.State != "customer_pending" && a.State != "customer_ready" && a.State != "mandate_pending" {
+			return a, errors.New("only an unfinished fee setup can be cancelled")
+		}
+		// The original mandate reference may never have been saved. The owner can
+		// supply it so the provider can still be asked.
+		mandate := a.Mandate
+		if mandate == "" {
+			mandate = strings.TrimSpace(reference)
+		}
+		if mandate != "" {
+			v, err := p.ReadFeeAuthorization(ctx, mandate)
+			if err != nil {
+				return a, err
+			}
+			if v.Reference != "fee-"+a.ID {
+				return a, errors.New("that bank permission belongs to another fee setup")
+			}
+			if v.Ready {
+				return a, errors.New("the bank permission is active; approve it instead, or have the bank cancel it first")
+			}
+		}
+		if _, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET state='cancelled',updated_at=now() WHERE id=$1::uuid`, id); err != nil {
+			return a, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE app.supplier_onboarding_profiles SET billing_state='pending_verification',billing_changed_at=now(),version=version+1 WHERE organization_id=$1::uuid AND billing_provider_reference=$2`, org, id); err != nil {
+			return a, err
+		}
 	default:
 		return a, errors.New("unsupported fee setup review")
 	}
@@ -343,15 +371,22 @@ func (s *FeeService) Run(ctx context.Context, org string) error {
 	if err != nil {
 		return err
 	}
+	// One unanswered debit must not stop the others, the next bill, or a debit
+	// for a different bill. Its error is still returned so the job is retried.
+	var unresolved []error
 	for _, id := range ids {
 		if err = s.reconcile(ctx, org, id); err != nil {
-			return err
+			unresolved = append(unresolved, err)
 		}
 	}
-	if err = s.store.Issue(ctx, org, time.Now()); err != nil {
+	return errors.Join(append(unresolved, s.issueAndCollect(ctx, org))...)
+}
+
+func (s *FeeService) issueAndCollect(ctx context.Context, org string) error {
+	if err := s.store.Issue(ctx, org, time.Now()); err != nil {
 		return err
 	}
-	tx, err = s.store.begin(ctx, org, "")
+	tx, err := s.store.begin(ctx, org, "")
 	if err != nil {
 		return err
 	}
@@ -431,6 +466,13 @@ func (s *FeeService) Run(ctx context.Context, org string) error {
 	}
 	return s.reconcile(ctx, org, id)
 }
+
+// ErrDebitNotFound is the provider's own statement that it has no such debit.
+var ErrDebitNotFound = errors.New("the provider has no record of this fee debit")
+
+// debitNotReceivedAfter leaves time for a slow provider to register a debit.
+const debitNotReceivedAfter = 24 * time.Hour
+
 func (s *FeeService) reconcile(ctx context.Context, org, id string) error {
 	tx, err := s.store.begin(ctx, org, "")
 	if err != nil {
@@ -439,7 +481,8 @@ func (s *FeeService) reconcile(ctx context.Context, org, id string) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	var provider, mandate, invoice, state string
 	var amount int64
-	if err = tx.QueryRow(ctx, `SELECT a.provider,a.mandate_reference,d.invoice_id::text,d.amount_kobo,d.state FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid FOR UPDATE OF d`, id, org).Scan(&provider, &mandate, &invoice, &amount, &state); err != nil {
+	var created time.Time
+	if err = tx.QueryRow(ctx, `SELECT a.provider,a.mandate_reference,d.invoice_id::text,d.amount_kobo,d.state,d.created_at FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid FOR UPDATE OF d`, id, org).Scan(&provider, &mandate, &invoice, &amount, &state, &created); err != nil {
 		return err
 	}
 	if state != "pending" {
@@ -450,6 +493,11 @@ func (s *FeeService) reconcile(ctx context.Context, org, id string) error {
 		return errors.New("original fee account is unavailable")
 	}
 	result, err := p.ReadFeeDebit(ctx, FeeDebitRequest{mandate, "fee-debit-" + id, amount})
+	if errors.Is(err, ErrDebitNotFound) && time.Since(created) >= debitNotReceivedAfter {
+		// The provider says, long after sending, that it never had this debit.
+		// The bill stays payable by bank transfer.
+		result, err = FeeDebitResult{State: "failed"}, nil
+	}
 	if err != nil {
 		return err
 	}

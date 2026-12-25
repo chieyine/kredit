@@ -85,6 +85,9 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 	if input.SourceType == SourceCollected && !validCollectedPayment(input) {
 		return Payment{}, Allocation{}, errors.New("collected payments require collection-worker provenance, provider identity, and an attempt idempotency key")
 	}
+	if reservedKey(input) {
+		return Payment{}, Allocation{}, errors.New("this idempotency key is reserved")
+	}
 	// PostgreSQL timestamps retain microseconds. Normalize before comparing a
 	// replay with its stored value, including internal callers using time.Now.
 	input.PaidAt = input.PaidAt.Truncate(time.Microsecond)
@@ -134,6 +137,15 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 
 	if defaultCurrency(input.Currency, snapshot.Currency) != snapshot.Currency {
 		return Payment{}, Allocation{}, errors.New("payment currency must match the obligation")
+	}
+	if reference := NormalizeReference(input.ProviderReference); reference != "" && input.SourceType != SourceCollected && !input.ConfirmDuplicateReference {
+		var used bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.payments WHERE obligation_id=$1::uuid AND state='recognized' AND upper(regexp_replace(COALESCE(provider_reference,''),'[^A-Za-z0-9]','','g'))=$2)`, input.ObligationID, reference).Scan(&used); err != nil {
+			return Payment{}, Allocation{}, err
+		}
+		if used {
+			return Payment{}, Allocation{}, ErrReferenceUsed
+		}
 	}
 	if input.AmountKobo > snapshot.OutstandingKobo {
 		return Payment{}, Allocation{}, errors.New("payment exceeds authoritative outstanding amount")

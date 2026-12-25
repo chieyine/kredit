@@ -168,6 +168,11 @@ func (p *NativeLookup) Act(ctx context.Context, id string, in NativeAction) erro
 		}
 	}
 	if err != nil {
+		// A refused code or lookup is finished, so another try is allowed. The
+		// registry lookup only reads, so it can always be repeated.
+		if refused(err) || in.Action == "business_lookup" {
+			return errors.Join(p.release(ctx, id, in.Action, version+1), actionRefusal(in.Action, err))
+		}
 		return err
 	}
 	tx, err = p.begin(ctx)
@@ -186,6 +191,33 @@ func (p *NativeLookup) Act(ctx context.Context, id string, in NativeAction) erro
 	}
 	if tag.RowsAffected() != 1 {
 		return errors.New("verification changed while checking; refresh its saved status")
+	}
+	return tx.Commit(ctx)
+}
+
+func actionRefusal(action string, err error) error {
+	if !refused(err) {
+		return errors.New("the registry could not be reached; try the lookup again")
+	}
+	switch action {
+	case "phone_verify":
+		return errors.New("that code was not accepted; check it and try again")
+	case "phone_start":
+		return errors.New("the provider could not send a code to that number; check the number and try again")
+	}
+	return errors.New("no registration was found for that number; check it and try again")
+}
+
+// release reopens a check after a definite answer. A rejected phone number has
+// no code, so its waiting time is cleared; a wrong code keeps its expiry.
+func (p *NativeLookup) release(ctx context.Context, id, action string, version int64) error {
+	tx, err := p.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `UPDATE app.native_identity_sessions SET operation='',state='pending',phone_expires_at=CASE WHEN $2='phone_start' THEN NULL ELSE phone_expires_at END,version=version+1,updated_at=now() WHERE id=$1::uuid AND version=$3 AND operation=$2`, id, action, version); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

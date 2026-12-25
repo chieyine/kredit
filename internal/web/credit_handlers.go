@@ -82,6 +82,7 @@ type paymentInput struct {
 	ProviderReference string    `json:"provider_reference"`
 	PaidAt            time.Time `json:"paid_at"`
 	IdempotencyKey    string    `json:"idempotency_key"`
+	ConfirmDuplicate  bool      `json:"confirm_duplicate_reference"`
 }
 type tradeLineLimitInput struct {
 	ExpectedVersion   int64 `json:"expected_version"`

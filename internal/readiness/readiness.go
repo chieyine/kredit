@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"kredit/internal/config"
+	"kredit/internal/platformsettings"
 )
 
 type Gate struct {
@@ -32,6 +33,17 @@ type Report struct {
 	Gates       []Gate      `json:"gates"`
 	Missing     []string    `json:"missing"`
 	PilotLimits PilotLimits `json:"pilot_limits"`
+}
+
+// EvaluateWith uses the WhatsApp connection that delivery will really use. A
+// connection saved in the admin console replaces the deployment one, whether
+// it is on or off.
+func EvaluateWith(cfg config.Config, saved *platformsettings.NotificationConnector) Report {
+	if saved != nil {
+		cfg.WhatsApp = saved.Enabled
+		cfg.NotificationWhatsAppEndpoint, cfg.NotificationWhatsAppToken = saved.Endpoint, saved.Token
+	}
+	return Evaluate(cfg)
 }
 
 func Evaluate(cfg config.Config) Report {

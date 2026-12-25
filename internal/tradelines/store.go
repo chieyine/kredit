@@ -542,12 +542,9 @@ func (s *Store) RecordDrawdownReceipt(input ReceiptInput) (Drawdown, TradeLine, 
 	if d.State != DrawdownGoodsReleased && (d.State != DrawdownReceiptIssue || input.State != "no_issue") {
 		return Drawdown{}, TradeLine{}, fmt.Errorf("drawdown receipt cannot be recorded from %s", d.State)
 	}
-	if input.State == "no_issue" {
-		// Expiry prevents new purchases, not completion of goods already released.
-		if line.State != LineActive || !line.MandateActive {
-			return Drawdown{}, TradeLine{}, errors.New("an active line and mandate are required to complete this purchase")
-		}
-	}
+	// Goods that were released are owed for, whatever has since happened to the
+	// line, the bank permission or the buyer's limit. Those stop new purchases
+	// and automatic collection; they were checked before the goods left.
 	if input.State != "no_issue" && input.State != "issue_reported" {
 		return Drawdown{}, TradeLine{}, errors.New("receipt state must be no_issue or issue_reported")
 	}
@@ -577,22 +574,6 @@ func (s *Store) RecordDrawdownReceipt(input ReceiptInput) (Drawdown, TradeLine, 
 	r := s.reservations[d.ReservationID]
 	if r == nil || r.State != ReservationReleasedToSupplier {
 		return Drawdown{}, TradeLine{}, errors.New("released reservation required")
-	}
-	if s.maxActiveExposureKobo > 0 {
-		var exposure ledger.Money
-		for _, existing := range s.lines {
-			if existing.BuyerBusinessID == line.BuyerBusinessID {
-				var addErr error
-				exposure, addErr = ledger.CheckedAdd(exposure, existing.CurrentExposureKobo)
-				if addErr != nil {
-					return Drawdown{}, TradeLine{}, errors.New("buyer active exposure is too large")
-				}
-			}
-		}
-		totalExposure, addErr := ledger.CheckedAdd(exposure, d.PrincipalKobo)
-		if addErr != nil || totalExposure > s.maxActiveExposureKobo {
-			return Drawdown{}, TradeLine{}, errors.New("buyer active exposure exceeds configured pilot limit")
-		}
 	}
 	if s.activationHandler == nil {
 		return Drawdown{}, TradeLine{}, errors.New("drawdown activation is unavailable")

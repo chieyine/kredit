@@ -247,3 +247,31 @@ func TestPublicationChangePreservesReservedOfferAndHash(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReleasedGoodsAreRecordedAfterTheLineStops(t *testing.T) {
+	store := NewStore()
+	store.SetActivationHandler(func(ActivationInput) (string, error) { return "obligation-late", nil })
+	now := time.Now().UTC()
+	line, _ := store.CreateLine(CreateLineInput{SupplierOrganizationID: "org", BuyerUserID: "buyer", BuyerBusinessID: "biz", ApprovedLimitKobo: 1000, StartAt: now.Add(-time.Hour), EndAt: now.Add(time.Hour), MandateID: "mandate", MandateActive: true, MandateVerified: true})
+	drawdown, _, _, err := store.ReserveDrawdown(CreateDrawdownInput{LineID: line.ID, PrincipalKobo: 400, GoodsDescription: "goods", IdempotencyKey: "late"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = store.ConfirmDrawdown(drawdown.ID, "buyer", drawdown.AgreementHash); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = store.ReleaseDrawdown(ReleaseInput{DrawdownID: drawdown.ID, SupplierOrganizationID: "org", ActorID: "supplier", DeliveryMethod: "courier", EvidenceReference: "tracking"}); err != nil {
+		t.Fatal(err)
+	}
+	store.lines[line.ID].MandateActive = false
+	store.lines[line.ID].State = LineSuspended
+	if _, _, err = store.RecordDrawdownReceipt(ReceiptInput{DrawdownID: drawdown.ID, BuyerUserID: "buyer", State: "no_issue"}); err != nil {
+		t.Fatalf("delivered goods could not become a debt: %v", err)
+	}
+	if updated, _ := store.Get(line.ID); updated.CurrentExposureKobo != 400 {
+		t.Fatalf("exposure=%d", updated.CurrentExposureKobo)
+	}
+	if _, _, _, err = store.ReserveDrawdown(CreateDrawdownInput{LineID: line.ID, PrincipalKobo: 100, GoodsDescription: "more", IdempotencyKey: "later"}); err == nil {
+		t.Fatal("a stopped line accepted a new purchase")
+	}
+}

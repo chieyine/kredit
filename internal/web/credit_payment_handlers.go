@@ -51,7 +51,11 @@ func (s *Server) recordPayment(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 503, "payment_unavailable", "Payment recording is temporarily unavailable. No payment has been confirmed.")
 		return
 	}
-	p, a, err := recorder.RecordContext(r.Context(), payments.RecordInput{ObligationID: v.Obligation.ID, SourceType: in.SourceType, AmountKobo: ledger.Money(in.AmountKobo), Currency: in.Currency, Provider: in.Provider, ProviderReference: in.ProviderReference, PaidAt: in.PaidAt, RecordedBy: user.ID, IdempotencyKey: in.IdempotencyKey})
+	p, a, err := recorder.RecordContext(r.Context(), payments.RecordInput{ObligationID: v.Obligation.ID, SourceType: in.SourceType, AmountKobo: ledger.Money(in.AmountKobo), Currency: in.Currency, Provider: in.Provider, ProviderReference: in.ProviderReference, PaidAt: in.PaidAt, RecordedBy: user.ID, IdempotencyKey: in.IdempotencyKey, ConfirmDuplicateReference: in.ConfirmDuplicate})
+	if errors.Is(err, payments.ErrReferenceUsed) {
+		writeProblem(w, http.StatusConflict, "payment_reference_used", "This sale already has a payment with the same transfer reference. If this is a different transfer, confirm that and save again.")
+		return
+	}
 	if err != nil {
 		writeRefusal(w, "payment_record_failed", err, "")
 		return

@@ -2,6 +2,7 @@ package paymentclaims
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"testing"
@@ -100,5 +101,20 @@ func TestClaimRetryRejectsChangedOwnerAndIntent(t *testing.T) {
 		if _, err := store.Create(context.Background(), altered); err == nil {
 			t.Fatal("changed claim accepted")
 		}
+	}
+}
+
+func TestOneTransferIsReportedOnce(t *testing.T) {
+	now := time.Now().UTC()
+	store := NewStore(func(string) (ObligationSnapshot, error) {
+		return ObligationSnapshot{ID: "o", BuyerUserID: "b", SupplierOrganizationID: "s", OutstandingKobo: 1000, Currency: "NGN"}, nil
+	})
+	in := CreateInput{ObligationID: "o", BuyerUserID: "b", AmountKobo: 100, PaidAt: now, TransferReference: "TRF-1", IdempotencyKey: "one"}
+	if _, err := store.Create(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	in.IdempotencyKey, in.TransferReference = "two", "trf 1"
+	if _, err := store.Create(context.Background(), in); !errors.Is(err, ErrReferenceUsed) {
+		t.Fatalf("the same transfer was reported twice: %v", err)
 	}
 }

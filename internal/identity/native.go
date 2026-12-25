@@ -134,12 +134,26 @@ func (p *NativeLookup) request(ctx context.Context, method, path string, input, 
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("verification provider returned status %d", res.StatusCode)
+		return providerStatus(res.StatusCode)
 	}
 	if err = httpjson.Decode(res.Body, 1<<20, output); err != nil {
 		return errors.New("verification response could not be read")
 	}
 	return nil
+}
+
+// providerStatus is the provider's own HTTP refusal.
+type providerStatus int
+
+func (e providerStatus) Error() string {
+	return fmt.Sprintf("verification provider returned status %d", int(e))
+}
+
+// refused reports whether the provider received the request and declined it, so
+// that nothing about it is still uncertain.
+func refused(err error) bool {
+	var status providerStatus
+	return errors.As(err, &status) && (status == http.StatusBadRequest || status == http.StatusNotFound || status == http.StatusUnprocessableEntity)
 }
 
 const NativeConsentVersion = "mono-lookup-2026-09-12"

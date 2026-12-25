@@ -102,7 +102,7 @@ func (s *ReceiptStore) List(ctx context.Context, actor, org string) ([]Payout, e
 func readPayout(ctx context.Context, tx pgx.Tx, attempt, org string) (Payout, error) {
 	v := Payout{AttemptID: attempt, OrganizationID: org, Receipts: []BankReceipt{}}
 	var raw []byte
-	err := tx.QueryRow(ctx, `SELECT r.obligation_id::text,r.route,COALESCE(p.id::text,''),COALESCE(p.state,''),COALESCE(p.amount_kobo,0) FROM app.collection_settlement_routes r LEFT JOIN app.payments p ON p.idempotency_key='collection-attempt:'||r.attempt_id::text AND p.obligation_id=r.obligation_id AND p.supplier_organization_id=r.supplier_organization_id WHERE r.attempt_id=$1::uuid AND r.supplier_organization_id=$2::uuid`, attempt, org).Scan(&v.ObligationID, &raw, &v.PaymentID, &v.PaymentState, &v.Collected)
+	err := tx.QueryRow(ctx, `SELECT r.obligation_id::text,r.route,COALESCE(p.id::text,''),COALESCE(p.state,''),COALESCE(p.amount_kobo,0) FROM app.collection_settlement_routes r LEFT JOIN app.payments p ON p.idempotency_key='collection-attempt:'||r.attempt_id::text AND p.source_type='kredit_collection' AND p.obligation_id=r.obligation_id AND p.supplier_organization_id=r.supplier_organization_id WHERE r.attempt_id=$1::uuid AND r.supplier_organization_id=$2::uuid`, attempt, org).Scan(&v.ObligationID, &raw, &v.PaymentID, &v.PaymentState, &v.Collected)
 	if err != nil {
 		return v, err
 	}

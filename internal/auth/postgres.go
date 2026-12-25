@@ -206,6 +206,17 @@ func (s *PostgresStore) RequestOTP(identifier, channel, purpose string) (OTPChal
 	if cooldown {
 		return OTPChallenge{}, "", errors.New("otp resend cooldown active")
 	}
+	// A code is only as strong as the number of guesses allowed against one
+	// contact. Codes that were used successfully do not count.
+	var sent, wrong int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*), COALESCE(sum(attempt_count),0) FROM app.otp_challenges
+		WHERE target_hash = $1 AND consumed_at IS NULL AND last_sent_at > $2`, targetHash, now.Add(-otpTargetWindow)).Scan(&sent, &wrong); err != nil {
+		return OTPChallenge{}, "", fmt.Errorf("check otp target budget: %w", err)
+	}
+	if sent >= maxUnusedCodes || wrong >= maxWrongCodes {
+		return OTPChallenge{}, "", ErrOTPTargetLimited
+	}
 	var challengeID string
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO app.otp_challenges

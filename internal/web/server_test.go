@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"kredit/internal/config"
+	"kredit/internal/schedules"
 )
 
 func TestDecodeJSONRequestWritesClearClientError(t *testing.T) {
@@ -91,5 +93,44 @@ func TestTraceContextIsPropagatedAndRequestsAreMeasured(t *testing.T) {
 	snapshot := server.runtime.Metrics.Snapshot()
 	if snapshot.Counters["http_requests_total"] == 0 || snapshot.Durations["http_request_duration"].Count == 0 {
 		t.Fatalf("request metrics were not recorded: %#v", snapshot)
+	}
+}
+
+func TestProviderEventsHaveTheirOwnRateLimit(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewServer(cfg, slog.New(slog.NewTextHandler(httptest.NewRecorder(), nil))).Handler()
+	limited := func(method, path string, requests int) bool {
+		for range requests {
+			req := httptest.NewRequest(method, path, bytes.NewBufferString("{}"))
+			req.RemoteAddr = "192.0.2.10:1000"
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+			if res.Code == http.StatusTooManyRequests {
+				return true
+			}
+		}
+		return false
+	}
+	if limited(http.MethodPost, "/api/v1/webhooks/collection/unknown", 3*rateLimitPerMinute) {
+		t.Fatal("a burst of provider events was refused")
+	}
+	if !limited(http.MethodGet, "/api/v1/pricing", 2*rateLimitPerMinute) {
+		t.Fatal("ordinary requests are no longer limited")
+	}
+}
+
+func TestDueNowCountsOnlyLateInstalments(t *testing.T) {
+	now := time.Now()
+	total, err := dueNow([]schedules.Item{
+		{State: "PENDING", PrincipalDueKobo: 500, AllocatedKobo: 200, CollectionAt: now.Add(-time.Hour)},
+		{State: "PENDING", PrincipalDueKobo: 700, CollectionAt: now.Add(time.Hour)},
+		{State: "PAID", PrincipalDueKobo: 900, AllocatedKobo: 900, CollectionAt: now.Add(-time.Hour)},
+		{State: "CANCELLED", PrincipalDueKobo: 1100, CollectionAt: now.Add(-time.Hour)},
+	}, now)
+	if err != nil || total != 300 {
+		t.Fatalf("total=%d err=%v", total, err)
 	}
 }

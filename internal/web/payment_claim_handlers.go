@@ -78,6 +78,10 @@ func (s *Server) createBuyerPaymentClaim(w http.ResponseWriter, r *http.Request)
 	}
 	claim, err := s.runtime.PaymentClaims.Create(r.Context(), paymentclaims.CreateInput{ObligationID: view.Obligation.ID, BuyerUserID: user.ID, AmountKobo: ledger.Money(input.AmountKobo), PaidAt: input.PaidAt, SourceAccountMasked: input.SourceAccountMasked, TransferReference: input.TransferReference, EvidenceDocumentID: input.EvidenceDocumentID, IdempotencyKey: r.Header.Get("Idempotency-Key")})
 	if err != nil {
+		if errors.Is(err, paymentclaims.ErrReferenceUsed) {
+			writeProblem(w, http.StatusConflict, "payment_claim_reference_used", "You already told your supplier about a payment with this transfer reference. Wait for them to check it.")
+			return
+		}
 		writeRefusal(w, "payment_claim_failed", err, "")
 		return
 	}
@@ -195,6 +199,10 @@ func (s *Server) decidePaymentClaim(w http.ResponseWriter, r *http.Request) {
 		claim, err = s.runtime.PaymentClaims.Decide(r.Context(), claim.ID, user.ID, decision, input.Reason, "")
 	}
 	if err != nil {
+		if errors.Is(err, payments.ErrReferenceUsed) {
+			writeProblem(w, http.StatusConflict, "payment_claim_already_recorded", "This sale already has a payment with the same transfer reference. Check the payment history; reject this report if it is the same transfer.")
+			return
+		}
 		writeRefusal(w, "payment_claim_decision_failed", err, "")
 		return
 	}
