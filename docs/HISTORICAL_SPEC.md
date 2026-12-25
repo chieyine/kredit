@@ -2,7 +2,7 @@
 
 ## Production V1 Product, Architecture, Engineering, Security, Operations, and AI-Agent Build Specification
 
-Current product: **one person per business**, three daily destinations and one sale form. Use the [current user flow](docs/redesign/current-user-flow.md), [page map](docs/redesign/current-pages.md) and [audit implementation](docs/audits/2026-09-27-platform-audit/IMPLEMENTATION.md). These supersede staff/delegation/internal-review requirements in the historical specification below. A business can buy and sell; personal purchases remain separate. The platform is pre-launch. Old sale/staff screens and compatibility redirects are removed; only the current one-owner model is supported. Migration 213 is required; apply it only through the [production cutover procedure](docs/operations/production-cutover-runbook.md).
+Current product: **one person per business**, three daily destinations and one sale form. Use the [current user flow](redesign/current-user-flow.md), [page map](redesign/current-pages.md) and [audit implementation](audits/2026-09-27-platform-audit/IMPLEMENTATION.md). These supersede staff/delegation/internal-review requirements in the historical specification below. A business can buy and sell; personal purchases remain separate. The platform is pre-launch. Old sale/staff screens and compatibility redirects are removed; only the current one-owner model is supported. Migration 213 is required; apply it only through the [production cutover procedure](operations/production-cutover-runbook.md).
 
 > **Canonical product name:** Kredit  
 > **Product category:** Business-network trade credit with separate personal purchase accounts<br>
@@ -21,9 +21,9 @@ Current product: **one person per business**, three daily destinations and one s
 
 ---
 
-Mono Sweep sandbox backend: see the [setup and certification runbook](docs/runbooks/mono-sweep.md). Use the full current migration chain; migration 052 is the historical introduction of Sweep. Real Mono sandbox authorization and provider proof remain pending. Production Sweep remains disabled.
+Mono Sweep sandbox backend: see the [setup and certification runbook](runbooks/mono-sweep.md). Use the full current migration chain; migration 052 is the historical introduction of Sweep. Real Mono sandbox authorization and provider proof remain pending. Production Sweep remains disabled.
 
-Current code audit: [findings, fixes and review limits](docs/audits/2026-09-27-platform-audit/REPORT.md), with a [file-by-file register](docs/audits/2026-09-27-platform-audit/FILES.csv). Historical completion reports do not certify the current working tree. The owner has requested all supported operational and provider controls through admin; infrastructure bootstrap still uses deployment configuration.
+Current code audit: [findings, fixes and review limits](audits/2026-09-27-platform-audit/REPORT.md), with a [file-by-file register](audits/2026-09-27-platform-audit/FILES.csv). Historical completion reports do not certify the current working tree. The owner has requested all supported operational and provider controls through admin; infrastructure bootstrap still uses deployment configuration.
 
 ## Table of contents
 
@@ -819,11 +819,11 @@ Must include:
 | Styling | Shared CSS tokens and component styles in `web/src/app.css` and Svelte components |
 | Component foundation | Kredit Svelte components and native accessible HTML controls |
 | Backend language | Go 1.26, latest patched point release |
-| HTTP stack | Standard `net/http` ServeMux with hand-written handlers and explicit middleware ([ADR 0005](docs/adr/0005-hand-written-http-and-sql.md)) |
+| HTTP stack | Standard `net/http` ServeMux with hand-written handlers and explicit middleware ([ADR 0005](adr/0005-hand-written-http-and-sql.md)) |
 | API contract | REST, OpenAPI 3.1, problem-details errors; `api/openapi.yaml` is enforced against the routes by `scripts/product-contract-sync.mjs` |
 | Database | PostgreSQL 18, latest patched point release |
 | Database driver | `pgx/v5`, patched release at or above the version fixing known 2026 advisories |
-| Query generation | None. Financial SQL is written explicitly against `pgx` ([ADR 0005](docs/adr/0005-hand-written-http-and-sql.md)) |
+| Query generation | None. Financial SQL is written explicitly against `pgx` ([ADR 0005](adr/0005-hand-written-http-and-sql.md)) |
 | Migrations | Goose, SQL-first migrations |
 | Durable jobs | River using PostgreSQL and `pgx/v5` |
 | Cache | None by default; Redis only when a measured need exists |
@@ -1072,7 +1072,7 @@ kredit/
 ### 11.1 API and SQL ownership
 
 Go handlers, SQL repositories and TypeScript response decoders are hand-written;
-see [ADR 0005](docs/adr/0005-hand-written-http-and-sql.md). Unused generated Go,
+see [ADR 0005](adr/0005-hand-written-http-and-sql.md). Unused generated Go,
 SQL and frontend client artifacts have been removed.
 
 `api/openapi.yaml` remains the canonical transport contract. The contract-sync
@@ -1541,7 +1541,7 @@ The CSS and JavaScript browser baseline must be checked against actual target de
 
 ### 14.1 HTTP layer
 
-Use Go's standard `net/http` stack and current `ServeMux` method/wildcard routing. Handlers are hand-written and checked against `api/openapi.yaml` by the contract-sync gate rather than generated from it ([ADR 0005](docs/adr/0005-hand-written-http-and-sql.md)).
+Use Go's standard `net/http` stack and current `ServeMux` method/wildcard routing. Handlers are hand-written and checked against `api/openapi.yaml` by the contract-sync gate rather than generated from it ([ADR 0005](adr/0005-hand-written-http-and-sql.md)).
 
 The HTTP layer is responsible for:
 

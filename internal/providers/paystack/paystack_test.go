@@ -194,3 +194,21 @@ func TestDeclineReasonsAndMissingRecords(t *testing.T) {
 		t.Fatalf("a debit that never left was not marked unsent: %v", err)
 	}
 }
+
+func TestRefundAndDisputeEventsNameTheOriginalDebit(t *testing.T) {
+	c := fixture(t, func(http.ResponseWriter, *http.Request) { t.Fatal("webhook must not contact provider") })
+	for _, test := range []struct{ body, want string }{
+		{`{"event":"refund.processed","data":{"transaction_reference":"kredit-1","domain":"test"}}`, "kredit-1"},
+		{`{"event":"charge.dispute.create","data":{"transaction":{"reference":"kredit-2"},"domain":"test"}}`, "kredit-2"},
+		{`{"event":"refund.processed","data":{"transaction_reference":"another-shop"}}`, ""},
+		{`{"event":"refund.processed","data":{}}`, ""},
+		{`{"event":"transfer.success","data":{"reference":"kredit-3"}}`, ""},
+	} {
+		m := hmac.New(sha512.New, []byte(c.secret))
+		m.Write([]byte(test.body))
+		n, err := c.ParseWebhook(hex.EncodeToString(m.Sum(nil)), []byte(test.body))
+		if err != nil || n.Reference != test.want {
+			t.Errorf("%s: %+v %v", test.body, n, err)
+		}
+	}
+}

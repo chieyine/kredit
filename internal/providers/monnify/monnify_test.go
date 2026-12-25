@@ -2,6 +2,9 @@ package monnify
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha512"
+	"encoding/hex"
 	"encoding/json"
 	"kredit/internal/collections"
 	"kredit/internal/mandates"
@@ -97,5 +100,24 @@ func TestStatusLookupBindsOriginalMandate(t *testing.T) {
 				t.Fatal("mismatched debit accepted")
 			}
 		})
+	}
+}
+
+func TestReversalEventsNameKreditsOwnDebit(t *testing.T) {
+	c := setup(t, nil)
+	for _, test := range []struct{ body, want string }{
+		{`{"eventType":"SUCCESSFUL_TRANSACTION","eventData":{"paymentReference":"saved"}}`, "saved"},
+		{`{"eventType":"SUCCESSFUL_REFUND","eventData":{"paymentReference":"kredit-1"}}`, "kredit-1"},
+		{`{"eventType":"SUCCESSFUL_REFUND","eventData":{"paymentReference":"another-shop"}}`, ""},
+		{`{"eventType":"SETTLEMENT","eventData":{}}`, ""},
+	} {
+		m := hmac.New(sha512.New, []byte(c.secret))
+		m.Write([]byte(test.body))
+		headers := http.Header{}
+		headers.Set("monnify-signature", hex.EncodeToString(m.Sum(nil)))
+		n, err := c.ParseNotice(headers, []byte(test.body))
+		if err != nil || n.PaymentReference != test.want {
+			t.Errorf("%s: %+v %v", test.body, n, err)
+		}
 	}
 }

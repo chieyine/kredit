@@ -128,3 +128,43 @@ func TestMetaRejectsInvalidMessageIdentityBeforeReplying(t *testing.T) {
 		}
 	}
 }
+
+type trackedReplyProvider struct {
+	auditMetaReplyProvider
+	saved map[string]bool
+}
+
+func (p *trackedReplyProvider) Submitted(_ context.Context, event string) (bool, error) {
+	return p.saved[event], nil
+}
+
+func (p *trackedReplyProvider) Send(ctx context.Context, m notifications.Message) (string, error) {
+	p.saved[m.EventID] = true
+	return p.auditMetaReplyProvider.Send(ctx, m)
+}
+
+func TestMetaRepeatedMessageIsAnsweredOnce(t *testing.T) {
+	provider := &trackedReplyProvider{saved: map[string]bool{}}
+	server := auditMetaMessageServer(&provider.auditMetaReplyProvider)
+	server.runtime.Notifications.RegisterProvider(provider)
+	message := map[string]any{"id": "voice-again", "from": "2348000000000", "type": "audio", "audio": map[string]string{"id": "321"}}
+	for range 3 {
+		if response := auditMetaMessageRequest(t, server, message); response.Code != http.StatusOK {
+			t.Fatalf("status=%d", response.Code)
+		}
+	}
+	if provider.calls != 1 {
+		t.Fatalf("one message was answered %d times", provider.calls)
+	}
+}
+
+func TestOnlyMoneyReturnEventsOpenAReview(t *testing.T) {
+	for name, want := range map[string]bool{
+		"refund.processed": true, "charge.dispute.create": true, "SUCCESSFUL_REFUND": true, "Chargeback": true, "TRANSACTION_REVERSED": true,
+		"charge.success": false, "charge.completed": false, "SUCCESSFUL_TRANSACTION": false, "": false,
+	} {
+		if providerMoneyReturn(name) != want {
+			t.Errorf("%q", name)
+		}
+	}
+}

@@ -109,3 +109,17 @@ func TestNativeWebhookRejectsWrongSecret(t *testing.T) {
 		t.Fatal("accepted unauthenticated event")
 	}
 }
+
+func TestRefundEventsNameKreditsOwnDebit(t *testing.T) {
+	c := setup(t, nil)
+	for body, want := range map[string]string{
+		`{"event":"refund.completed","data":{"tx_ref":"kredit-1"}}`:     "kredit-1",
+		`{"event":"refund.completed","data":{"tx_ref":"another-shop"}}`: "",
+		`{"event":"transfer.completed","data":{"reference":"x"}}`:       "",
+	} {
+		n, err := c.ParseNotice(http.Header{"Verif-Hash": []string{c.webhookSecret}}, []byte(body))
+		if err != nil || n.PaymentReference != want {
+			t.Errorf("%s: %+v %v", body, n, err)
+		}
+	}
+}

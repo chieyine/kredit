@@ -19,6 +19,7 @@ bash scripts/sub-processor-check-test.sh
 bash scripts/sub-processor-check.sh
 bash scripts/implementation-plan-conformance-test.sh
 bash scripts/load-env-test.sh
+bash scripts/deploy-gate-test.sh
 pnpm run audit
 go test ./...
 go test -race ./internal/collections ./internal/credit ./internal/payments ./internal/reports
