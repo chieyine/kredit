@@ -59,6 +59,10 @@ func (s *simulator) handler() http.Handler {
 	mux.HandleFunc("POST /mandates/{id}/restore", s.restoreMandate)
 	mux.HandleFunc("POST /collections", s.createCollection)
 	mux.HandleFunc("GET /collections/{id}", s.getCollection)
+	mux.HandleFunc("GET /collections/by-reference/{reference}", func(w http.ResponseWriter, r *http.Request) {
+		r.SetPathValue("id", stableID("collection", r.PathValue("reference")))
+		s.getCollection(w, r)
+	})
 	mux.HandleFunc("POST /notifications", s.sendNotification)
 	mux.HandleFunc("POST /documents/scan", s.scanDocument)
 	return requestLimits(mux)

@@ -17,6 +17,8 @@ func (s *Server) writeOrderProblem(w http.ResponseWriter, r *http.Request, err e
 		writeProblem(w, 404, "order_record_not_found", "Order record was not found.")
 	case errors.Is(err, orders.ErrAuthority):
 		writeProblem(w, 403, "order_forbidden", "Current business owner authority is required.")
+	case errors.Is(err, orders.ErrDebtNotActive):
+		writeProblem(w, 409, "order_debt_not_active", "This sale has no active debt yet. Apply the credit note after the customer confirms receipt; your draft is saved.")
 	case errors.Is(err, orders.ErrConflict), errors.Is(err, orders.ErrAlreadyDecided):
 		writeProblem(w, 409, "order_conflict", "This action conflicts with recorded evidence. Refresh the record before retrying.")
 	case errors.Is(err, orders.ErrInvalidInput):

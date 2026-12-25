@@ -35,7 +35,7 @@ Multiple roles combine their permitted functions. In delegated-team mode, indepe
 1. A financial operator or platform administrator loads current obligation details and submits an immutable proposal with an expiry within 30 days.
 2. The authorized approver reviews the exact amount and reason under the configured governance mode. The transaction locks the obligation, schedule and proposal and rechecks balances, allocations, accrued fees and pending debits.
 3. An approved write-off posts one balanced journal, reduces the outstanding balance and latest unpaid schedule amounts, updates the credit projection, records decision evidence, and queues existing financial notices in one transaction. Paid allocation references remain available for reversals. Disputed instalments and pending buyer payment claims must be resolved before principal write-off.
-4. A fee waiver cannot exceed accrued, unwaived fees. Caller-supplied approver IDs never authorize a correction. Direct supplier corrections remain limited by the cumulative policy threshold; larger amounts use this workflow.
+4. A fee waiver cannot exceed accrued, unwaived fees. Caller-supplied approver IDs never authorize a correction. Only this workflow can waive a Kredit fee: a supplier owes that fee, so the supplier has no route to waive it. A supplier may still write off customer debt directly, up to the cumulative policy threshold; larger amounts use this workflow.
 
 Concurrent duplicate approval attempts cannot create duplicate journals. A changed snapshot, expired proposal, revoked proposer, conflicting financial reservation or missing authority rejects application. Cancel and submit a fresh proposal against current details. Applied records cannot be edited or deleted.
 

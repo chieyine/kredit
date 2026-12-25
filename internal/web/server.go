@@ -358,7 +358,7 @@ func requiresIdempotencyKey(r *http.Request) bool {
 		return true
 	}
 	for _, suffix := range []string{
-		"/credit-requests/", "/payments", "/reverse", "/collection", "/retry", "/reconcile", "/disputes", "/decide", "/write-off", "/fee-waiver", "/drawdowns", "/activate", "/suspend", "/resume", "/exports", "/trade-lines",
+		"/credit-requests/", "/payments", "/reverse", "/collection", "/retry", "/reconcile", "/disputes", "/decide", "/write-off", "/drawdowns", "/activate", "/suspend", "/resume", "/exports", "/trade-lines",
 		// These routes mutate financial state or create durable authority and
 		// therefore must be safe to replay after a client timeout.
 		"/bank-authorization/", "/accept", "/release", "/receipt", "/adjust", "/settlement", "/mandates", "/confirm", "/send", "/evidence", "/schedule", "/documents", "/payment-claims",
@@ -602,7 +602,6 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/disputes/{disputeID}/decide", s.decideDispute)
 	s.mux.HandleFunc("POST /api/v1/buyer/credit-requests/{requestID}/disputes", s.openBuyerDispute)
 	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/credit-requests/{requestID}/write-off", s.writeOffObligation)
-	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/credit-requests/{requestID}/fee-waiver", s.waiveObligationFee)
 	s.mux.HandleFunc("GET /api/v1/organizations/{organizationID}/operations", s.listOperationActions)
 	s.mux.HandleFunc("POST /api/v1/webhooks/messaging/whatsapp", s.whatsappWebhook)
 	s.mux.HandleFunc("GET /api/v1/webhooks/meta", s.metaWebhook)

@@ -228,42 +228,9 @@ func (s *Server) writeOffObligation(w http.ResponseWriter, r *http.Request) {
 		action, err = s.runtime.Operations.WriteOff(user.ID, orgID, v.Obligation.ID, ledger.Money(in.AmountKobo), in.Reason, in.ApprovedBy)
 	}
 	if err != nil {
-		writeProblem(w, 409, "write_off_failed", err.Error())
+		writeRefusal(w, "write_off_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "operation.write_off", action.ID)
-	writeJSON(w, 200, map[string]any{"action": action})
-}
-func (s *Server) waiveObligationFee(w http.ResponseWriter, r *http.Request) {
-	orgID, _ := pathID(r, "organizationID")
-	requestID, _ := pathID(r, "requestID")
-	_, user, _, ok := s.requireOrganizationAccess(w, r, orgID, access.PermissionManageFinancial)
-	if !ok {
-		return
-	}
-	if !s.requireCSRF(w, r) {
-		return
-	}
-	v, err := s.runtime.getCreditForSupplier(r.Context(), requestID, orgID)
-	if err != nil || v.Obligation == nil {
-		writeProblem(w, 404, "obligation_not_found", "We could not find that sale.")
-		return
-	}
-	var in operationInput
-	if err := decodeJSON(w, r, &in); err != nil {
-		writeProblem(w, 400, "invalid_request", err.Error())
-		return
-	}
-	var action operations.Action
-	if keyed, ok := s.runtime.Operations.(operations.IdempotentService); ok {
-		action, err = keyed.WaiveFeeWithKey(user.ID, orgID, v.Obligation.ID, ledger.Money(in.AmountKobo), in.Reason, in.ApprovedBy, r.Header.Get("Idempotency-Key"))
-	} else {
-		action, err = s.runtime.Operations.WaiveFee(user.ID, orgID, v.Obligation.ID, ledger.Money(in.AmountKobo), in.Reason, in.ApprovedBy)
-	}
-	if err != nil {
-		writeProblem(w, 409, "fee_waiver_failed", err.Error())
-		return
-	}
-	s.auditCredit(user.ID, orgID, "operation.fee_waiver", action.ID)
 	writeJSON(w, 200, map[string]any{"action": action})
 }

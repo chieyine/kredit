@@ -1,0 +1,13 @@
+[Unit]
+Description=Kredit off-host database backup
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Credentials for the backup bucket only; see env.backup.example.
+EnvironmentFile=/opt/kredit/infra/environments/.env.backup
+ExecStart=/opt/kredit/bin/kredit-backup -local-dir /opt/kredit/offsite-backups -keep-days 14
+UMask=0077
+TimeoutStartSec=45min

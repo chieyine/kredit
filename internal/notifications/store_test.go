@@ -42,7 +42,8 @@ func TestNotificationReplayCannotChangeRecipientOrTerms(t *testing.T) {
 		func(e *Event) { e.RecipientID = "another-buyer" },
 		func(e *Event) { e.AmountKobo++ },
 		func(e *Event) { e.Email = "other@example.test" },
-		func(e *Event) { e.SecurePath = "/workspace/purchases/credit/other" },
+		func(e *Event) { e.Reference = "another-payment" },
+		func(e *Event) { e.OrganizationID = "another-business" },
 	} {
 		changed := event
 		mutate(&changed)
@@ -52,6 +53,25 @@ func TestNotificationReplayCannotChangeRecipientOrTerms(t *testing.T) {
 	}
 	if len(provider.Messages()) != 1 {
 		t.Fatal("changed notification caused a second send")
+	}
+}
+
+// The database and the request handler announce the same payment with different
+// wording. Whichever is second is a duplicate, not a failure to retry forever.
+func TestSameNoticeWithDifferentWordingIsAlreadyDelivered(t *testing.T) {
+	store := NewStore("secret")
+	provider := NewMockProvider(ChannelEmail)
+	store.RegisterProvider(provider)
+	specific := Event{ID: "payment-recorded:1", Type: "PaymentRecorded", RecipientID: "buyer", Email: "buyer@example.test", Priority: PriorityCritical, AmountKobo: 1000, Currency: "NGN", Reference: "1", NextAction: "Review your payment history", SecurePath: "/workspace/purchases/orders/1"}
+	generic := specific
+	generic.NextAction, generic.SecurePath = "Review your financial activity in Kredit", ""
+	first, err := store.Emit(context.Background(), specific)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.Emit(context.Background(), generic)
+	if err != nil || len(second) == 0 || second[0].ID != first[0].ID || len(provider.Messages()) != 1 {
+		t.Fatalf("duplicate notice was refused or sent twice: %+v %v", second, err)
 	}
 }
 

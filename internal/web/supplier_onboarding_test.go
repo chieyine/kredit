@@ -144,7 +144,7 @@ func TestIncompleteSupplierGateExplainsRecovery(t *testing.T) {
 		t.Fatalf("expected conflict, got %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"supplier_not_ready", "phone_verified", "kyb_approved", "settlement_verified"} {
+	for _, want := range []string{"supplier_not_ready", "Confirm the owner’s phone number", "Get your business verified", "Add the bank account you are paid into", `"executed":false`} {
 		if !contains(body, want) {
 			t.Fatalf("missing recovery guidance %q in %s", want, body)
 		}

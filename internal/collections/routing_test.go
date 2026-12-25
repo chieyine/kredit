@@ -132,14 +132,14 @@ func TestMandateProviderIsUsedEvenWhenAnotherRanksAhead(t *testing.T) {
 	}
 }
 
-// A provider whose circuit is open takes its own mandates' debits and fails.
+// A provider that times out takes its own mandates' debits and fails.
 // The failure must stay with it: the money may already have moved, so offering
 // the same debit to a healthy provider is how a buyer is charged twice.
 func TestFailedDebitIsNeverOfferedToASecondProvider(t *testing.T) {
 	healthy := &routingProvider{name: "healthy", capabilities: everyCapability()}
 	engine, snapshot := routingEngine(t, healthy)
 	broken := &routingProvider{name: "broken", capabilities: everyCapability(), submitErr: errors.New("provider timeout")}
-	if err := engine.RegisterActiveProvider(openCircuitProvider{broken}, 1); err != nil {
+	if err := engine.RegisterActiveProvider(broken, 1); err != nil {
 		t.Fatal(err)
 	}
 	snapshot.MandateProvider = "broken"
@@ -162,6 +162,24 @@ func TestFailedDebitIsNeverOfferedToASecondProvider(t *testing.T) {
 	_, _ = engine.Retry(context.Background(), attempt.ID, time.Now().UTC())
 	if healthy.submits != 0 {
 		t.Fatal("a retry moved an unknown debit to another provider")
+	}
+}
+
+// An open circuit refuses a debit before anything is reserved, and still does
+// not send the debit to a healthy provider.
+func TestOpenCircuitRefusesBeforeReserving(t *testing.T) {
+	healthy := &routingProvider{name: "healthy", capabilities: everyCapability()}
+	engine, snapshot := routingEngine(t, healthy)
+	broken := &routingProvider{name: "broken", capabilities: everyCapability()}
+	if err := engine.RegisterActiveProvider(openCircuitProvider{broken}, 1); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.MandateProvider = "broken"
+	if _, err := engine.Start(context.Background(), snapshot.ID, "circuit", time.Now().UTC()); err == nil {
+		t.Fatal("a debit started while its provider's circuit was open")
+	}
+	if healthy.submits+broken.submits != 0 || len(engine.ListAttempts(snapshot.ID)) != 0 {
+		t.Fatal("an open circuit left an attempt behind")
 	}
 }
 

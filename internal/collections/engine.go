@@ -124,6 +124,7 @@ type Service interface {
 	SignalWebhook(context.Context, Webhook) (Attempt, error)
 	ProcessWebhook(context.Context, Webhook) (Attempt, error)
 	Reconcile(context.Context, string) (Attempt, error)
+	ResolveNotReceived(context.Context, string) (Attempt, error)
 	Retry(context.Context, string, time.Time) (Attempt, error)
 	Cancel(context.Context, string) (Attempt, error)
 	GetAttempt(string) (Attempt, bool)
@@ -224,17 +225,24 @@ func (e *Engine) eligibilityForSnapshot(ctx context.Context, obligationID string
 	if !e.hasActiveProvider() || (e.due == nil && e.contextDue == nil) {
 		return Eligibility{}, errors.New("collection dependencies unavailable")
 	}
-	var amount ledger.Money
-	var err error
-	if e.contextDue != nil {
-		amount, err = e.contextDue(ctx, obligationID, now)
-	} else {
-		amount, err = e.due(obligationID, now)
+	dueAt := func(at time.Time) (ledger.Money, error) {
+		if e.contextDue != nil {
+			return e.contextDue(ctx, obligationID, at)
+		}
+		return e.due(obligationID, at)
 	}
+	amount, err := dueAt(now)
+	if err != nil {
+		return Eligibility{}, err
+	}
+	exhausted, err := e.seriesExhausted(obligationID, snapshot, amount, dueAt)
 	if err != nil {
 		return Eligibility{}, err
 	}
 	reasons := []string{}
+	if exhausted {
+		reasons = append(reasons, ReasonAttemptsExhausted)
+	}
 	// The provider is read off the mandate, never chosen. A mandate is an
 	// instruction one provider holds against one bank account, so a debit has
 	// nothing to route: either that provider can take it or the collection
@@ -257,6 +265,11 @@ func (e *Engine) eligibilityForSnapshot(ctx context.Context, obligationID string
 		// not as a failed attempt against a customer's account.
 		if approval, recorded := approvalOf(entry.provider); recorded && !approval.Enabled() {
 			reasons = append(reasons, ReasonProviderNotApproved)
+		}
+		// An open circuit refuses the debit before it is sent. Say so before
+		// reserving, rather than recording an attempt that cannot happen.
+		if provider, ok := entry.provider.(HealthProvider); ok && provider.Health().State == CircuitOpen {
+			reasons = append(reasons, ReasonProviderCircuitOpen)
 		}
 	}
 	if err := ValidatePolicy(snapshot.CollectionPolicy, capabilities); err != nil {
@@ -392,14 +405,13 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 			return Attempt{}, errors.New("collection reservation already active")
 		}
 	}
-	var latest *Attempt
-	for _, previous := range e.attempts {
-		if previous.ObligationID == obligationID && (latest == nil || previous.RequestedAt.After(latest.RequestedAt)) {
-			latest = previous
-		}
-	}
+	latest := e.latestAttemptLocked(obligationID)
+	// An ended series is superseded, not retried; eligibility above has already
+	// required new debt or a new bank permission for it.
+	ended := latest != nil && latest.SeriesEnded(e.maxRetries)
 	if latest != nil && (latest.State == AttemptFailed || latest.State == AttemptPartial) {
-		if idempotencyKey != "retry:"+latest.ID || latest.RetryClassification == "final" || latest.AttemptNumber >= e.maxRetries || (!latest.NextRetryAt.IsZero() && now.Before(latest.NextRetryAt)) {
+		retrying := idempotencyKey == "retry:"+latest.ID
+		if ended == retrying || (!latest.NextRetryAt.IsZero() && !ended && now.Before(latest.NextRetryAt)) {
 			e.mu.Unlock()
 			return Attempt{}, errors.New("collection requires an eligible controlled retry")
 		}
@@ -408,7 +420,10 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 	reservation := &CollectionReservation{ID: identifier.FromKey("collection-reservation:"+obligationID, idempotencyKey), ObligationID: obligationID, OutstandingVersion: snapshot.Version, ReservedAmountKobo: eligibility.AmountKobo, State: ReservationProcessing, ExpiresAt: e.now().Add(e.reservationTTL), IdempotencyKey: idempotencyKey, CreatedAt: e.now()}
 	number := 1
 	if latest != nil && idempotencyKey == "retry:"+latest.ID {
-		number = latest.AttemptNumber + 1
+		number = latest.AttemptNumber
+		if latest.RetryClassification != RetryNotSubmitted {
+			number++
+		}
 	}
 	var route *SettlementRoute
 	if e.settlementRoute != nil {
@@ -425,6 +440,9 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 	e.byExternal[attempt.ExternalReference] = attempt.ID
 	e.mu.Unlock()
 	response, submitErr := submitter.provider.Submit(ctx, Request{SettlementRoute: attempt.SettlementRoute, MandateReference: attempt.MandateReference, ExternalReference: attempt.ExternalReference, ObligationID: obligationID, BuyerUserID: snapshot.BuyerUserID, AmountKobo: attempt.RequestedAmountKobo, Currency: snapshot.Currency})
+	if errors.Is(submitErr, ErrNotSubmitted) {
+		return e.releaseUnsubmitted(attempt.ID)
+	}
 	if submitErr != nil {
 		response = Response{State: ProviderTimeout}
 	}
@@ -641,6 +659,25 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 	return out, nil
 }
 
+// ResolveNotReceived releases an unanswered debit after the provider confirms,
+// long after it was sent, that no such debit exists. It repeats the lookup
+// itself so that an operator can never release a debit the provider does hold;
+// any other answer is recorded as the result instead.
+func (e *Engine) ResolveNotReceived(ctx context.Context, attemptID string) (Attempt, error) {
+	attempt, err := e.Reconcile(ctx, attemptID)
+	if !errors.Is(err, ErrCollectionNotFound) {
+		return attempt, err
+	}
+	e.mu.Lock()
+	saved := e.attempts[attemptID]
+	recent := saved != nil && e.now().Sub(saved.RequestedAt) < NotReceivedAfter
+	e.mu.Unlock()
+	if recent {
+		return Attempt{}, err
+	}
+	return e.releaseUnsubmitted(attemptID)
+}
+
 func (e *Engine) Reconcile(ctx context.Context, attemptID string) (Attempt, error) {
 	e.mu.Lock()
 	attempt := e.attempts[attemptID]
@@ -694,7 +731,7 @@ func (e *Engine) Retry(ctx context.Context, attemptID string, now time.Time) (At
 		e.mu.Unlock()
 		return Attempt{}, errors.New("attempt is not retryable")
 	}
-	if e.maxRetries > 0 && attempt.AttemptNumber >= e.maxRetries {
+	if e.maxRetries > 0 && attempt.AttemptNumber >= e.maxRetries && attempt.RetryClassification != RetryNotSubmitted {
 		e.mu.Unlock()
 		return Attempt{}, errors.New("collection retry limit reached")
 	}

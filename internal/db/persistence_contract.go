@@ -128,7 +128,7 @@ var RequiredPersistenceFunctions = []string{
 	"app.recovery_account(text,text)", "app.collection_mandate_capacity(uuid)", "app.drawdown_expiry_tenants(text,integer)",
 	"app.financial_change_identity(text,boolean)", "app.lock_transfer_recipient(uuid)", "app.financial_review_differences(boolean)",
 	"app.admin_user_directory(text,integer,uuid)", "app.admin_organization_directory(text,integer,uuid)", "app.admin_audit_directory(text,integer,uuid)", "app.admin_team_directory(uuid)", "app.admin_money_summary(uuid)", "app.admin_money_activity(integer,uuid)",
-	"app.recovery_queue_metrics()",
+	"app.recovery_queue_metrics()", "app.backup_metrics()",
 	"app.pilot_metric(timestamptz,timestamptz,text,text)", "app.pilot_reconciliation(timestamptz,timestamptz,text)",
 	"app.public_payment_receipt(uuid)", "app.current_governance_mode()", "app.enforce_owner_lifecycle()", "app.reject_settings_history_mutation()",
 	"app.touch_session(uuid,timestamptz)", "app.sync_drawdown_exposure()", "app.record_rate_limit_attempt(bytea,interval)", "app.prune_rate_limits(interval)",
@@ -236,7 +236,7 @@ func (p *Pool) CheckPersistenceContract(ctx context.Context) error {
 	// that lags lets a partially migrated database pass startup and serve
 	// traffic: at 167 it was 32 versions behind, which included the branch
 	// row-level security added in 189.
-	const requiredMigration = 213
+	const requiredMigration = 218
 	if version < requiredMigration {
 		return fmt.Errorf("database migrations are incomplete: version %d, require at least %d", version, requiredMigration)
 	}

@@ -183,6 +183,23 @@ export class MutationIntent {
 					'rejected'
 				);
 			}
+			// The server says it refused this change before making it. A lock or a
+			// rate limit can stop a retry before the original is looked up, so
+			// those settle only a first attempt.
+			if (
+				sent &&
+				error instanceof RequestError &&
+				error.nothingChanged &&
+				(!wasUnresolved || ![423, 429].includes(error.status))
+			) {
+				this.clear();
+				throw new MutationError(
+					error.status !== 409 || userCopyProblems.has(error.code)
+						? error.message
+						: 'This was not accepted, and nothing was changed. Refresh the record, check the details and try again.',
+					'rejected'
+				);
+			}
 			if (
 				sent &&
 				!wasUnresolved &&

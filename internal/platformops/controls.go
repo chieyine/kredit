@@ -152,7 +152,7 @@ func (s *Store) previewCommand(ctx context.Context, in CommandInput, q commandQu
 	case "request_reconciliation":
 		impact["effect"] = "open a tracked provider reconciliation case"
 	case "resolve_unknown_submission":
-		impact["effect"] = "query the provider and apply only its idempotent authoritative result"
+		impact["effect"] = "query the provider and apply only its authoritative result; if the provider confirms that a debit sent more than 24 hours ago does not exist, release it for a new attempt. Check the provider dashboard for the reference first"
 	case "retry_collection":
 		impact["effect"] = "submit one bounded retry; payment recognition remains provider-reference idempotent"
 	case "cancel_collection":

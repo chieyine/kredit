@@ -40,6 +40,9 @@ func (r *Runtime) QueueOutboxNotification(ctx context.Context, event outbox.Even
 				return nil
 			}
 		}
+		if notice.SecurePath == "" {
+			notice.SecurePath = financialNoticePaths[notice.Type]
+		}
 		notice.DeferDelivery = true
 		_, err := r.EmitNotification(ctx, notice)
 		return err
@@ -98,4 +101,20 @@ func (r *Runtime) QueueOutboxNotification(ctx context.Context, event outbox.Even
 	}
 	_, err = r.Notifications.Emit(ctx, notifications.Event{ID: "outbox:" + event.ID, Type: template, RecipientID: recipient, OrganizationID: organizationID, Phone: phone, Email: email, Priority: priority, AmountKobo: payload.Amount, Currency: "NGN", Date: date, Reference: event.AggregateID, NextAction: nextAction, SecurePath: securePath, DeferDelivery: true})
 	return err
+}
+
+// financialNoticePaths opens the right list when only the database's copy of a
+// notice was sent. The handler's copy links to the exact record.
+var financialNoticePaths = map[string]string{
+	"PaymentRecorded":                       "/workspace/purchases/payments",
+	"PaymentReversed":                       "/workspace/purchases/payments",
+	"PaymentClaimDecision":                  "/workspace/purchases/payments",
+	"BuyerPaymentClaimed":                   "/workspace/money/received",
+	"TradeLineDrawdownConfirmationRequired": "/workspace/purchases/trade-lines",
+	"TradeLineDrawdownGoodsReleased":        "/workspace/purchases/trade-lines",
+	"TradeLineDrawdownReceiptRequired":      "/workspace/purchases/trade-lines",
+	"TradeLineDrawdownConfirmed":            "/workspace/sales/limits",
+	"TradeLineDrawdownSafeToRelease":        "/workspace/sales/limits",
+	"TradeLineDrawdownReceiptConfirmed":     "/workspace/sales/limits",
+	"TradeLineDrawdownReceiptIssueReported": "/workspace/sales/limits",
 }

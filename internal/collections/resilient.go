@@ -86,10 +86,7 @@ func (p *ResilientProvider) Unwrap() Provider {
 func (p *ResilientProvider) Submit(ctx context.Context, request Request) (Response, error) {
 	generation, err := p.allow(ctx)
 	if err != nil {
-		return Response{}, err
-	}
-	if p.inner == nil {
-		return Response{}, errors.New("collection provider is unavailable")
+		return Response{}, NotSubmitted(err)
 	}
 	response, err := p.inner.Submit(ctx, request)
 	if err != nil {
@@ -110,7 +107,7 @@ func (p *ResilientProvider) Get(ctx context.Context, providerID string) (Respons
 	}
 	response, err := p.inner.Get(ctx, providerID)
 	if err != nil {
-		p.failure(generation, err)
+		p.lookupFailure(generation, err)
 		return Response{}, err
 	}
 	p.success(generation)
@@ -206,6 +203,16 @@ func (p *ResilientProvider) failure(generation uint64, err error) {
 	}
 }
 
+// lookupFailure treats "no such debit" as the working provider's answer. Counting
+// it would let one unknown debit stop every other buyer's collection.
+func (p *ResilientProvider) lookupFailure(generation uint64, err error) {
+	if errors.Is(err, ErrCollectionNotFound) {
+		p.success(generation)
+		return
+	}
+	p.failure(generation, err)
+}
+
 func (p *ResilientProvider) success(generation uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -239,7 +246,7 @@ func (p *ResilientProvider) GetByReference(ctx context.Context, request Request)
 		response, err = p.inner.Get(ctx, request.CollectionReference)
 	}
 	if err != nil {
-		p.failure(generation, err)
+		p.lookupFailure(generation, err)
 		return Response{}, err
 	}
 	p.success(generation)

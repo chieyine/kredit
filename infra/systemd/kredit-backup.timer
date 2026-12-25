@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Kredit off-host database backup every six hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:23:00 UTC
+# Run a missed backup as soon as the server is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

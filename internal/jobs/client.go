@@ -52,7 +52,7 @@ type MaintenanceArgs struct {
 
 func (MaintenanceArgs) Kind() string { return KindMaintenance }
 func (MaintenanceArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueMaintenance, MaxAttempts: 5, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
+	return river.InsertOpts{Queue: QueueMaintenance, MaxAttempts: 5, UniqueOpts: unfinishedOnly()}
 }
 
 type ReconciliationArgs struct {
@@ -62,7 +62,7 @@ type ReconciliationArgs struct {
 
 func (ReconciliationArgs) Kind() string { return KindReconciliation }
 func (ReconciliationArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueReconciliation, MaxAttempts: 12, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
+	return river.InsertOpts{Queue: QueueReconciliation, MaxAttempts: 12, UniqueOpts: unfinishedOnly()}
 }
 
 type ProviderWebhookArgs struct {
@@ -78,6 +78,14 @@ func (ProviderWebhookArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: QueueProvider, MaxAttempts: 10, UniqueOpts: river.UniqueOpts{ByArgs: true}}
 }
 
+// unfinishedOnly suppresses a duplicate of waiting or running work. River's
+// default also counts completed jobs, which strands anything that legitimately
+// needs a second pass (a message held for quiet hours, a document to rescan)
+// until the finished job is cleaned up about a day later.
+func unfinishedOnly() river.UniqueOpts {
+	return river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateRetryable, rivertype.JobStateScheduled}}
+}
+
 type CollectionArgs struct {
 	Operation      string `json:"operation"`
 	ResourceID     string `json:"resource_id"`
@@ -87,7 +95,7 @@ type CollectionArgs struct {
 func (CollectionArgs) Kind() string { return KindCollection }
 func (CollectionArgs) InsertOpts() river.InsertOpts {
 	// A completed lookup must not suppress the next periodic reconciliation.
-	return river.InsertOpts{Queue: QueueCollections, MaxAttempts: 10, UniqueOpts: river.UniqueOpts{ByArgs: true, ByState: []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateRetryable, rivertype.JobStateScheduled}}}
+	return river.InsertOpts{Queue: QueueCollections, MaxAttempts: 10, UniqueOpts: unfinishedOnly()}
 }
 
 type NotificationArgs struct {
@@ -98,7 +106,7 @@ type NotificationArgs struct {
 
 func (NotificationArgs) Kind() string { return KindNotification }
 func (NotificationArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueNotifications, MaxAttempts: 8, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+	return river.InsertOpts{Queue: QueueNotifications, MaxAttempts: 8, UniqueOpts: unfinishedOnly()}
 }
 
 type DocumentArgs struct {
@@ -108,7 +116,7 @@ type DocumentArgs struct {
 
 func (DocumentArgs) Kind() string { return KindDocument }
 func (DocumentArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueDocuments, MaxAttempts: 5, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+	return river.InsertOpts{Queue: QueueDocuments, MaxAttempts: 5, UniqueOpts: unfinishedOnly()}
 }
 
 type OperationHandler func(context.Context, string, string) error

@@ -343,7 +343,7 @@ REVOKE ALL ON FUNCTION app.order_supplier_authorized(uuid,text[]),app.order_evid
 GRANT EXECUTE ON FUNCTION app.order_supplier_authorized(uuid,text[]),app.order_evidence_visible(uuid) TO kredit_app;
 REVOKE ALL ON app.order_line_items,app.order_shipments,app.order_shipment_items,app.order_delivery_receipts,app.order_credit_notes FROM kredit_app,kredit_worker;
 GRANT SELECT,INSERT ON app.order_line_items,app.order_shipments,app.order_shipment_items,app.order_delivery_receipts,app.order_credit_notes TO kredit_app;
-GRANT UPDATE(status,approved_by,approved_at) ON app.order_credit_notes TO kredit_app;
+GRANT UPDATE(status,approved_by,approved_at,obligation_id) ON app.order_credit_notes TO kredit_app;
 
 -- Read-only credit-note provenance for tenant-scoped balance reconciliation.
 GRANT SELECT ON app.order_credit_notes TO kredit_worker;
@@ -357,6 +357,11 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON app.runtime_process_instances TO kredit_app
 -- Stable HTTP command identities and the signed public payment-link projection.
 REVOKE ALL ON FUNCTION app.idempotency_command_scope(text),app.idempotency_authority_version(uuid),app.public_payment_intent(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.idempotency_command_scope(text),app.idempotency_authority_version(uuid),app.public_payment_intent(uuid) TO kredit_app;
+
+-- Backup evidence is written by the owner; the API reads only its latest time.
+REVOKE ALL ON app.backup_runs FROM kredit_app, kredit_worker;
+REVOKE ALL ON FUNCTION app.backup_metrics() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.backup_metrics() TO kredit_app;
 
 -- Most SECURITY DEFINER functions pin search_path without naming pg_temp, and
 -- PostgreSQL then searches pg_temp first for relations. A session that can

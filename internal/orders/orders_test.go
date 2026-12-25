@@ -2,6 +2,7 @@ package orders
 
 import (
 	"context"
+	"errors"
 	"testing"
 )
 
@@ -85,25 +86,13 @@ func TestOrderLifecycle(t *testing.T) {
 		t.Fatalf("expected draft status, got %s", cn.Status)
 	}
 
-	// One operator runs the business (migration 213), so whoever drafted the
-	// note applies it after checking it; there is no second reviewer.
-	if err := store.ApproveCreditNote(ctx, cn.ID, seller); err != nil {
-		t.Fatalf("apply credit note: %v", err)
+	// This store has no ledger and the order has no debt yet, so applying the
+	// note must fail rather than report a reduction that never happened.
+	if err := store.ApproveCreditNote(ctx, cn.ID, seller); !errors.Is(err, ErrDebtNotActive) {
+		t.Fatalf("expected ErrDebtNotActive, got %v", err)
 	}
-	// Applying the same note again is the same decision, not a second write.
-	if err := store.ApproveCreditNote(ctx, cn.ID, seller); err != nil {
-		t.Fatalf("repeat apply: %v", err)
-	}
-	// Anyone else finds it already decided.
-	if err := store.ApproveCreditNote(ctx, cn.ID, buyer); err != ErrAlreadyDecided {
-		t.Fatalf("expected ErrAlreadyDecided for a different person, got %v", err)
-	}
-
 	notes, err := store.ListCreditNotes(ctx, orderID)
-	if err != nil || len(notes) != 1 {
-		t.Fatalf("expected 1 credit note, got %d", len(notes))
-	}
-	if notes[0].Status != "approved" || notes[0].ApprovedBy != seller {
-		t.Fatalf("expected approved status by the issuer, got %+v", notes[0])
+	if err != nil || len(notes) != 1 || notes[0].Status != "draft" {
+		t.Fatalf("expected the draft to survive, got %+v %v", notes, err)
 	}
 }

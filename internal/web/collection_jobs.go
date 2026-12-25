@@ -228,28 +228,16 @@ func (r *Runtime) HandleCollectionJob(ctx context.Context, cfg config.Config, ar
 	if err != nil {
 		return err
 	}
-	latest := -1
-	for i := range attempts {
-		if latest < 0 || attempts[i].RequestedAt.After(attempts[latest].RequestedAt) {
-			latest = i
-		}
+	next := nextAutomaticCollection(attempts, policy.AutomaticRetry, int(policy.MaxRetries), time.Now().UTC())
+	if next.stop {
+		return nil
 	}
-	if latest >= 0 && (attempts[latest].State == "FAILED" || attempts[latest].State == "PARTIAL") {
-		a := attempts[latest]
-		max := int(policy.MaxRetries)
-		if max <= 0 {
-			max = 3
-		}
-		if a.AttemptNumber >= max {
-			return nil
-		}
-		if !policy.AutomaticRetry || a.RetryClassification == "final" || a.NextRetryAt.IsZero() || time.Now().Before(a.NextRetryAt) {
-			return nil
-		}
-		_, err = r.Collections.Retry(ctx, a.ID, time.Now().UTC())
+	if next.retry != "" && !next.needsNewDebt {
+		_, err = r.Collections.Retry(ctx, next.retry, time.Now().UTC())
 		return err
 	}
 	var itemID string
+	var newDebt bool
 	tx, err := r.Database.Raw().Begin(ctx)
 	if err != nil {
 		return err
@@ -258,7 +246,7 @@ func (r *Runtime) HandleCollectionJob(ctx context.Context, cfg config.Config, ar
 	if err = db.SetObligationContext(ctx, tx, id); err != nil {
 		return err
 	}
-	if err = tx.QueryRow(ctx, `SELECT i.id::text FROM app.schedule_items i JOIN app.repayment_schedules s ON s.id=i.schedule_id WHERE s.obligation_id=$1::uuid AND i.state NOT IN ('PAID','CANCELLED') AND i.collection_at<=now() AND i.principal_due_kobo>i.allocated_kobo ORDER BY i.sequence LIMIT 1`, id).Scan(&itemID); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT (array_agg(i.id::text ORDER BY i.sequence))[1],max(i.collection_at)>$2 FROM app.schedule_items i JOIN app.repayment_schedules s ON s.id=i.schedule_id WHERE s.obligation_id=$1::uuid AND i.state NOT IN ('PAID','CANCELLED') AND i.collection_at<=now() AND i.principal_due_kobo>i.allocated_kobo HAVING count(*)>0`, id, next.after).Scan(&itemID, &newDebt); err != nil {
 		return err
 	}
 	// Release the discovery connection before collection acquires its own
@@ -266,6 +254,72 @@ func (r *Runtime) HandleCollectionJob(ctx context.Context, cfg config.Config, ar
 	if err = tx.Commit(ctx); err != nil {
 		return err
 	}
-	_, err = r.Collections.Start(ctx, id, "due-schedule:"+itemID, time.Now().UTC())
+	if next.needsNewDebt && !newDebt {
+		return nil
+	}
+	if next.retry != "" {
+		_, err = r.Collections.Retry(ctx, next.retry, time.Now().UTC())
+		return err
+	}
+	key := "due-schedule:" + itemID
+	if next.previous != "" {
+		// One debit per finished attempt: a repeated job finds this key again,
+		// while money still owed after that attempt gets a debit of its own.
+		key += ":after:" + next.previous
+	}
+	_, err = r.Collections.Start(ctx, id, key, time.Now().UTC())
 	return err
+}
+
+type automaticCollection struct {
+	stop         bool
+	retry        string    // retry this attempt instead of starting a series
+	previous     string    // finished attempt the new series follows
+	after        time.Time // when that attempt was requested
+	needsNewDebt bool      // act only if money fell due after it
+}
+
+// nextAutomaticCollection decides what the scheduler may do for debt that is
+// already eligible. Eligibility has refused an ended series with nothing new
+// due, so an ended series here may be followed by another.
+func nextAutomaticCollection(attempts []collections.Attempt, automaticRetry bool, maxRetries int, now time.Time) automaticCollection {
+	if maxRetries <= 0 {
+		maxRetries = 3
+	}
+	latest := -1
+	for i := range attempts {
+		// The bank gave this money back. Debiting it again is a person's
+		// decision, made from the sale; never the scheduler's.
+		if attempts[i].SettlementState == collections.ProviderReversed {
+			return automaticCollection{stop: true}
+		}
+		if latest < 0 || attempts[i].RequestedAt.After(attempts[latest].RequestedAt) {
+			latest = i
+		}
+	}
+	if latest < 0 {
+		return automaticCollection{}
+	}
+	a := attempts[latest]
+	next := automaticCollection{previous: a.ID, after: a.RequestedAt}
+	switch a.State {
+	case collections.AttemptSucceeded:
+		return next
+	case collections.AttemptCancelled:
+		// Someone stopped this debit. Later instalments are still collected.
+		next.needsNewDebt = true
+		return next
+	case collections.AttemptFailed, collections.AttemptPartial:
+		if a.SeriesEnded(maxRetries) {
+			return next
+		}
+		if a.NextRetryAt.IsZero() || now.Before(a.NextRetryAt) {
+			return automaticCollection{stop: true}
+		}
+		next.retry = a.ID
+		next.needsNewDebt = !automaticRetry && a.RetryClassification != collections.RetryNotSubmitted
+		return next
+	default:
+		return automaticCollection{stop: true}
+	}
 }

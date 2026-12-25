@@ -434,17 +434,17 @@ func (s *Server) requireSupplierReady(w http.ResponseWriter, r *http.Request, or
 	}
 	_, summary, err := s.runtime.Onboarding.Get(organizationID)
 	if err != nil {
-		writeProblem(w, http.StatusConflict, "supplier_onboarding_required", "Complete supplier onboarding before "+action+". Open /workspace/onboarding to continue.")
+		writeProblem(w, http.StatusConflict, "supplier_onboarding_required", "Finish setting up your business before "+action+".")
 		return false
 	}
 	if summary.Ready {
 		return true
 	}
-	codes := make([]string, 0, len(summary.Missing))
+	steps := make([]string, 0, len(summary.Missing))
 	for _, requirement := range summary.Missing {
-		codes = append(codes, requirement.Code)
+		steps = append(steps, requirement.Label)
 	}
-	writeProblem(w, http.StatusConflict, "supplier_not_ready", fmt.Sprintf("Finish these setup steps before %s: %s", action, strings.Join(codes, ", ")))
+	writeProblem(w, http.StatusConflict, "supplier_not_ready", fmt.Sprintf("Finish these setup steps before %s: %s.", action, strings.Join(steps, "; ")))
 	return false
 }
 

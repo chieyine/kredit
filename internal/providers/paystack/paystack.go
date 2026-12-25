@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -68,7 +67,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	// The complete response read is checked below; Close only releases it.
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("paystack returned HTTP %d; reconcile before retrying", res.StatusCode)
+		return collections.ResponseError("paystack", res.StatusCode, res.Body)
 	}
 	var envelope struct {
 		Status bool            `json:"status"`
@@ -165,17 +164,17 @@ func (c *Client) RestoreAuthorization(context.Context, string) (mandates.Mandate
 }
 func (c *Client) Submit(ctx context.Context, in collections.Request) (collections.Response, error) {
 	if in.AmountKobo <= 0 || in.Currency != "NGN" || in.ExternalReference == "" {
-		return collections.Response{}, errors.New("positive NGN amount and a stable reference required")
+		return collections.Response{}, collections.NotSubmitted(errors.New("positive NGN amount and a stable reference required"))
 	}
 	if in.SettlementRoute != nil && in.SettlementRoute.Method == "provider_split" {
-		return collections.Response{}, errors.New("paystack automatic seller split is not configured")
+		return collections.Response{}, collections.NotSubmitted(errors.New("paystack automatic seller split is not configured"))
 	}
 	a, e := c.authorization(ctx, in.MandateReference)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.NotSubmitted(e)
 	}
 	if !a.Active {
-		return collections.Response{}, errors.New("bank authorization is not active")
+		return collections.Response{}, collections.NotSubmitted(errors.New("bank authorization is not active"))
 	}
 	// Only a server-to-server verification can recognize money. Even a successful
 	// charge response remains pending until the original request is reconciled.
@@ -190,11 +189,14 @@ func (c *Client) Get(context.Context, string) (collections.Response, error) {
 }
 func (c *Client) GetByReference(ctx context.Context, in collections.Request) (collections.Response, error) {
 	var t struct {
-		Reference     string `json:"reference"`
-		Status        string `json:"status"`
-		Domain        string `json:"domain"`
-		Currency      string `json:"currency"`
-		Amount        int64  `json:"amount"`
+		Reference string `json:"reference"`
+		Status    string `json:"status"`
+		Domain    string `json:"domain"`
+		Currency  string `json:"currency"`
+		Amount    int64  `json:"amount"`
+		// The code is Paystack's classification; the text is the bank's wording.
+		GatewayCode   string `json:"gateway_response_code"`
+		GatewayReason string `json:"gateway_response"`
 		Authorization struct {
 			Code    string `json:"authorization_code"`
 			Channel string `json:"channel"`
@@ -208,7 +210,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 	}
 	e := c.call(ctx, "GET", "/transaction/verify/"+url.PathEscape(in.ExternalReference), nil, &t)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.CollectionLookupError(e)
 	}
 	a, e := c.authorization(ctx, in.MandateReference)
 	if e != nil {
@@ -229,11 +231,11 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 		out.SettlementState = collections.ProviderSettlementPending
 	case "failed", "abandoned":
 		out.State = collections.ProviderFailed
-		out.FailureCode = "provider_declined"
-	// A reversed transaction needs the controlled reversal flow; it must not be
-	// mistaken for a failed debit and retried against the buyer.
+		out.FailureCode, out.Retryable = collections.Decline(t.GatewayCode, t.GatewayReason)
+	// Recorded as evidence only. The balance changes when a person removes the
+	// payment, and the scheduler never debits a reversed collection again.
 	case "reversed":
-		return collections.Response{}, errors.New("paystack reversal requires financial review")
+		out.State = collections.ProviderReversed
 	}
 	return out, nil
 }

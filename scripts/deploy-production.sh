@@ -138,6 +138,9 @@ ExecStop=/usr/bin/docker compose --env-file .env.production -f docker-compose.pr
 UNIT
 systemctl daemon-reload
 cutover=0
+# The release is live either way; an uninstalled backup job must still be loud.
+bash "$release_dir/scripts/install-backup-schedule.sh" "kredit-api:$release" ||
+  printf 'WARNING: the off-host backup schedule is not active. See docs/runbooks/backup-restore.md.\n' >&2
 printf 'Verified API and worker release %s (%s). Recovery artifacts: %s\n' "$release" "$revision" "$rollback_dir"
 REMOTE
 BASE_URL="$BASE_URL" API_URL="$API_URL" LEGAL_ENTITY_NAME="$LEGAL_ENTITY_NAME" ./scripts/post-deploy-check.sh

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"kredit/internal/ledger"
 	"kredit/internal/platform/httpjson"
 )
 
@@ -56,7 +57,36 @@ func (p *WebhookProvider) Get(ctx context.Context, id string) (Response, error) 
 	if err == nil && result.ProviderCollectionID != id {
 		err = errors.New("collection connector returned a mismatched collection")
 	}
-	return result, err
+	return result, CollectionLookupError(err)
+}
+
+// GetByReference recovers a debit whose submission response was lost, when
+// Kredit holds only the reference it sent. The connector must echo the original
+// request, so a different debit can never settle this one.
+func (p *WebhookProvider) GetByReference(ctx context.Context, input Request) (Response, error) {
+	if input.CollectionReference != "" {
+		return p.Get(ctx, input.CollectionReference)
+	}
+	if strings.TrimSpace(input.ExternalReference) == "" {
+		return Response{}, errors.New("original collection reference is required")
+	}
+	var found struct {
+		Response
+		ExternalReference string
+		MandateReference  string
+		AmountKobo        ledger.Money
+		Currency          string
+	}
+	if err := p.request(ctx, http.MethodGet, "/collections/by-reference/"+url.PathEscape(input.ExternalReference), nil, &found); err != nil {
+		return Response{}, CollectionLookupError(err)
+	}
+	if found.State == "" || found.ProviderCollectionID == "" {
+		return Response{}, errors.New("collection connector returned an incomplete response")
+	}
+	if found.ExternalReference != input.ExternalReference || found.MandateReference != input.MandateReference || found.AmountKobo != input.AmountKobo || !strings.EqualFold(found.Currency, input.Currency) {
+		return Response{}, errors.New("collection connector returned a mismatched collection")
+	}
+	return found.Response, nil
 }
 func (p *WebhookProvider) Cancel(ctx context.Context, id string) (Response, error) {
 	if strings.TrimSpace(id) == "" {
@@ -103,8 +133,7 @@ func (p *WebhookProvider) request(ctx context.Context, method, path string, inpu
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-		return fmt.Errorf("collection connector returned status %d", response.StatusCode)
+		return ResponseError("collection connector", response.StatusCode, response.Body)
 	}
 	return httpjson.Decode(response.Body, 1<<20, output)
 }

@@ -77,3 +77,5 @@ echo "2. Copy env.production.example to /opt/kredit/infra/environments/.env.prod
 echo "3. Copy env.runtime.example to .env.runtime and complete the runtime settings."
 echo "4. Install PostgreSQL TLS certificates as described in the production guide."
 echo "5. Run: cd /opt/kredit/infra/environments && docker compose --env-file .env.production -f docker-compose.prod.yml up -d --build"
+echo "6. Copy env.backup.example to .env.backup, complete it, then schedule off-host backups:"
+echo "   bash /opt/kredit/scripts/install-backup-schedule.sh kredit-api:current"

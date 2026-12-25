@@ -36,6 +36,10 @@ type ObligationSnapshot struct {
 	Currency               string
 }
 
+// ErrCollectionNotReversed refuses to undo a bank collection that the bank has
+// not reported as reversed.
+var ErrCollectionNotReversed = errors.New("this payment was collected from the customer's bank and can be removed only after the bank reports that it returned the money")
+
 type Payment struct {
 	ID                     string       `json:"id"`
 	ObligationID           string       `json:"obligation_id"`

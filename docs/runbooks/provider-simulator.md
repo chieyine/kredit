@@ -32,7 +32,7 @@ The simulator exposes deterministic local equivalents for:
 
 - person, business, and authority verification;
 - mandate creation, lookup, cancellation, and restoration;
-- collection submission and lookup;
+- collection submission, and lookup by provider ID or by the original reference (`GET /collections/by-reference/{reference}`);
 - notification submission with an `Idempotency-Key`;
 - document scanning.
 

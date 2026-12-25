@@ -12,6 +12,7 @@ import (
 var (
 	ErrAuthority                       = errors.New("current order authority required")
 	ErrConflict                        = errors.New("order evidence conflicts with an existing record")
+	ErrDebtNotActive                   = errors.New("this sale has no active debt to reduce yet; apply the credit note after the customer confirms receipt")
 	ErrFinancialApplicationUnavailable = errors.New("financial credit-note application requires the durable ledger")
 )
 

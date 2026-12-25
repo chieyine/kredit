@@ -230,19 +230,19 @@ func (c *Client) RestoreAuthorization(context.Context, string) (mandates.Mandate
 
 func (c *Client) Submit(ctx context.Context, in collections.Request) (collections.Response, error) {
 	if c.initiationDisabled {
-		return collections.Response{}, errors.New("new Mono collections are disabled")
+		return collections.Response{}, collections.NotSubmitted(errors.New("new Mono collections are disabled"))
 	}
 	if in.AmountKobo < 20000 || in.AmountKobo > 2500000000 || in.Currency != "NGN" || !validReference(in.ExternalReference) {
-		return collections.Response{}, errors.New("kredit supports debits between NGN 200 and NGN 25 million with a valid reference")
+		return collections.Response{}, collections.NotSubmitted(errors.New("kredit supports debits between NGN 200 and NGN 25 million with a valid reference"))
 	}
 	if !validReference(in.MandateReference) {
-		return collections.Response{}, errors.New("active provider mandate is required")
+		return collections.Response{}, collections.NotSubmitted(errors.New("active provider mandate is required"))
 	}
 	narration := fmt.Sprintf("Kredit repayment Ref:%s", in.ExternalReference)
 	body := map[string]any{"amount": in.AmountKobo, "reference": in.ExternalReference, "narration": narration}
 	if route := in.SettlementRoute; route != nil && route.Method == "provider_split" {
 		if c.partial || route.Provider != c.Name() || route.Connection != c.ConnectionIdentity() || route.NetAmountKobo <= 0 || route.FeeAmountKobo < 0 || route.NetAmountKobo+route.FeeAmountKobo != in.AmountKobo || !validReference(route.Destination) {
-			return collections.Response{}, errors.New("the original settlement account and exact split must match this collection")
+			return collections.Response{}, collections.NotSubmitted(errors.New("the original settlement account and exact split must match this collection"))
 		}
 		body["split"] = map[string]any{"type": "fixed", "fee_bearer": "business", "distribution": []map[string]any{{"account": route.Destination, "value": route.NetAmountKobo}}}
 	}
@@ -265,7 +265,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 	var out envelope[debitData]
 	path := "/v3/payments/mandates/" + url.PathEscape(in.MandateReference) + "/debit/" + url.PathEscape(in.ExternalReference)
 	if err := c.request(ctx, http.MethodGet, path, nil, &out); err != nil {
-		return collections.Response{}, err
+		return collections.Response{}, collections.CollectionLookupError(err)
 	}
 	if !successfulEnvelope(out.Status) || out.Data.Reference != in.ExternalReference || out.Data.Mandate != in.MandateReference {
 		return collections.Response{}, errors.New("mono debit identity did not match the persisted request")
@@ -376,8 +376,7 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("mono returned HTTP %d", resp.StatusCode)
+		return collections.ResponseError("mono", resp.StatusCode, resp.Body)
 	}
 	payload, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if err != nil || len(payload) > 1<<20 || json.Unmarshal(payload, output) != nil {

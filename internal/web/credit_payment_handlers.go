@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"kredit/internal/access"
 	"kredit/internal/db"
 	"kredit/internal/ledger"
@@ -52,7 +53,7 @@ func (s *Server) recordPayment(w http.ResponseWriter, r *http.Request) {
 	}
 	p, a, err := recorder.RecordContext(r.Context(), payments.RecordInput{ObligationID: v.Obligation.ID, SourceType: in.SourceType, AmountKobo: ledger.Money(in.AmountKobo), Currency: in.Currency, Provider: in.Provider, ProviderReference: in.ProviderReference, PaidAt: in.PaidAt, RecordedBy: user.ID, IdempotencyKey: in.IdempotencyKey})
 	if err != nil {
-		writeProblem(w, 409, "payment_record_failed", err.Error())
+		writeRefusal(w, "payment_record_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "payment.recorded", p.ID)
@@ -165,8 +166,12 @@ func (s *Server) reversePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, err = contextPayments.ReverseContext(r.Context(), paymentID, user.ID, in.Reason)
+	if errors.Is(err, payments.ErrCollectionNotReversed) {
+		writeProblem(w, 409, "collection_not_reversed", "The customer's bank paid this money. You can remove it only after the bank reports that it returned the money.")
+		return
+	}
 	if err != nil {
-		writeProblem(w, 409, "payment_reversal_failed", err.Error())
+		writeRefusal(w, "payment_reversal_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "payment.reversed", paymentID)

@@ -84,7 +84,7 @@ func (a *ApprovedAdapter) Approval() ApprovalRecord {
 }
 func (a *ApprovedAdapter) Submit(ctx context.Context, request Request) (Response, error) {
 	if err := a.gate(int64(request.AmountKobo)); err != nil {
-		return Response{}, err
+		return Response{}, NotSubmitted(err)
 	}
 	return a.inner.Submit(ctx, request)
 }

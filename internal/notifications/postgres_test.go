@@ -63,6 +63,31 @@ func TestPostgresNotificationIsDurableAndDeduplicatedBeforeProviderSend(t *testi
 	if len(provider.Messages()) != 1 {
 		t.Fatalf("provider was called %d times", len(provider.Messages()))
 	}
+	reworded := event
+	reworded.NextAction, reworded.SecurePath = "Review your payment history", "/workspace/purchases/payments"
+	if again, err := restarted.Emit(ctx, reworded); err != nil || again[0].ID != deliveries[0].ID {
+		t.Fatalf("the same notice with other wording must be a duplicate: %v", err)
+	}
+	// Rows saved before wording was left out of the fingerprint still match.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, statement := range []string{`SET LOCAL session_replication_role=replica`, `UPDATE app.notifications SET event_fingerprint='` + restarted.exactFingerprint(reworded) + `' WHERE event_reference='` + eventID + `'`} {
+		if _, err := tx.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := restarted.Emit(ctx, reworded); err != nil || again[0].ID != deliveries[0].ID {
+		t.Fatalf("an earlier fingerprint was not recognised: %v", err)
+	}
+	if len(provider.Messages()) != 1 {
+		t.Fatal("a duplicate notice was sent again")
+	}
 	changed := event
 	changed.AmountKobo++
 	if _, err := restarted.Emit(ctx, changed); err == nil {

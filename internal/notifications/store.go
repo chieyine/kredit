@@ -804,7 +804,7 @@ func (s *Store) deliverPostgres(ctx context.Context, event Event, channel string
 		if err := s.pool.QueryRow(ctx, `SELECT COALESCE(event_fingerprint,''),organization_audience FROM app.notifications WHERE event_reference=$1 AND channel=$2`, event.ID, channel).Scan(&fingerprint, &organizationAudience); err != nil {
 			return Delivery{}, err
 		}
-		if fingerprint != s.eventFingerprint(event) || organizationAudience != event.OrganizationAudience {
+		if (fingerprint != s.eventFingerprint(event) && fingerprint != s.exactFingerprint(event)) || organizationAudience != event.OrganizationAudience {
 			return Delivery{}, errors.New("notification event belongs to a different or unverifiable intent")
 		}
 		existing, loadErr := s.loadPersistentDelivery(ctx, event.ID, channel)
@@ -1063,7 +1063,18 @@ func defaultPriority(value string) string {
 
 // Match the actual day shown in the message, not incidental caller nanoseconds.
 // HMAC keeps contact details out of persistent evidence and offline guessing.
+//
+// Wording and links are left out. The database queues every financial notice as
+// a safety net while the handler sends the same event at once with a more
+// specific next step; both are one message, and whichever arrives second is a
+// duplicate. A different person, business, amount or record is still refused.
 func (s *Store) eventFingerprint(event Event) string {
+	event.NextAction, event.SecurePath = "", ""
+	return s.exactFingerprint(event)
+}
+
+// exactFingerprint is the form saved before wording was left out.
+func (s *Store) exactFingerprint(event Event) string {
 	encoded, _ := json.Marshal([]any{event.ID, event.Type, event.RecipientID, event.OrganizationID, event.Email, event.Phone, defaultPriority(event.Priority), event.AmountKobo, event.Currency, event.Date.In(time.FixedZone("Africa/Lagos", 3600)).Format("2006-01-02"), event.Reference, event.NextAction, event.SupportLink, event.SecurePath})
 	hash := hmac.New(sha256.New, s.secret)
 	_, _ = hash.Write(encoded)

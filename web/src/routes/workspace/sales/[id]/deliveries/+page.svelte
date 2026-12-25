@@ -5,7 +5,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { formatKobo, parseNaira, type KoboValue } from '$lib/money';
-	import { checkedJSON, LatestRequest, record, rows, text, errorText } from '$lib/api/reliable';
+	import { checkedJSON, LatestRequest, optionalText, record, rows, text, errorText } from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
 	import { kobo } from '$lib/records';
 
@@ -32,6 +32,7 @@
 
 	type CreditNote = {
 		id: string;
+		obligation_id: string;
 		amount_kobo: KoboValue;
 		reason: string;
 		issued_by: string;
@@ -96,6 +97,7 @@
 		const r = record(value);
 		return {
 			id: text(r.id),
+			obligation_id: optionalText(r.obligation_id),
 			amount_kobo: kobo(r.amount_kobo),
 			reason: text(r.reason),
 			issued_by: text(r.issued_by),
@@ -367,7 +369,8 @@
 			<h2>Credit notes</h2>
 			<p class="muted">
 				A credit note reduces what the customer owes, for example after a return or a discount. Save a draft, check the
-				amount and reason, then apply it yourself.
+				amount and reason, then apply it yourself once the customer has confirmed receipt. Until then nothing is owed,
+				so a draft waits.
 			</p>
 
 			{#if creditNotes.length}
@@ -382,11 +385,18 @@
 										class="approve"
 										disabled={busy}
 										onclick={() => approveCreditNote(cn)}>Apply this adjustment</button
+									>{:else if cn.status === 'approved' && !cn.obligation_id}<p>
+										This credit note never reduced what the customer owes. Apply it to correct their balance.
+									</p>
+									<button type="button" class="approve" disabled={busy} onclick={() => approveCreditNote(cn)}
+										>Apply it now</button
 									>{/if}
 							</div>
-							<span class={`badge ${cn.status === 'approved' ? 'success' : 'warning'}`}
+							<span class={`badge ${cn.status === 'approved' && cn.obligation_id ? 'success' : 'warning'}`}
 								>{cn.status === 'approved'
-									? 'Applied'
+									? cn.obligation_id
+										? 'Applied'
+										: 'Not applied yet'
 									: cn.status === 'draft'
 										? 'Ready for your review'
 										: productLabel(cn.status)}</span

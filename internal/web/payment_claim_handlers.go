@@ -78,7 +78,7 @@ func (s *Server) createBuyerPaymentClaim(w http.ResponseWriter, r *http.Request)
 	}
 	claim, err := s.runtime.PaymentClaims.Create(r.Context(), paymentclaims.CreateInput{ObligationID: view.Obligation.ID, BuyerUserID: user.ID, AmountKobo: ledger.Money(input.AmountKobo), PaidAt: input.PaidAt, SourceAccountMasked: input.SourceAccountMasked, TransferReference: input.TransferReference, EvidenceDocumentID: input.EvidenceDocumentID, IdempotencyKey: r.Header.Get("Idempotency-Key")})
 	if err != nil {
-		writeProblem(w, 409, "payment_claim_failed", err.Error())
+		writeRefusal(w, "payment_claim_failed", err, "")
 		return
 	}
 	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: claim.SupplierOrganizationID, Action: "payment_claim.opened", ResourceType: "payment_claim", ResourceID: claim.ID, Outcome: "success"})
@@ -195,7 +195,7 @@ func (s *Server) decidePaymentClaim(w http.ResponseWriter, r *http.Request) {
 		claim, err = s.runtime.PaymentClaims.Decide(r.Context(), claim.ID, user.ID, decision, input.Reason, "")
 	}
 	if err != nil {
-		writeProblem(w, 409, "payment_claim_decision_failed", err.Error())
+		writeRefusal(w, "payment_claim_decision_failed", err, "")
 		return
 	}
 	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: orgID, Action: "payment_claim." + decision, ResourceType: "payment_claim", ResourceID: claim.ID, Outcome: "success"})

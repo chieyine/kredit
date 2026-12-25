@@ -11,11 +11,14 @@ export class UserFacingError extends Error {}
 export class RequestError extends Error {
 	status: number;
 	code: string;
-	constructor(message: string, status = 0, code = 'request_unavailable') {
+	/** The server confirmed that it refused the change before making it. */
+	nothingChanged: boolean;
+	constructor(message: string, status = 0, code = 'request_unavailable', nothingChanged = false) {
 		super(message);
 		this.name = 'RequestError';
 		this.status = status;
 		this.code = code;
+		this.nothingChanged = nothingChanged;
 	}
 }
 export function record(value: unknown): Record<string, unknown> {
@@ -83,7 +86,15 @@ export async function boundedFetch(url: string, init: RequestInit = {}, timeoutM
  * consumer-sale rule such as "payment time must be after acceptance"). Every
  * other detail is treated as internal and never shown.
  */
-export const userCopyProblems = new Set(['purchase_action_invalid', 'purchase_invalid']);
+export const userCopyProblems = new Set([
+	'purchase_action_invalid',
+	'purchase_invalid',
+	'collection_not_reversed',
+	'consumer_bank_unconfirmed',
+	'order_debt_not_active',
+	'supplier_not_ready',
+	'supplier_onboarding_required'
+]);
 function refusal(status: number, code: string): string {
 	if (code === 'idempotency_access_changed')
 		return 'This request was already recorded. Refresh the record to check its result before making another change.';
@@ -140,7 +151,12 @@ export async function checkedJSON<T>(url: string, decode: Decoder<T>, init: Requ
 			// Storage/provider diagnostics are not safe public copy, but many pages
 			// show this message as it stands, so it says what kind of refusal it was.
 			const written = userCopyProblems.has(code) && typeof problem.detail === 'string' ? problem.detail : '';
-			throw new RequestError(written || refusal(response.status, code), response.status, code);
+			throw new RequestError(
+				written || refusal(response.status, code),
+				response.status,
+				code,
+				problem.executed === false
+			);
 		}
 		return decode(payload);
 	} finally {

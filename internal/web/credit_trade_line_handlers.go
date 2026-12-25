@@ -101,7 +101,7 @@ func (s *Server) reduceTradeLineLimit(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, err := s.runtime.ScopedTradeLines(r.Context()).ReduceLimit(lineID, ledger.Money(input.ApprovedLimitKobo), input.ExpectedVersion)
 	if err != nil {
-		writeProblem(w, 409, "trade_line_limit_change_failed", err.Error())
+		writeRefusal(w, "trade_line_limit_change_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "trade_line.limit_reduced", lineID)
@@ -139,7 +139,7 @@ func (s *Server) reserveDrawdown(w http.ResponseWriter, r *http.Request) {
 	}
 	drawdown, reservation, updated, err := s.runtime.ScopedTradeLines(r.Context()).ReserveDrawdown(tradelines.CreateDrawdownInput{LineID: lineID, PrincipalKobo: ledger.Money(in.PrincipalKobo), GoodsDescription: in.GoodsDescription, InvoiceReference: in.InvoiceReference, InvoiceDocumentHash: in.InvoiceDocumentHash, DueDate: in.DueDate, CollectionAt: in.CollectionAt, IdempotencyKey: in.IdempotencyKey, ExpiresAt: in.ExpiresAt})
 	if err != nil {
-		writeProblem(w, 409, "drawdown_reservation_failed", err.Error())
+		writeRefusal(w, "drawdown_reservation_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "trade_line.drawdown_reserved", drawdown.ID)
@@ -176,7 +176,7 @@ func (s *Server) confirmDrawdown(w http.ResponseWriter, r *http.Request) {
 	}
 	drawdown, line, err := s.runtime.ScopedTradeLines(r.Context()).ConfirmDrawdown(drawdownID, user.ID, in.AgreementHash)
 	if err != nil || line.ID != lineID {
-		writeProblem(w, 409, "drawdown_confirmation_failed", errString(err, "drawdown confirmation failed"))
+		writeRefusal(w, "drawdown_confirmation_failed", err, "drawdown confirmation failed")
 		return
 	}
 	s.auditCredit(user.ID, "", "trade_line.drawdown_confirmed", drawdown.ID)
@@ -220,7 +220,7 @@ func (s *Server) releaseDrawdown(w http.ResponseWriter, r *http.Request) {
 	}
 	drawdown, updated, err := s.runtime.ScopedTradeLines(r.Context()).ReleaseDrawdown(tradelines.ReleaseInput{DrawdownID: drawdownID, SupplierOrganizationID: orgID, ActorID: user.ID, DeliveryMethod: in.DeliveryMethod, Notes: in.Notes, EvidenceReference: in.EvidenceReference})
 	if err != nil {
-		writeProblem(w, 409, "drawdown_release_failed", err.Error())
+		writeRefusal(w, "drawdown_release_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "trade_line.drawdown_goods_released", drawdown.ID)
@@ -252,7 +252,7 @@ func (s *Server) receiptDrawdown(w http.ResponseWriter, r *http.Request) {
 	}
 	drawdown, line, err := s.runtime.ScopedTradeLines(r.Context()).RecordDrawdownReceipt(tradelines.ReceiptInput{DrawdownID: drawdownID, BuyerUserID: user.ID, State: in.State, IssueReason: in.IssueReason})
 	if err != nil || line.ID != lineID {
-		writeProblem(w, 409, "drawdown_receipt_failed", errString(err, "drawdown receipt failed"))
+		writeRefusal(w, "drawdown_receipt_failed", err, "drawdown receipt failed")
 		return
 	}
 	action := "trade_line.drawdown_receipt_confirmed"
@@ -310,7 +310,7 @@ func (s *Server) cancelDrawdown(w http.ResponseWriter, r *http.Request) {
 	}
 	drawdown, updated, err := s.runtime.ScopedTradeLines(r.Context()).CancelDrawdown(line.ID, drawdownID, user.ID)
 	if err != nil {
-		writeProblem(w, 409, "drawdown_cancel_failed", err.Error())
+		writeRefusal(w, "drawdown_cancel_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "trade_line.drawdown_cancelled", drawdown.ID)
@@ -335,7 +335,7 @@ func (s *Server) cancelBuyerDrawdown(w http.ResponseWriter, r *http.Request) {
 	}
 	drawdown, updated, err := s.runtime.ScopedTradeLines(r.Context()).CancelDrawdown(line.ID, drawdownID, user.ID)
 	if err != nil {
-		writeProblem(w, http.StatusConflict, "drawdown_cancel_failed", err.Error())
+		writeRefusal(w, "drawdown_cancel_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, line.SupplierOrganizationID, "trade_line.drawdown_cancelled", drawdown.ID)
@@ -366,7 +366,7 @@ func (s *Server) suspendTradeLine(w http.ResponseWriter, r *http.Request) {
 	}
 	line, err := s.runtime.ScopedTradeLines(r.Context()).Suspend(lineID, in.Reason)
 	if err != nil {
-		writeProblem(w, 409, "trade_line_suspend_failed", err.Error())
+		writeRefusal(w, "trade_line_suspend_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "trade_line.suspended", lineID)
@@ -389,7 +389,7 @@ func (s *Server) resumeTradeLine(w http.ResponseWriter, r *http.Request) {
 	}
 	line, err := s.runtime.ScopedTradeLines(r.Context()).Resume(lineID)
 	if err != nil {
-		writeProblem(w, 409, "trade_line_resume_failed", err.Error())
+		writeRefusal(w, "trade_line_resume_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "trade_line.resumed", lineID)

@@ -111,6 +111,11 @@ func (e *PostgresEngine) submitPrepared(ctx context.Context, id string, prepare 
 		var err error
 		result, err = prepare(local)
 		request = capture.request
+		if err == nil && request != nil {
+			// Reserved, not yet sent: SUBMITTED here would tell the buyer about
+			// a debit that may still turn out never to have left.
+			local.attempts[result.ID].State, result.State = AttemptPending, AttemptPending
+		}
 		return err
 	})
 	if err != nil || request == nil {
@@ -122,6 +127,18 @@ func (e *PostgresEngine) submitPrepared(ctx context.Context, id string, prepare 
 		return result, routeErr
 	}
 	response, submitErr := provider.Submit(ctx, *request)
+	if errors.Is(submitErr, ErrNotSubmitted) {
+		// Nothing was sent, so nothing will ever report back. Record that even
+		// when the caller has gone, or the reservation blocks this debt forever.
+		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		err = e.mutate(releaseCtx, id, func(local *Engine) error {
+			var operationErr error
+			result, operationErr = local.releaseUnsubmitted(result.ID)
+			return operationErr
+		})
+		return result, err
+	}
 	if submitErr != nil {
 		response = Response{State: ProviderTimeout}
 	}
@@ -169,6 +186,12 @@ func (e *PostgresEngine) SignalWebhook(ctx context.Context, event Webhook) (Atte
 	return result, err
 }
 func (e *PostgresEngine) Reconcile(ctx context.Context, attemptID string) (Attempt, error) {
+	return e.resolve(ctx, attemptID, (*Engine).Reconcile)
+}
+func (e *PostgresEngine) ResolveNotReceived(ctx context.Context, attemptID string) (Attempt, error) {
+	return e.resolve(ctx, attemptID, (*Engine).ResolveNotReceived)
+}
+func (e *PostgresEngine) resolve(ctx context.Context, attemptID string, lookup func(*Engine, context.Context, string) (Attempt, error)) (Attempt, error) {
 	id, organizationID, err := e.obligationForAttempt(ctx, attemptID)
 	if err != nil {
 		return Attempt{}, err
@@ -180,7 +203,7 @@ func (e *PostgresEngine) Reconcile(ctx context.Context, attemptID string) (Attem
 	var result Attempt
 	err = e.mutate(ctx, id, func(local *Engine) error {
 		var operationErr error
-		result, operationErr = local.Reconcile(ctx, attemptID)
+		result, operationErr = lookup(local, ctx, attemptID)
 		return operationErr
 	})
 	return result, err
@@ -497,6 +520,14 @@ func syncCollectionTx(ctx context.Context, tx pgx.Tx, state persistedCollection)
 		if _, err := tx.Exec(ctx, `INSERT INTO app.collection_events(attempt_id,obligation_id,event_type,amount_kobo,correlation_id,idempotency_key) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6) ON CONFLICT(idempotency_key) DO NOTHING`, a.ID, a.ObligationID, eventType, a.SucceededAmountKobo, a.ExternalReference, key); err != nil {
 			return err
 		}
+		// The buyer hears about a debit once a provider has it. A reservation
+		// that was never sent is an internal delay, not their failed payment.
+		if a.State == AttemptPending || a.RetryClassification == RetryNotSubmitted {
+			if err := indexAttemptTx(ctx, tx, a); err != nil {
+				return err
+			}
+			continue
+		}
 		if !a.NextRetryAt.IsZero() {
 			payload, _ := json.Marshal(map[string]any{"event": "RETRY_SCHEDULED", "attempt_id": a.ID, "next_retry_at": a.NextRetryAt})
 			if _, err := tx.Exec(ctx, `INSERT INTO app.outbox_events(aggregate_type,aggregate_id,event_type,payload,idempotency_key) VALUES('collection',$1,'notification.requested',$2::jsonb,$3) ON CONFLICT(idempotency_key) DO NOTHING`, a.ObligationID, payload, "retry-scheduled:"+a.ID); err != nil {
@@ -511,11 +542,15 @@ func syncCollectionTx(ctx context.Context, tx pgx.Tx, state persistedCollection)
 		if _, err := tx.Exec(ctx, `INSERT INTO app.outbox_events(aggregate_type,aggregate_id,event_type,payload,idempotency_key) VALUES('collection',$1,'notification.requested',$2::jsonb,$3) ON CONFLICT(idempotency_key) DO NOTHING`, a.ObligationID, payload, "notify:"+key); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO app.collection_attempt_index(attempt_id,external_reference,obligation_id) VALUES($1::uuid,$2,$3::uuid) ON CONFLICT(attempt_id) DO NOTHING`, a.ID, a.ExternalReference, a.ObligationID); err != nil {
+		if err := indexAttemptTx(ctx, tx, a); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+func indexAttemptTx(ctx context.Context, tx pgx.Tx, a Attempt) error {
+	_, err := tx.Exec(ctx, `INSERT INTO app.collection_attempt_index(attempt_id,external_reference,obligation_id) VALUES($1::uuid,$2,$3::uuid) ON CONFLICT(attempt_id) DO NOTHING`, a.ID, a.ExternalReference, a.ObligationID)
+	return err
 }
 func nullableCollectionTime(value time.Time) any {
 	if value.IsZero() {

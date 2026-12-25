@@ -361,12 +361,12 @@ func (s *Server) soloOwnerApprove(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, http.StatusServiceUnavailable, "workflow_unavailable", "operations store unavailable")
 			return
 		}
-		var supplierOrgID string
-		_ = s.runtime.Database.Raw().QueryRow(r.Context(), `SELECT o.supplier_organization_id::text FROM app.admin_change_requests c JOIN app.obligations o ON o.id=c.obligation_id WHERE c.id=$1::uuid`, in.TargetID).Scan(&supplierOrgID)
-		reqCtx := r.Context()
-		if supplierOrgID != "" {
-			reqCtx = db.WithTenantContext(reqCtx, user.ID, supplierOrgID)
+		_, supplierOrgID, err := s.financialChangeIdentity(r, user.ID, in.TargetID, true)
+		if err != nil {
+			policyFailure(w, err)
+			return
 		}
+		reqCtx := db.WithTenantContext(r.Context(), user.ID, supplierOrgID)
 		if err := store.DecideChange(reqCtx, in.TargetID, user.ID, "approve", in.Reason, false); err != nil {
 			policyFailure(w, err)
 			return

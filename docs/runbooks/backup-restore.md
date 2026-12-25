@@ -2,6 +2,19 @@
 
 Owner: infrastructure, with finance reviewing financial evidence. No restore was executed for the audit repairs or subsequent improvements.
 
+## Scheduled off-host backups
+
+`kredit-backup.timer` runs every six hours on the database host. It dumps the database, uploads the archive and its checksum to R2, records the success in `app.backup_runs`, then deletes local copies older than 14 days. A failure at any step leaves the last success time unchanged, and `KreditBackupOverdue` fires after eight hours. Up to six hours of changes can therefore be lost; a shorter recovery point needs WAL archiving, which is not set up.
+
+Set up once:
+
+1. Create a separate R2 bucket and a token limited to it. Add a lock or lifecycle rule, because the job never deletes archives from R2.
+2. Copy `infra/environments/env.backup.example` to `/opt/kredit/infra/environments/.env.backup` and complete it.
+3. As root, run `bash scripts/install-backup-schedule.sh kredit-api:<release>` from the release directory. Later deployments refresh the job themselves.
+4. Run `systemctl start kredit-backup.service`, then check `journalctl -u kredit-backup.service` and the new object in R2.
+
+R2 encrypts stored objects, but the archive itself is not encrypted: anyone with the bucket token can read customer data.
+
 ## Prepare evidence and isolation
 
 Record the incident/drill reference, named operator, source snapshot time, archive checksum, backup storage location, protected encryption-key location, target identity and start time. Do not record connection URLs or credentials in the report. Establish actual recovery-point and recovery-time objectives with the release owner; this document does not invent achieved RPO/RTO values.

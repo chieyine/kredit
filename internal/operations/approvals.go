@@ -167,7 +167,7 @@ func (s *PostgresStore) ProposeChange(ctx context.Context, actor string, in Chan
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err = adminRole(ctx, tx, actor, "platform_admin", "finance_operator"); err != nil {
+	if err = adminRole(ctx, tx, actor, "platform_admin", "finance_operator", "platform_owner"); err != nil {
 		return err
 	}
 	before, org, buyer, err := financialSnapshot(ctx, tx, in.ObligationID, true)
@@ -297,7 +297,7 @@ func (s *PostgresStore) DecideChange(ctx context.Context, id, actor, decision, r
 				return errors.New("proposal is already closed")
 			}
 			if author != actor {
-				if err = adminRole(ctx, tx, actor, "platform_admin", "approver"); err != nil {
+				if err = adminRole(ctx, tx, actor, "platform_admin", "approver", "platform_owner"); err != nil {
 					return err
 				}
 			}
@@ -319,14 +319,14 @@ func (s *PostgresStore) DecideChange(ctx context.Context, id, actor, decision, r
 		if !expires.After(now) {
 			return errors.New("proposal expired; cancel and submit a new proposal")
 		}
-		if err = adminRole(ctx, tx, author, "platform_admin", "finance_operator"); err != nil {
+		if err = adminRole(ctx, tx, author, "platform_admin", "finance_operator", "platform_owner"); err != nil {
 			return err
 		}
 		if buyerDecision {
 			if approver == nil {
 				return errors.New("independent approval is missing")
 			}
-			if err = adminRole(ctx, tx, *approver, "platform_admin", "approver"); err != nil {
+			if err = adminRole(ctx, tx, *approver, "platform_admin", "approver", "platform_owner"); err != nil {
 				return err
 			}
 		}

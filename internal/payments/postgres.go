@@ -339,6 +339,17 @@ func (s *PostgresStore) ReverseContext(ctx context.Context, paymentID, actor, re
 	if payment.State == StateReversed {
 		return payment, nil
 	}
+	if payment.SourceType == SourceCollected {
+		// Money a bank collected comes back only through that bank. Without its
+		// reversal, removing the payment would reopen a debt already paid.
+		var returned bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.payments p JOIN app.collection_attempts a ON p.idempotency_key='collection-attempt:'||a.id::text WHERE p.id=$1::uuid AND a.settlement_state='reversed')`, payment.ID).Scan(&returned); err != nil {
+			return Payment{}, err
+		}
+		if !returned {
+			return Payment{}, ErrCollectionNotReversed
+		}
+	}
 	var principal ledger.Money
 	var creditRequestID string
 	if err := tx.QueryRow(ctx, `SELECT principal_kobo,credit_request_id::text FROM app.obligations WHERE id=$1::uuid FOR UPDATE`, payment.ObligationID).Scan(&principal, &creditRequestID); err != nil {

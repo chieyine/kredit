@@ -6,6 +6,7 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"kredit/internal/collections"
 	"kredit/internal/mandates"
 	"net/http"
@@ -151,5 +152,45 @@ func TestRecoveryRequiresOriginalBuyer(t *testing.T) {
 		} else if e == nil {
 			t.Fatal("another buyer's authorization was attached")
 		}
+	}
+}
+
+func TestDeclineReasonsAndMissingRecords(t *testing.T) {
+	request := collections.Request{MandateReference: "original-auth", ExternalReference: "reserved-ref", AmountKobo: 12345, Currency: "NGN"}
+	verify := func(status, code string) (collections.Response, error) {
+		c := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/customer/") {
+				_, _ = w.Write([]byte(`{"status":true,"data":{"authorization_code":"AUTH_secret","channel":"direct_debit","active":true,"customer":{"email":"buyer@example.test"}}}`))
+				return
+			}
+			if status == "missing" {
+				w.WriteHeader(400)
+				_, _ = w.Write([]byte(`{"status":false,"message":"Transaction reference not found."}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": true, "data": map[string]any{"reference": "reserved-ref", "amount": 12345, "currency": "NGN", "domain": "test", "status": status, "gateway_response_code": code, "authorization": map[string]string{"authorization_code": "AUTH_secret", "channel": "direct_debit"}, "customer": map[string]string{"email": "buyer@example.test"}}})
+		})
+		return c.GetByReference(context.Background(), request)
+	}
+	if out, err := verify("failed", "insufficient_funds"); err != nil || out.State != collections.ProviderFailed || !out.Retryable {
+		t.Fatalf("an empty account must stay retryable: %+v %v", out, err)
+	}
+	if out, err := verify("failed", "account_closed"); err != nil || out.State != collections.ProviderFailed || out.Retryable {
+		t.Fatalf("a final decline must not be retried: %+v %v", out, err)
+	}
+	if out, err := verify("reversed", ""); err != nil || out.State != collections.ProviderReversed || out.SucceededAmountKobo != 0 {
+		t.Fatalf("a reversal must be recorded as evidence: %+v %v", out, err)
+	}
+	if _, err := verify("missing", ""); !errors.Is(err, collections.ErrCollectionNotFound) {
+		t.Fatalf("a missing record was not recognised: %v", err)
+	}
+	unavailable := fixture(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			t.Error("a debit was sent without a readable authorization")
+		}
+		w.WriteHeader(503)
+	})
+	if _, err := unavailable.Submit(context.Background(), request); !errors.Is(err, collections.ErrNotSubmitted) {
+		t.Fatalf("a debit that never left was not marked unsent: %v", err)
 	}
 }

@@ -3435,22 +3435,6 @@ paths:
       responses:
         '200':
           description: Audited write-off action.
-  /organizations/{organizationID}/credit-requests/{requestID}/fee-waiver:
-    post:
-      operationId: waiveObligationFee
-      parameters:
-        - $ref: '#/components/parameters/OrganizationID'
-        - $ref: '#/components/parameters/RequestID'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/OperationInput'
-      responses:
-        '200':
-          description: Audited fee-waiver action.
   /organizations/{organizationID}/operations:
     get:
       operationId: listOperationActions

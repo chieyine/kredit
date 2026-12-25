@@ -241,7 +241,7 @@ func (s *Server) updateDraftCreditRequest(w http.ResponseWriter, r *http.Request
 	}
 	request, err := s.runtime.Credit.UpdateDraft(id, user.ID, credit.UpdateDraftInput{CollectionPolicy: in.CollectionPolicy, ExpectedVersion: in.ExpectedVersion, PrincipalKobo: ledger.Money(in.PrincipalKobo), GoodsDescription: in.GoodsDescription, ReplaceInvoice: true, InvoiceReference: invoiceReference, InvoiceDocumentHash: invoiceHash, InvoiceDocumentID: invoiceID, DueDate: in.DueDate, GraceHours: in.GraceHours, CollectionAt: in.CollectionAt, ScheduleType: in.ScheduleType, ScheduleCount: in.ScheduleCount, ScheduleCadence: in.ScheduleCadence, MonthEndPolicy: in.MonthEndPolicy, CustomScheduleItems: customSchedule})
 	if err != nil {
-		writeProblem(w, http.StatusConflict, "credit_update_failed", err.Error())
+		writeRefusal(w, "credit_update_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "credit.request.updated", id)
@@ -270,7 +270,7 @@ func (s *Server) sendCreditRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.runtime.Credit.Send(id, user.ID)
 	if err != nil {
-		writeProblem(w, 409, "credit_send_failed", err.Error())
+		writeRefusal(w, "credit_send_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "credit.request.sent", id)
@@ -292,7 +292,7 @@ func (s *Server) cancelCreditRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := s.runtime.Credit.Cancel(id, user.ID)
 	if err != nil {
-		writeProblem(w, http.StatusConflict, "credit_cancel_failed", err.Error())
+		writeRefusal(w, "credit_cancel_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "credit.request.cancelled", id)
@@ -326,7 +326,7 @@ func (s *Server) releaseCreditRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.runtime.Credit.Release(id, orgID, user.ID, in.DeliveryMethod, in.Notes)
 	if err != nil {
-		writeProblem(w, 409, "goods_release_failed", err.Error())
+		writeRefusal(w, "goods_release_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, orgID, "goods.released", id)
@@ -511,7 +511,7 @@ func (s *Server) acceptCreditRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := s.runtime.Credit.Accept(id, user.ID, in.AgreementVersionID, in.AgreementHash, in.MandateProviderID, session.AuthenticationLevel, buyers.VerificationCurrent(portal, time.Now()), portal.Representative.AuthorityStatus == "verified")
 	if err != nil {
-		writeProblem(w, 409, "credit_acceptance_failed", err.Error())
+		writeRefusal(w, "credit_acceptance_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, "", "credit.accepted", id)
@@ -532,7 +532,7 @@ func (s *Server) declineCreditRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := s.runtime.Credit.Decline(id, user.ID)
 	if err != nil {
-		writeProblem(w, http.StatusConflict, "credit_decline_failed", err.Error())
+		writeRefusal(w, "credit_decline_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, "", "credit.request.declined", id)
@@ -558,7 +558,7 @@ func (s *Server) recordCreditReceipt(w http.ResponseWriter, r *http.Request) {
 	}
 	v, tx, err := s.runtime.Credit.RecordReceipt(id, user.ID, strings.ToLower(in.State), in.IssueReason)
 	if err != nil {
-		writeProblem(w, 409, "receipt_failed", err.Error())
+		writeRefusal(w, "receipt_failed", err, "")
 		return
 	}
 	s.auditCredit(user.ID, "", "receipt.recorded", id)
@@ -572,13 +572,6 @@ func (s *Server) auditCredit(actor, org, action, id string) {
 	s.runtime.Audit.Append(audit.Event{ActorUserID: actor, OrganizationID: org, Action: action, ResourceType: "credit_request", ResourceID: id, Outcome: "success"})
 }
 func creditMoney(v int64) ledger.Money { return ledger.Money(v) }
-
-func errString(err error, fallback string) string {
-	if err != nil {
-		return err.Error()
-	}
-	return fallback
-}
 
 type collectionStartInput struct {
 	IdempotencyKey string `json:"idempotency_key"`

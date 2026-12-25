@@ -17,6 +17,7 @@
     "owner": "accountable_owner_assignment_pending"
   },
   "tables": [
+    {"schema":"app","table":"backup_runs","purpose":"off_host_backup_success_evidence_without_customer_data","fields":["archive","sha256","size_bytes","completed_at"]},
     {"schema":"app","table":"bank_debit_enrollments","purpose":"bank_permission_enrollment_and_uncertain_outcome_recovery","fields":["provider","reference","user_id","version","input","state","reviewed_by","review_note","details_ciphertext","result","created_at","updated_at"]},
     {"schema":"app","table":"buyer_invitations","purpose":"invitation_source_integrity_and_accepted_business_binding","fields":["source_reference","source_fingerprint","token_ciphertext","accepted_business_id"]},
     {"schema":"app","table":"credit_requests","purpose":"canonical_buyer_organization_binding","fields":["buyer_organization_id"]},

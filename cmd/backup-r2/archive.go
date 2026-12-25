@@ -198,3 +198,9 @@ func envDefault(name, fallback string) string {
 	}
 	return fallback
 }
+
+// backupEvidence builds the statement from values this program generated: a
+// timestamped name, a hex digest and a size. The table checks their format too.
+func backupEvidence(name string, archive *backupArchive) string {
+	return fmt.Sprintf("INSERT INTO app.backup_runs(archive,sha256,size_bytes) VALUES('%s','%s',%d)", name, archive.checksum, archive.size)
+}

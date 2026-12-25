@@ -13,6 +13,7 @@ import (
 	"kredit/internal/access"
 	"kredit/internal/audit"
 	"kredit/internal/auth"
+	"kredit/internal/collections"
 	"kredit/internal/db"
 	"kredit/internal/disputes"
 	"kredit/internal/ledger"
@@ -232,7 +233,12 @@ func (s *Server) executeOperationsCommand(w http.ResponseWriter, r *http.Request
 	var err error
 	switch in.Type {
 	case "resolve_unknown_submission":
-		external, err = s.runtime.Collections.Reconcile(r.Context(), in.TargetID)
+		external, err = s.runtime.Collections.ResolveNotReceived(r.Context(), in.TargetID)
+		if errors.Is(err, collections.ErrCollectionNotFound) {
+			// The lookup worked and changed nothing. Record that answer so the
+			// operator sees why the debit is still held and when to return.
+			external, err = map[string]any{"provider_result": "not_found", "released": false, "review_after": "24 hours from the original request"}, nil
+		}
 	case "retry_collection":
 		external, err = s.runtime.Collections.Retry(r.Context(), in.TargetID, time.Now().UTC())
 	case "cancel_collection":

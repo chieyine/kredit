@@ -124,3 +124,19 @@ tests:
       - {eval_time: 11m, alertname: KreditCollectionUnknownState, exp_alerts: []}
       - {eval_time: 11m, alertname: KreditFinancialProjectionMismatch, exp_alerts: []}
       - {eval_time: 11m, alertname: KreditRiverDeadLetters, exp_alerts: []}
+  - name: a stopped backup schedule alerts
+    interval: 1h
+    input_series:
+      - series: kredit_backup_last_success_timestamp_seconds
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: KreditBackupOverdue
+        exp_alerts: []
+      - eval_time: 10h
+        alertname: KreditBackupOverdue
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "No off-host database backup has succeeded in the last eight hours"
+              description: "Run `systemctl status kredit-backup.service` and `journalctl -u kredit-backup.service` on the database host. See docs/runbooks/backup-restore.md."

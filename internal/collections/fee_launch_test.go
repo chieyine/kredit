@@ -3,7 +3,9 @@ package collections
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"kredit/internal/billing"
 	"kredit/internal/ledger"
 	"kredit/internal/onboarding"
+	"kredit/internal/payments"
 	"kredit/internal/settlement"
 )
 
@@ -77,6 +80,7 @@ func TestSplitFeeAllocationReplayAndReversal(t *testing.T) {
 	if err != nil || len(list) != 1 {
 		t.Fatal(err)
 	}
+	confirmProviderReversal(t, f, a.ID, list[0].ID)
 	if _, err = f.payments.Reverse(list[0].ID, f.user, "Verified synthetic provider reversal"); err != nil {
 		t.Fatal(err)
 	}
@@ -272,11 +276,40 @@ func TestPartialSplitFeeInvoiceAndReversal(t *testing.T) {
 	if err != nil || len(payments) != 1 {
 		t.Fatal(err)
 	}
+	confirmProviderReversal(t, f, a.ID, payments[0].ID)
 	if _, err = f.payments.Reverse(payments[0].ID, f.user, "Verified synthetic reversal after fee billing"); err != nil {
 		t.Fatal(err)
 	}
 	bills, err = store.List(ctx, f.organization, f.user)
 	if err != nil || bills[0].Total != 100000 || bills[0].Deducted != 0 || bills[0].Outstanding != 100000 {
 		t.Fatal("reversal lost previously deducted base fee", bills, err)
+	}
+}
+
+// confirmProviderReversal first proves that a supplier cannot undo a bank
+// collection alone, then records the reversal the provider would report.
+func confirmProviderReversal(t *testing.T, f collectionFixture, attemptID, paymentID string) {
+	t.Helper()
+	if _, err := f.payments.Reverse(paymentID, f.user, "supplier says it was a mistake"); !errors.Is(err, payments.ErrCollectionNotReversed) {
+		t.Fatalf("bank collection reversed without provider evidence: %v", err)
+	}
+	// The database refuses too, whatever the application does.
+	tx, err := f.pool.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err = tx.Exec(context.Background(), `UPDATE app.payments SET state='reversed' WHERE id=$1::uuid`, paymentID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = tx.Exec(context.Background(), `INSERT INTO app.payments SELECT (jsonb_populate_record(p,jsonb_build_object('id',uuidv7(),'reversal_of',p.id,'idempotency_key','reversal:'||p.id))).* FROM app.payments p WHERE p.id=$1::uuid`, paymentID)
+	if err == nil || !strings.Contains(err.Error(), "provider has not reported this collection as reversed") {
+		t.Fatalf("database accepted an unproven reversal: %v", err)
+	}
+	if err = tx.Rollback(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(context.Background(), `UPDATE app.collection_attempts SET settlement_state='reversed' WHERE id=$1::uuid`, attemptID); err != nil {
+		t.Fatal(err)
 	}
 }

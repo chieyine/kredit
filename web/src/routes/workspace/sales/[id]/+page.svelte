@@ -171,7 +171,6 @@
 	let reversePaymentID = $state(''),
 		reverseReason = $state(''),
 		claimReviewReason = $state(''),
-		operationType = $state('write-off'),
 		operationAmount = $state(''),
 		operationReason = $state('');
 	let draftPrincipal = $state(''),
@@ -417,7 +416,7 @@
 			? 'payment'
 			: path.includes('/payment-claims/')
 				? 'payment_claim'
-				: path.endsWith('/write-off') || path.endsWith('/fee-waiver')
+				: path.endsWith('/write-off')
 					? 'action'
 					: 'attempt';
 		return mutate(path, body, field);
@@ -491,10 +490,9 @@
 			error = 'Please enter the amount and the reason.';
 			return;
 		}
-		const path = operationType === 'write-off' ? 'write-off' : 'fee-waiver';
 		if (
 			await outsideCommand(
-				`/api/v1/organizations/${encodeURIComponent(organizationID)}/credit-requests/${encodeURIComponent(id)}/${path}`,
+				`/api/v1/organizations/${encodeURIComponent(organizationID)}/credit-requests/${encodeURIComponent(id)}/write-off`,
 				{
 					amount_kobo,
 					reason: operationReason,
@@ -502,10 +500,7 @@
 				}
 			)
 		) {
-			notice =
-				operationType === 'write-off'
-					? 'Done. The money owed has been reduced.'
-					: 'Done. The Kredit fee has been reduced.';
+			notice = 'Done. The money owed has been reduced.';
 			operationAmount = '';
 			operationReason = '';
 		}
@@ -755,10 +750,14 @@
 				<summary><strong>Fix a mistake</strong></summary>
 				<p>Only use this when something you saved is genuinely wrong. Every change you make here is recorded.</p>
 				<h3>Remove a payment entered by mistake</h3>
+				<p>
+					Bank collections are not listed. The money reached you through the customer's bank, so ask Kredit support if
+					the bank has returned it.
+				</p>
 				<label
 					>Payment<select disabled={busy || loading} bind:value={reversePaymentID}
 						><option value="">Choose a payment</option
-						>{#each payments.filter((payment) => payment.state?.toUpperCase() === 'RECOGNIZED') as payment (payment.id)}<option
+						>{#each payments.filter((payment) => payment.state?.toUpperCase() === 'RECOGNIZED' && payment.source_type !== 'kredit_collection') as payment (payment.id)}<option
 								value={payment.id}
 								>{formatKobo(payment.amount_kobo)} · {payment.provider_reference ||
 									productLabel(payment.source_type)}</option
@@ -769,17 +768,11 @@
 				><button disabled={busy || loading} onclick={reversePayment}>Remove this payment</button>
 				<hr />
 				<h3>Reduce what is owed on this sale</h3>
-				<label
-					>What do you want to reduce?<select disabled={busy || loading} bind:value={operationType}
-						><option value="write-off">The money the customer owes</option><option value="fee-waiver"
-							>A Kredit fee</option
-						></select
-					></label
-				><label>Amount (₦)<input disabled={busy || loading} bind:value={operationAmount} inputmode="decimal" /></label
+				<label>Amount (₦)<input disabled={busy || loading} bind:value={operationAmount} inputmode="decimal" /></label
 				><label>Reason<textarea disabled={busy || loading} bind:value={operationReason} rows="3"></textarea></label>
 				<p>
-					Larger corrections are proposed and recorded in Admin, under Financial changes. This form handles the smaller
-					ones.
+					Larger corrections, and any change to a Kredit fee, are proposed and recorded in Admin, under Financial
+					changes. This form handles the smaller ones.
 				</p>
 				<button disabled={busy || loading} onclick={changeMoney}>Save this change</button>
 			</details>

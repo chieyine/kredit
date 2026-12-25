@@ -56,7 +56,7 @@ func (s *Server) consumerSales(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if e := store.ConnectBank(r.Context(), user.ID, org, s.config.SettingsEncryptionKey, in.AccountNumber); e != nil {
-			writeProblem(w, 409, "consumer_bank_unconfirmed", e.Error())
+			writeRefusal(w, "consumer_bank_unconfirmed", e, "")
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"saved": true})

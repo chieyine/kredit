@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -61,7 +60,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	// The complete response read is checked below; Close only releases it.
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("flutterwave returned HTTP %d; reconcile before retrying", res.StatusCode)
+		return collections.ResponseError("flutterwave", res.StatusCode, res.Body)
 	}
 	var envelope struct {
 		Status string          `json:"status"`
@@ -222,22 +221,22 @@ func (c *Client) RestoreAuthorization(context.Context, string) (mandates.Mandate
 }
 func (c *Client) Submit(ctx context.Context, in collections.Request) (collections.Response, error) {
 	if in.AmountKobo <= 0 || in.Currency != "NGN" || in.ExternalReference == "" {
-		return collections.Response{}, errors.New("positive NGN amount and original reference required")
+		return collections.Response{}, collections.NotSubmitted(errors.New("positive NGN amount and original reference required"))
 	}
 	if in.SettlementRoute != nil && in.SettlementRoute.Method == "provider_split" {
-		return collections.Response{}, errors.New("flutterwave seller split is not configured")
+		return collections.Response{}, collections.NotSubmitted(errors.New("flutterwave seller split is not configured"))
 	}
 	v, e := c.Enrollment(ctx, in.MandateReference)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.NotSubmitted(e)
 	}
 	t, e := c.readToken(ctx, v)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.NotSubmitted(e)
 	}
 	limit, _ := bankdebit.Kobo(t.Amount)
 	if t.Status != "ACTIVE" || t.Token == "" || time.Now().Before(t.StartsAt) || !time.Now().Before(t.EndsAt) || int64(in.AmountKobo) > limit {
-		return collections.Response{}, errors.New("bank authorization is not available for this amount")
+		return collections.Response{}, collections.NotSubmitted(errors.New("bank authorization is not available for this amount"))
 	}
 	e = c.call(ctx, "POST", "/tokenized-charges", map[string]any{"token": t.Token, "email": v.Details.Email, "amount": bankdebit.Naira(int64(in.AmountKobo)), "tx_ref": in.ExternalReference, "type": "account"}, nil)
 	if e != nil {
@@ -263,6 +262,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 		Currency    string      `json:"currency"`
 		PaymentType string      `json:"payment_type"`
 		AuthModel   string      `json:"auth_model"`
+		Reason      string      `json:"processor_response"`
 		Customer    struct {
 			Email string `json:"email"`
 		} `json:"customer"`
@@ -273,7 +273,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 	}
 	e = c.call(ctx, "GET", "/transactions/verify_by_reference?tx_ref="+url.QueryEscape(in.ExternalReference), nil, &data)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.CollectionLookupError(e)
 	}
 	amount, e := bankdebit.Kobo(data.Amount)
 	if e != nil || amount != int64(in.AmountKobo) || data.Reference != in.ExternalReference || data.Currency != "NGN" || data.PaymentType != "account" || data.AuthModel != "EMANDATE" || !strings.EqualFold(data.Customer.Email, v.Details.Email) || data.Account.Number != v.Details.AccountNumber || data.Account.Bank != v.Details.BankCode {
@@ -287,7 +287,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 		out.SettlementState = collections.ProviderSettlementPending
 	case "failed":
 		out.State = collections.ProviderFailed
-		out.FailureCode = "provider_declined"
+		out.FailureCode, out.Retryable = collections.Decline(data.Reason)
 	}
 	return out, nil
 }

@@ -20,6 +20,7 @@ export function hostedAuthorizationURL(value: string, _provider: string): string
 		const url = new URL(value);
 		const allowed =
 			url.hostname === 'authorise.mono.co' ||
+			url.hostname === 'link.paystack.co' ||
 			url.hostname === 'link.paystack.com' ||
 			url.hostname === 'checkout.paystack.com';
 		return url.protocol === 'https:' && allowed && !url.port && !url.username && !url.password && url.pathname !== '/'

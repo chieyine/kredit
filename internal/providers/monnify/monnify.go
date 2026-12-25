@@ -9,7 +9,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -71,7 +70,7 @@ func (c *Client) request(ctx context.Context, method, path, auth string, in, out
 	// The complete response read is checked below; Close only releases it.
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return fmt.Errorf("monnify returned HTTP %d; reconcile before retrying", res.StatusCode)
+		return collections.ResponseError("monnify", res.StatusCode, res.Body)
 	}
 	var envelope struct {
 		Successful bool            `json:"requestSuccessful"`
@@ -288,24 +287,24 @@ func (c *Client) RestoreAuthorization(context.Context, string) (mandates.Mandate
 }
 func (c *Client) Submit(ctx context.Context, in collections.Request) (collections.Response, error) {
 	if in.AmountKobo <= 0 || in.Currency != "NGN" || in.ExternalReference == "" {
-		return collections.Response{}, errors.New("original positive NGN debit required")
+		return collections.Response{}, collections.NotSubmitted(errors.New("original positive NGN debit required"))
 	}
 	if in.SettlementRoute != nil && in.SettlementRoute.Method == "provider_split" {
-		return collections.Response{}, errors.New("monnify seller split is not configured")
+		return collections.Response{}, collections.NotSubmitted(errors.New("monnify seller split is not configured"))
 	}
 	v, e := c.Enrollment(ctx, in.MandateReference)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.NotSubmitted(e)
 	}
 	m, e := c.readMandate(ctx, v)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.NotSubmitted(e)
 	}
 	start, e1 := date(m.Start)
 	end, e2 := date(m.End)
 	amount, _ := bankdebit.Kobo(m.Amount)
 	if e1 != nil || e2 != nil || time.Now().Before(start) || !time.Now().Before(end) || (m.Status != "ACTIVATED" && m.Status != "ACTIVE") || int64(in.AmountKobo) > amount {
-		return collections.Response{}, errors.New("bank permission is not available for this debit")
+		return collections.Response{}, collections.NotSubmitted(errors.New("bank permission is not available for this debit"))
 	}
 	e = c.call(ctx, "POST", "/api/v1/direct-debit/mandate/debit", map[string]any{"paymentReference": in.ExternalReference, "mandateCode": m.Code, "debitAmount": bankdebit.Naira(int64(in.AmountKobo)), "narration": "Kredit scheduled repayment", "customerEmail": v.Details.Email}, nil)
 	if e != nil {
@@ -336,7 +335,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 	}
 	e = c.call(ctx, "GET", "/api/v1/direct-debit/mandate/debit-status?paymentReference="+url.QueryEscape(in.ExternalReference), nil, &data)
 	if e != nil {
-		return collections.Response{}, e
+		return collections.Response{}, collections.CollectionLookupError(e)
 	}
 	amount, e := bankdebit.Kobo(data.Amount)
 	if e != nil || amount != int64(in.AmountKobo) || data.Reference != in.ExternalReference || data.MandateCode != m.Code {
@@ -350,7 +349,10 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 		out.SettlementState = collections.ProviderSettlementPending
 	case "FAILED":
 		out.State = collections.ProviderFailed
-		out.FailureCode = "provider_declined"
+		// Monnify documents no reason for a failed debit. Every submission first
+		// proves the permission is still active and covers the amount, so the
+		// usual cause is an empty account: allow the bounded daily retries.
+		out.FailureCode, out.Retryable = "provider_declined", true
 	}
 	return out, nil
 }

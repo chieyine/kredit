@@ -31,6 +31,17 @@ func TestSimulatorCoversProviderContractsAndIdempotency(t *testing.T) {
 		t.Fatalf("unexpected partial collection: %#v", partial)
 	}
 
+	found := httptest.NewRecorder()
+	handler.ServeHTTP(found, httptest.NewRequest(http.MethodGet, "/collections/by-reference/attempt-1", nil))
+	if found.Code != http.StatusOK || !strings.Contains(found.Body.String(), partial["provider_collection_id"].(string)) {
+		t.Fatalf("collection was not found by Kredit's reference: %d %s", found.Code, found.Body)
+	}
+	missing := httptest.NewRecorder()
+	handler.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/collections/by-reference/never-sent", nil))
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("an unknown reference returned %d", missing.Code)
+	}
+
 	first := postJSON(t, handler, "/notifications", map[string]any{"event_id": "event-1", "channel": "email"}, map[string]string{"Idempotency-Key": "event-1:email"})
 	second := postJSON(t, handler, "/notifications", map[string]any{"event_id": "event-1", "channel": "email"}, map[string]string{"Idempotency-Key": "event-1:email"})
 	if first["message_id"] != second["message_id"] {

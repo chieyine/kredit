@@ -18,7 +18,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags='-s -w' -o /out/kredit-api ./cmd/api && \
     go build -trimpath -ldflags='-s -w' -o /out/kredit-worker ./cmd/worker && \
     go build -trimpath -ldflags='-s -w' -o /out/kredit-migrate ./cmd/migrate && \
-    go build -trimpath -ldflags='-s -w' -o /out/kredit-reconcile ./cmd/reconcile
+    go build -trimpath -ldflags='-s -w' -o /out/kredit-reconcile ./cmd/reconcile && \
+    go build -trimpath -ldflags='-s -w' -o /out/kredit-backup ./cmd/backup-r2
 
 FROM gcr.io/distroless/static-debian12:nonroot AS runtime-base
 WORKDIR /app
@@ -40,6 +41,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["/ap
 ENTRYPOINT ["/app/kredit-worker"]
 
 FROM runtime-base AS api
+# The host's backup timer runs this binary; install-backup-schedule.sh copies it out.
+COPY --from=build /out/kredit-backup /app/kredit-backup
 ARG APP_BUILD_VERSION=development
 ARG APP_BUILD_REVISION=unknown
 ENV APP_VERSION=${APP_BUILD_VERSION} APP_REVISION=${APP_BUILD_REVISION}

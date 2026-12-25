@@ -197,3 +197,11 @@ func TestBackupRetentionOnlyRemovesRecognizedPairs(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupEvidenceMatchesTheRecordedTableFormat(t *testing.T) {
+	archive := &backupArchive{checksum: strings.Repeat("a", 64), size: 42}
+	want := "INSERT INTO app.backup_runs(archive,sha256,size_bytes) VALUES('kredit-20261225T062300Z.dump.gz','" + archive.checksum + "',42)"
+	if got := backupEvidence("kredit-20261225T062300Z.dump.gz", archive); got != want {
+		t.Fatalf("unexpected statement %q", got)
+	}
+}

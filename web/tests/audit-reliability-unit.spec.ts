@@ -329,3 +329,43 @@ test('confirmed unresolved financial evidence allows a new review attempt after 
 	await expect(intent.run({ action: 'resolve' }, record)).resolves.toEqual({ status: 'applied' });
 	expect(keys[0]).not.toBe(keys[1]);
 });
+
+test('a refusal made before any write clears the request so the person can correct it', async () => {
+	const storage = new MemoryStorage(),
+		keys: string[] = [];
+	const intent = new MutationIntent('sale', '/send', storage);
+	globalThis.fetch = async (_url, init) => {
+		keys.push(new Headers(init?.headers).get('Idempotency-Key')!);
+		return keys.length === 1
+			? json({ title: 'supplier_not_ready', detail: 'Finish these setup steps: Get verified.', executed: false }, 409)
+			: json({ status: 'sent' });
+	};
+	await expect(intent.run({ note: 'first' }, record)).rejects.toMatchObject({
+		outcome: 'rejected',
+		message: 'Finish these setup steps: Get verified.'
+	});
+	expect(intent.unresolved).toBe(false);
+	await expect(intent.run({ note: 'corrected' }, record)).resolves.toEqual({ status: 'sent' });
+	expect(keys[0]).not.toBe(keys[1]);
+});
+
+test('a rate limit on a retry does not settle the earlier unconfirmed request', async () => {
+	const intent = new MutationIntent('payment', '/payment', new MemoryStorage());
+	let calls = 0;
+	globalThis.fetch = async () => {
+		calls++;
+		if (calls === 1) throw new TypeError('network');
+		return calls === 2
+			? json({ title: 'rate_limited', executed: false }, 429)
+			: json({ title: 'write_off_failed', executed: false }, 409);
+	};
+	await expect(intent.run({}, record)).rejects.toMatchObject({ outcome: 'unknown' });
+	await expect(intent.run({}, record)).rejects.toMatchObject({ outcome: 'unknown' });
+	expect(intent.unresolved).toBe(true);
+	// The same key reached the server's record of it, and that was a refusal.
+	await expect(intent.run({}, record)).rejects.toMatchObject({ outcome: 'rejected' });
+	expect(intent.unresolved).toBe(false);
+	// Without the server's word, a conflict stays unconfirmed.
+	globalThis.fetch = async () => json({ title: 'collection_start_failed' }, 409);
+	await expect(intent.run({}, record)).rejects.toMatchObject({ outcome: 'unknown' });
+});

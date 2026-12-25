@@ -280,21 +280,14 @@ func (m *MemoryStore) ApproveCreditNote(ctx context.Context, noteID, reviewerID 
 	if identity, ok := db.TenantFromContext(ctx); ok && (identity.UserID != reviewerID || identity.OrganizationID != cn.SupplierOrganizationID) {
 		return ErrAuthority
 	}
-	if cn.ObligationID != "" {
-		return ErrFinancialApplicationUnavailable
-	}
-	// A retry by the same person is the same decision, as in the Postgres store.
-	if cn.Status == "approved" && cn.ApprovedBy == reviewerID {
-		return nil
-	}
 	if cn.Status != "draft" {
 		return ErrAlreadyDecided
 	}
-	now := time.Now().UTC()
-	cn.Status = "approved"
-	cn.ApprovedBy = reviewerID
-	cn.ApprovedAt = &now
-	return nil
+	// This store has no ledger, so it can never truthfully apply a reduction.
+	if cn.ObligationID == "" {
+		return ErrDebtNotActive
+	}
+	return ErrFinancialApplicationUnavailable
 }
 
 func (m *MemoryStore) ListCreditNotes(ctx context.Context, orderID string) ([]CreditNote, error) {
@@ -539,26 +532,39 @@ func (p *PostgresStore) ApproveCreditNote(ctx context.Context, noteID, reviewerI
 	if err = lockSupplierOrder(ctx, tx, orderID, []string{"owner"}); err != nil {
 		return err
 	}
-	err = tx.QueryRow(ctx, `SELECT status,COALESCE(approved_by::text,'') FROM app.order_credit_notes WHERE id=$1::uuid FOR UPDATE`, noteID).Scan(&state, &approvedBy)
+	var bound string
+	err = tx.QueryRow(ctx, `SELECT status,COALESCE(approved_by::text,''),COALESCE(obligation_id::text,'') FROM app.order_credit_notes WHERE id=$1::uuid FOR UPDATE`, noteID).Scan(&state, &approvedBy, &bound)
 	if err != nil {
 		return err
 	}
-	if state == "approved" && approvedBy == reviewerID {
+	// A note approved with no obligation reduced nothing. Notes approved that
+	// way before migration 216 are completed here instead of replayed as done.
+	unapplied := state == "approved" && bound == ""
+	if state == "approved" && !unapplied && approvedBy == reviewerID {
 		return tx.Commit(ctx)
 	}
-	if state != "draft" {
+	if state != "draft" && !unapplied {
 		return ErrAlreadyDecided
 	}
+	// A note drafted before the customer confirmed receipt was saved without an
+	// obligation. Bind it to the order's own one now, or keep it a draft.
+	var canonical string
+	err = tx.QueryRow(ctx, `SELECT id::text FROM app.obligations WHERE credit_request_id=$1::uuid`, orderID).Scan(&canonical)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrDebtNotActive
+	}
+	if err != nil {
+		return err
+	}
 
-	var obID *string
-	var suppOrgID string
+	var obligation, suppOrgID string
 	var amountKobo int64
 	err = tx.QueryRow(ctx, `
 		UPDATE app.order_credit_notes
-		SET status = 'approved', approved_by = $2::uuid, approved_at = now()
-		WHERE id = $1::uuid AND status = 'draft'
+		SET status = 'approved', approved_by = $2::uuid, approved_at = now(), obligation_id = COALESCE(obligation_id, $3::uuid)
+		WHERE id = $1::uuid AND (status = 'draft' OR obligation_id IS NULL)
 		RETURNING obligation_id::text, supplier_organization_id::text, amount_kobo
-	`, noteID, reviewerID).Scan(&obID, &suppOrgID, &amountKobo)
+	`, noteID, reviewerID, canonical).Scan(&obligation, &suppOrgID, &amountKobo)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlreadyDecided
@@ -566,12 +572,7 @@ func (p *PostgresStore) ApproveCreditNote(ctx context.Context, noteID, reviewerI
 		return err
 	}
 
-	// A credit note on an order with no activated obligation forgives nothing
-	// yet. Approving it is a record, and it must not post forgiveness.
-	if obID == nil || *obID == "" {
-		return tx.Commit(ctx)
-	}
-	obligation, amount := *obID, ledger.Money(amountKobo)
+	amount := ledger.Money(amountKobo)
 
 	var requestID string
 	var outstanding, principal ledger.Money

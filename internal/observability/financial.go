@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,6 +20,7 @@ var financialMetricNames = []string{
 	"financial_reviews_open", "financial_reviews_unassigned", "financial_review_oldest_open_seconds",
 	"drawdown_receipt_issues_open", "drawdown_receipt_issue_oldest_open_seconds",
 	"river_pending_jobs", "river_discarded_jobs", "active_obligations", "negative_outstanding_balances",
+	"backup_last_success_timestamp_seconds",
 }
 
 // DurableFinancialMetrics returns platform-wide database aggregates, not process
@@ -28,7 +30,7 @@ func DurableFinancialMetrics(ctx context.Context, pool *pgxpool.Pool) (string, e
 	if pool == nil {
 		return "", errors.New("financial monitoring database is unavailable")
 	}
-	rows, err := pool.Query(ctx, `SELECT metric,value FROM app.phase5_financial_metrics() UNION ALL SELECT metric,value FROM app.recovery_queue_metrics()`)
+	rows, err := pool.Query(ctx, `SELECT metric,value FROM app.phase5_financial_metrics() UNION ALL SELECT metric,value FROM app.recovery_queue_metrics() UNION ALL SELECT metric,value FROM app.backup_metrics()`)
 	if err != nil {
 		return "", err
 	}
@@ -59,7 +61,7 @@ func DurableFinancialMetrics(ctx context.Context, pool *pgxpool.Pool) (string, e
 	sort.Strings(names)
 	var out strings.Builder
 	for _, name := range names {
-		fmt.Fprintf(&out, "# TYPE kredit_%s gauge\nkredit_%s %g\n", name, name, values[name])
+		fmt.Fprintf(&out, "# TYPE kredit_%s gauge\nkredit_%s %s\n", name, name, strconv.FormatFloat(values[name], 'f', -1, 64))
 	}
 	return out.String(), nil
 }

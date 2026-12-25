@@ -24,6 +24,8 @@ test('bank authorization accepts only the current internal route and approved HT
 	);
 	expect(hostedAuthorizationURL(`/buyer/bank-authorization/${reference}`, 'native')).toBeNull();
 	expect(hostedAuthorizationURL('https://checkout.paystack.com/authorization', 'paystack')).toBeTruthy();
+	expect(hostedAuthorizationURL('https://link.paystack.co/82t4mp5b5mfn51h', 'paystack')).toBeTruthy();
+	expect(hostedAuthorizationURL('https://link.paystack.co.evil.test/82t4mp5b5mfn51h', 'paystack')).toBeNull();
 	expect(hostedAuthorizationURL('https://checkout.paystack.com.evil.test/authorization', 'paystack')).toBeNull();
 });
 test('one account entry retains safe invitation destinations and rejects external redirects', () => {

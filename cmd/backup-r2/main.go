@@ -109,6 +109,14 @@ func runBackup(ctx context.Context, directory string, keepDays int) (err error) 
 	}); err != nil {
 		return fmt.Errorf("R2 checksum replication failed; local backup retained and retention skipped: %w", err)
 	}
+	// Recorded only once both objects are stored: this is what the alert reads.
+	recordCtx, cancelRecord := context.WithTimeout(ctx, time.Minute)
+	defer cancelRecord()
+	record := exec.CommandContext(recordCtx, "docker", "exec", container, "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", database, "-c", backupEvidence(name, archive)) // #nosec G204 G702 -- validated identifiers, generated name and hex checksum; no shell.
+	record.Stdout, record.Stderr = os.Stdout, os.Stderr
+	if err = record.Run(); err != nil {
+		return fmt.Errorf("backup stored in R2 but its success was not recorded: %w", err)
+	}
 	if err = pruneBackups(root, now.AddDate(0, 0, -keepDays)); err != nil {
 		return err
 	}
