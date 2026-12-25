@@ -21,6 +21,12 @@ trap 'rm -rf "$actual_dir"' EXIT
 restore_archive="$backup_file"
 # Verify the original compressed bytes above; pg_restore needs the inner archive.
 case "$backup_file" in
+  *.gz.age)
+    : "${RESTORE_AGE_IDENTITY_FILE:?the offline age private key file is required for an encrypted archive}"
+    command -v age >/dev/null 2>&1 || { printf 'the age tool is required for an encrypted archive\n' >&2; exit 1; }
+    restore_archive="$actual_dir/backup.dump"
+    age --decrypt --identity "$RESTORE_AGE_IDENTITY_FILE" -- "$backup_file" | gzip -dc > "$restore_archive"
+    ;;
   *.gz)
     restore_archive="$actual_dir/backup.dump"
     gzip -dc -- "$backup_file" > "$restore_archive"

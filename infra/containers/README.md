@@ -18,6 +18,12 @@ durability/readiness gate until every domain aggregate is PostgreSQL-backed.
 
 `Dockerfile.web` builds the SvelteKit application with the official Node
 adapter, precompresses static assets, and runs as the non-root `node` user.
+`BODY_SIZE_LIMIT` is 5M so a 2 MB document fits after base64 encoding. When the
+image runs behind a reverse proxy, set `ADDRESS_HEADER` to the header in which
+that proxy puts the verified visitor address (for example `X-Real-IP`; for
+`X-Forwarded-For` also set `XFF_DEPTH`). Without it, all visitors are signed
+with the proxy's address and share one API rate limit. Name only a header the
+proxy overwrites.
 The root Compose stack starts migrations, API, worker, and web in dependency
 order alongside PostgreSQL, object storage, and the local mail sink.
 

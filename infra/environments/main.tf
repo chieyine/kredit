@@ -67,6 +67,7 @@ resource "kubernetes_deployment_v1" "api" {
         service_account_name = kubernetes_service_account_v1.api.metadata[0].name
         security_context {
           run_as_non_root = true
+          run_as_user     = 65532
           seccomp_profile {
             type = "RuntimeDefault"
           }
@@ -139,6 +140,7 @@ resource "kubernetes_deployment_v1" "worker" {
         service_account_name = kubernetes_service_account_v1.worker.metadata[0].name
         security_context {
           run_as_non_root = true
+          run_as_user     = 65532
           seccomp_profile {
             type = "RuntimeDefault"
           }
@@ -215,6 +217,7 @@ resource "kubernetes_deployment_v1" "web" {
         service_account_name = kubernetes_service_account_v1.web.metadata[0].name
         security_context {
           run_as_non_root = true
+          run_as_user     = 1000
           seccomp_profile {
             type = "RuntimeDefault"
           }

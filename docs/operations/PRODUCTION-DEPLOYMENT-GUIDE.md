@@ -82,9 +82,10 @@ of that proxy. `X-Real-IP` is the rate-limit identity for sign-in, one-time-code
 requests and account recovery, so the API believes it only from a peer named
 there, or from the frontend proxy's signed header. A request arriving on
 `127.0.0.1:8080` from anything else is rate-limited by its own source address.
-Leaving `API_TRUSTED_PROXIES` empty is correct when every request reaches the API
-through the Vercel frontend, which signs the client address with
-`FRONTEND_PROXY_SIGNING_KEY`.
+Production does not start with `API_TRUSTED_PROXIES` empty. The Vercel frontend
+signs the client address with `FRONTEND_PROXY_SIGNING_KEY`, but providers post
+webhooks to the API directly, and without a named proxy they would all share the
+proxy's address and one request limit.
 
 The API listener is bound to loopback, not `0.0.0.0`, so it is not reachable
 from outside the host. Do not publish it on a public interface to shorten a

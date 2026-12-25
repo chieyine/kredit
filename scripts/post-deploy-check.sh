@@ -54,12 +54,14 @@ grep -qF 'Sitemap:' "$check_dir/robots.body"
 grep -qF '<urlset' "$check_dir/sitemap.body"
 
 if [[ -n "${API_URL:-}" ]]; then
-	api_status="$(curl --fail --silent --show-error --max-time 15 "$API_URL/api/v1/healthz" | grep -o '"status":"ok"' || true)"
-	if [[ "$api_status" != '"status":"ok"' ]]; then
-		printf 'API health check failed on %s\n' "$API_URL" >&2
+	# healthz answers whenever the process runs. readyz also proves the database
+	# and every configured provider.
+	api_status="$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' "$API_URL/api/v1/readyz" || true)"
+	if [[ "$api_status" != 200 ]]; then
+		printf 'API readiness check failed on %s with status %s\n' "$API_URL" "$api_status" >&2
 		exit 1
 	fi
-	printf 'API health check passed on %s.\n' "$API_URL"
+	printf 'API readiness check passed on %s.\n' "$API_URL"
 fi
 
 printf 'Post-deployment check passed for %s.\n' "$BASE_URL"

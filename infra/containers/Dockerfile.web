@@ -20,11 +20,14 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --prod 
 
 FROM node:24.20.0-alpine AS runtime
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
+# A 2 MB document is about 2.7 MB as base64; adapter-node allows only 512 KB
+# unless told otherwise. hooks.server.ts still applies its own tighter limits.
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 BODY_SIZE_LIMIT=5M
 COPY --from=deps-prod /src/node_modules ./node_modules
 COPY --from=deps-prod /src/web/node_modules ./web/node_modules
 COPY --from=build /src/web/build ./web/build
-USER node
+# Numeric, so Kubernetes can verify run_as_non_root. This is the node user.
+USER 1000:1000
 EXPOSE 3000
 # Liveness of this Node server, not an upstream API or cached marketing page.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||'3000')+'/healthz',{redirect:'manual',signal:AbortSignal.timeout(3000)}).then(async r=>{if(r.status!==200||(await r.text())!=='ok')process.exit(1)}).catch(()=>process.exit(1))"]

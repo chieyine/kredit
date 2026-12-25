@@ -18,6 +18,32 @@ BASE_URL="${BASE_URL:-https://kredit.ng}"
 SSH_KEY="${SSH_KEY:-ssh/kredit_prod}"
 [[ "$VPS_HOST" =~ ^[A-Za-z0-9.-]+$ && "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || exit 1
 revision="$(git rev-parse HEAD)"
+# A release is the reviewed main branch with passing checks and launch evidence.
+# An emergency can override this, but only with a written reason that is kept
+# with the release.
+override="${DEPLOY_OVERRIDE_REASON:-}"
+if [[ -n "$override" ]]; then
+  if (( ${#override} < 20 )) || [[ "$override" == *$'\n'* ]]; then
+    printf 'DEPLOY_OVERRIDE_REASON must explain the emergency in one line of at least 20 characters.\n' >&2
+    exit 1
+  fi
+  printf 'WARNING: release checks skipped for %s: %s\n' "$revision" "$override" >&2
+else
+  git fetch --quiet origin main
+  if [[ "$revision" != "$(git rev-parse FETCH_HEAD)" ]]; then
+    printf 'Deploy only the current origin/main commit, or set DEPLOY_OVERRIDE_REASON.\n' >&2
+    exit 1
+  fi
+  command -v gh >/dev/null 2>&1 || { printf 'The GitHub CLI (gh) is required to confirm that checks passed.\n' >&2; exit 1; }
+  # Every check on this commit must have finished, and none may have failed.
+  checks="$(gh api --paginate "repos/{owner}/{repo}/commits/$revision/check-runs" \
+    --jq '.check_runs[] | if .status != "completed" then "pending" else .conclusion end')"
+  if [[ -z "$checks" ]] || grep -qvE '^(success|neutral|skipped)$' <<<"$checks"; then
+    printf 'Checks for %s have not all passed on GitHub.\n' "$revision" >&2
+    exit 1
+  fi
+  ./scripts/phase5-evidence-gate.sh
+fi
 release="$(date -u +%Y%m%dT%H%M%SZ)-${revision:0:12}"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
@@ -33,11 +59,11 @@ remote="${VPS_USER}@${VPS_HOST}"
 upload="$(ssh "${ssh_args[@]}" "$remote" 'umask 077; mkdir -p /opt/kredit/releases; mktemp -d /opt/kredit/releases/upload-XXXXXXXX')"
 [[ "$upload" =~ ^/opt/kredit/releases/upload-[A-Za-z0-9]+$ ]] || exit 1
 scp "${ssh_args[@]}" "$work_dir/source.tar.gz" "$remote:$upload/source.tar.gz"
-printf -v remote_command 'bash -s -- %q %q %q %q' "$upload" "$release" "$revision" "$archive_hash"
+printf -v remote_command 'bash -s -- %q %q %q %q %q %q' "$upload" "$release" "$revision" "$archive_hash" "$API_URL" "$override"
 ssh "${ssh_args[@]}" "$remote" "$remote_command" <<'REMOTE'
 set -euo pipefail
 umask 077
-upload=$1 release=$2 revision=$3 archive_hash=$4
+upload=$1 release=$2 revision=$3 archive_hash=$4 api_url=$5 override=$6
 exec 9>/opt/kredit/deploy.lock
 flock -n 9 || { printf 'Another deployment is active.\n' >&2; exit 1; }
 printf '%s  %s\n' "$archive_hash" "$upload/source.tar.gz" | sha256sum --check --status
@@ -75,8 +101,10 @@ previous_dir=/opt/kredit
 if [[ -L /opt/kredit/current ]]; then previous_dir="$(readlink -f /opt/kredit/current)"; fi
 printf '%s\n' "$previous_dir" > "$rollback_dir/previous-directory"
 for service in api worker; do
-  container="$("${compose[@]}" ps -q "$service")"
-  [[ -n "$container" ]] || { printf 'This upgrade requires a running %s service.\n' "$service" >&2; exit 1; }
+  # Include stopped containers: a failed cutover leaves them stopped, and the
+  # corrected release must still be able to follow it.
+  container="$("${compose[@]}" ps -aq "$service" | head -n 1)"
+  [[ -n "$container" ]] || { printf 'This upgrade requires an existing %s container.\n' "$service" >&2; exit 1; }
   previous_image="$(docker inspect --format '{{.Image}}' "$container")"
   docker image tag "$previous_image" "kredit-$service:rollback-$release"
   printf '%s\n' "$previous_image" > "$rollback_dir/$service.image"
@@ -84,6 +112,9 @@ done
 cp docker-compose.prod.yml "$rollback_dir/new-compose.yml"
 printf '%s\n' "$revision" > "$release_dir/revision"
 printf '%s\n' "$archive_hash" > "$release_dir/source.sha256"
+if [[ -n "$override" ]]; then
+  printf '%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$revision" "$override" | tee "$release_dir/override" >> /opt/kredit/deploy-overrides.log
+fi
 # Always build from this exact archive. Both targets share the build stage,
 # which also produces the migrator embedded in the API image.
 "${compose[@]}" build --pull api worker
@@ -100,11 +131,20 @@ on_exit() {
   result=$?
   if (( result != 0 )); then
     if (( cutover )); then "${compose[@]}" stop api worker || true; fi
+    if (( cutover )); then
+      printf 'Automatic start stays off until a deployment succeeds. To recover by hand, run: systemctl unmask kredit.service\n' >&2
+    fi
     printf 'Deployment failed. Recovery artifacts: %s. No schema rollback was attempted.\n' "$rollback_dir" >&2
   fi
 }
 trap on_exit EXIT
 cutover=1
+# A reboot during or after a failed cutover must not start the previous release
+# on the migrated database. A runtime mask would not survive that reboot.
+if [[ -f /etc/systemd/system/kredit.service && ! -L /etc/systemd/system/kredit.service ]]; then
+  mv /etc/systemd/system/kredit.service /opt/kredit/kredit.service.unit
+fi
+systemctl mask kredit.service
 "${compose[@]}" stop api worker
 "${compose[@]}" run --rm --no-deps backup > "$rollback_dir/backup.manifest"
 grep -Eq '^backup=/backups/kredit-[A-Za-z0-9-]+/backup.dump$' "$rollback_dir/backup.manifest"
@@ -119,6 +159,14 @@ for service in api worker; do
   [[ -n "$container" && "$(docker inspect --format '{{.Image}}' "$container")" == "$expected" ]] || exit 1
   [[ "$(docker inspect --format '{{.State.Health.Status}}' "$container")" == healthy ]] || exit 1
 done
+# Healthy means only that the process answers. Ready means that the database and
+# every configured provider work, so require it before this release is recorded.
+ready=0
+for _ in {1..12}; do
+  if curl --fail --silent --show-error --max-time 10 -o /dev/null http://127.0.0.1:8080/api/v1/readyz; then ready=1; break; fi
+  sleep 5
+done
+(( ready )) || { printf 'The API is running but not ready. See %s/api/v1/readyz.\n' "$api_url" >&2; exit 1; }
 # Refresh the optional ingress only when this installation already runs it.
 if [[ -n "$("${compose[@]}" ps -q caddy)" ]]; then
   "${compose[@]}" --profile standalone up -d --no-deps --no-build --wait --wait-timeout 60 caddy
@@ -136,7 +184,12 @@ ExecStart=/usr/bin/docker compose --env-file .env.production -f docker-compose.p
 ExecStop=
 ExecStop=/usr/bin/docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-compose.release.yml stop
 UNIT
+systemctl unmask kredit.service
+if [[ -f /opt/kredit/kredit.service.unit ]]; then
+  mv /opt/kredit/kredit.service.unit /etc/systemd/system/kredit.service
+fi
 systemctl daemon-reload
+if [[ -f /etc/systemd/system/kredit.service ]]; then systemctl enable kredit.service; fi
 cutover=0
 # The release is live either way; an uninstalled backup job must still be loud.
 bash "$release_dir/scripts/install-backup-schedule.sh" "kredit-api:$release" ||
