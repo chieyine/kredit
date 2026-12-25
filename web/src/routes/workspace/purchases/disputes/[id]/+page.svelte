@@ -10,6 +10,6 @@
 	<h1>Purchase dispute</h1>
 	<DisputeDetail
 		endpoint={`/api/v1/buyer/disputes/${encodeURIComponent(page.params.id ?? '')}`}
-		backHref={workspaceHref('/workspace/purchases/disputes', page.url)}
+		backHref={workspaceHref('/workspace/purchases', page.url)}
 	/>
 </main>

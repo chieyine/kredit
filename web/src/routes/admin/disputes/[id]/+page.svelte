@@ -104,8 +104,13 @@
 				return body;
 			});
 			if (id === page.params.id) {
-				notice = 'Decision recorded. The sale balance and dispute history were updated.';
+				notice =
+					amounts.adjustment_kobo > 0
+						? `Decision recorded. ${formatKobo(amounts.adjustment_kobo)} was taken off what the customer owes.`
+						: 'Decision recorded. Nothing was taken off what the customer owes.';
 				reason = '';
+				// Never carry one decision's write-down into the next.
+				adjustmentNaira = '0.00';
 				await load();
 			}
 		} catch (cause) {

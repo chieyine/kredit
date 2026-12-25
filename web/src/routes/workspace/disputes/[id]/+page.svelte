@@ -33,7 +33,7 @@
 	</p>
 	{#if organizationID}<DisputeDetail
 			endpoint={`/api/v1/organizations/${encodeURIComponent(organizationID)}/disputes/${encodeURIComponent(page.params.id ?? '')}`}
-			backHref={`/workspace/disputes?organization=${encodeURIComponent(organizationID)}`}
+			backHref={`/workspace/today?organization=${encodeURIComponent(organizationID)}`}
 		/>{:else if loading}<p role="status">Opening this problem…</p>{:else if error}<p class="error" role="alert">
 			{error}
 		</p>{/if}

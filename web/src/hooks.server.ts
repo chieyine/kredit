@@ -7,6 +7,14 @@ import { ProxyBodyError, proxyHeaders, readProxyBody } from '$lib/server/proxy-b
 
 assertLaunchWebConfig();
 
+// Behind a reverse proxy the Node adapter reports the proxy's own address
+// unless ADDRESS_HEADER names the header that carries the visitor's. Signing it
+// would put every visitor in one API rate limit. Vercel supplies the address.
+if (env.NODE_ENV === 'production' && !env.VERCEL && env.FRONTEND_PROXY_SIGNING_KEY && !env.ADDRESS_HEADER)
+	console.warn(
+		'ADDRESS_HEADER is not set. If this server is behind a proxy, all visitors will share one rate limit. Set ADDRESS_HEADER (and XFF_DEPTH for X-Forwarded-For).'
+	);
+
 // Keep browser cookies first-party while the API remains an internal service.
 // The same-origin proxy is used by the production Node adapter; Vite's proxy
 // serves the equivalent role during local development.
@@ -114,7 +122,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 			statusText: upstreamResponse.statusText,
 			headers: responseHeaders
 		});
-	} catch (error) {
+	} catch (cause) {
+		// The Node adapter enforces BODY_SIZE_LIMIT itself and errors the stream.
+		const error =
+			(cause as { status?: unknown } | null)?.status === 413 && !(cause instanceof ProxyBodyError)
+				? new ProxyBodyError(413, 'The request body exceeds the allowed size.')
+				: cause;
 		if (error instanceof ProxyBodyError) {
 			const title =
 				error.status === 413 ? 'Request too large' : error.status === 408 ? 'Request timeout' : 'Invalid request body';

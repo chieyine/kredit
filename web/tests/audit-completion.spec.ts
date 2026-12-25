@@ -26,6 +26,7 @@ async function signedIn(page: Page, context: BrowserContext, baseURL?: string) {
 							buyer_business_id: 'business-1',
 							legal_name: 'Example buyer',
 							trading_name: 'Example buyer',
+							overdue_kobo: 0,
 							state: 'verified'
 						}
 					]

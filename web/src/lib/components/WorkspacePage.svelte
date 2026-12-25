@@ -59,7 +59,7 @@
 		rowStatus?: (record: Row) => string;
 		rowDetail?: (record: Row) => string;
 		rowAmount?: (record: Row) => KoboValue;
-		rowAmountLabel?: string;
+		rowAmountLabel?: string | ((record: Row) => string);
 		rowHref?: (record: Row, organizationID: string) => string;
 		searchPlaceholder?: string;
 		/**
@@ -218,7 +218,9 @@
 						</span>
 						{#if amount !== null && amount !== undefined}
 							<span class="amount"
-								><Money amountKobo={amount} />{#if rowAmountLabel}<small>{rowAmountLabel}</small>{/if}</span
+								><Money amountKobo={amount} />{#if rowAmountLabel}<small
+										>{typeof rowAmountLabel === 'function' ? rowAmountLabel(record) : rowAmountLabel}</small
+									>{/if}</span
 							>
 						{/if}
 						{#if rowStatus(record)}<StatusPill status={rowStatus(record)} />{/if}

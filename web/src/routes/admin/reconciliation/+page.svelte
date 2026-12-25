@@ -31,6 +31,7 @@
 	const intents = new Map<string, MutationIntent>();
 	const names: Record<string, string> = {
 		provider_reversal: 'Bank debit reversal',
+		provider_dispute: 'Bank debit refunded or disputed',
 		settlement_without_payment: 'Settlement without a payment record',
 		ledger: 'Journal totals',
 		balance: 'Outstanding balance',

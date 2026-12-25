@@ -6,7 +6,7 @@
 		name = $state(''),
 		error = $state('');
 	onMount(() => {
-		code = new URLSearchParams(location.search).get('ref') ?? '';
+		code = (new URLSearchParams(location.search).get('ref') ?? '').trim();
 		void read('/api/v1/dsa/code/' + encodeURIComponent(code))
 			.then((v) => {
 				name = String(record(v).name);

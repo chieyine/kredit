@@ -30,7 +30,8 @@ test('failed business lookup shows an error and can be retried', async ({ page }
 						buyer_user_id: 'buyer-1',
 						buyer_business_id: 'business-1',
 						legal_name: 'Ada Stores',
-						outstanding_kobo: 123456
+						outstanding_kobo: 123456,
+						overdue_kobo: 5000
 					}
 				]
 			}
@@ -137,7 +138,14 @@ test('customer history and repeat-sale link preserve the selected business', asy
 	await page.route('**/api/v1/organizations/*/customers', (route) =>
 		route.fulfill({
 			json: {
-				customers: [{ buyer_user_id: 'customer-1', buyer_business_id: 'business-1', legal_name: 'Customer business' }]
+				customers: [
+					{
+						buyer_user_id: 'customer-1',
+						buyer_business_id: 'business-1',
+						legal_name: 'Customer business',
+						overdue_kobo: 0
+					}
+				]
 			}
 		})
 	);

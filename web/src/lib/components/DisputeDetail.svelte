@@ -70,7 +70,11 @@
 				reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
 				reader.readAsDataURL(file);
 			});
-			const upload = new MutationIntent(account.userID, `${scope}/documents`);
+			// One unconfirmed upload must not block a different file for this problem.
+			const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), (b) =>
+				b.toString(16).padStart(2, '0')
+			).join('');
+			const upload = new MutationIntent(`${account.userID}:evidence:${hash}`, `${scope}/documents`);
 			const doc = await upload.run(
 				{ file_name: file.name, content_type: file.type, content_base64: content },
 				(value) => {
@@ -193,7 +197,7 @@
 	});
 </script>
 
-<a href={backHref}>← All problems</a>
+<a href={backHref}>← Back</a>
 {#if loading}<p role="status">Opening this problem…</p>{:else if error && !dispute}<p class="error" role="alert">
 		{error} <button onclick={load}>Try again</button>
 	</p>{:else if dispute}

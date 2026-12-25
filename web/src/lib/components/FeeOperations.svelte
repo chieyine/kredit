@@ -198,6 +198,8 @@
 					>{/if}{#if admin && debit.state === 'pending'}<button
 						disabled={busy}
 						onclick={() => choose('reconcile', debit.id)}>Check original provider reference</button
+					><button disabled={busy} onclick={() => choose('not_received', debit.id)}
+						>Close a debit the provider never received</button
 					>{/if}{#if admin && debit.state === 'succeeded'}<button
 						disabled={busy}
 						onclick={() => choose('reversed', debit.id)}>Record a completed bank reversal</button
@@ -248,6 +250,10 @@
 					</p>{:else if action === 'reversed'}<p>
 						Confirm that the bank reversed this completed fee debit. The seller’s bill becomes payable again. This
 						records an existing reversal; it does not move money.
+					</p>{:else if action === 'not_received'}<p>
+						Use this only after the provider confirms in writing that it never received this debit. It must be more than
+						24 hours old, and it is refused if the provider can still show the debit. The bill can then be paid by bank
+						transfer.
 					</p>{:else}<p>
 						Check the original provider account and saved debit reference. This does not send another debit.
 					</p>{/if}{#if action !== 'reconcile'}<label

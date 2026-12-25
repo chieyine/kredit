@@ -53,6 +53,7 @@ async function signedIn(page: Page, context: BrowserContext, baseURL?: string) {
 						buyer_business_id: 'business-1',
 						legal_name: 'Amina Stores',
 						trading_name: 'Amina Stores',
+						overdue_kobo: 0,
 						state: 'verified'
 					}
 				]
@@ -391,6 +392,7 @@ test('full sale keeps business identity and server-reviewed timing on the invoic
 					buyer_business_id: 'business-1',
 					legal_name: 'First shop',
 					trading_name: 'First shop',
+					overdue_kobo: 0,
 					state: 'verified'
 				},
 				{
@@ -398,6 +400,7 @@ test('full sale keeps business identity and server-reviewed timing on the invoic
 					buyer_business_id: 'business-2',
 					legal_name: 'Second shop',
 					trading_name: 'Second shop',
+					overdue_kobo: 0,
 					state: 'verified'
 				}
 			]
@@ -464,4 +467,110 @@ test('giving credit never presents an unavailable customer list as empty', async
 	await expect(page.getByRole('alert')).toContainText('Your customers unavailable');
 	await expect(page.getByRole('heading', { name: 'New business customer' })).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Review credit sale' })).toHaveCount(0);
+});
+
+test('money I owe lists what is really owed and labels offers', async ({ page, context, baseURL }) => {
+	await signedIn(page, context, baseURL);
+	const view = (id: string, state: string, goods: string, outstanding: number | null) => {
+		const item = sale(id, state);
+		item.request.goods_description = goods;
+		item.obligation =
+			outstanding === null
+				? null
+				: { id: `debt-${id}`, payment_status: outstanding ? 'PARTIAL' : 'PAID', outstanding_kobo: outstanding };
+		return item;
+	};
+	await page.route('**/api/v1/buyer/credit-requests*', (route) =>
+		send(route, {
+			requests: [
+				view('paid', 'ACTIVE', 'Paid rice', 0),
+				view('owed', 'ACTIVE', 'Owed beans', 500000),
+				view('offer', 'SENT', 'Offered sugar', null)
+			]
+		})
+	);
+	await page.goto('/workspace/purchases/obligations');
+	await expect(page.getByText('Owed beans')).toBeVisible();
+	await expect(page.getByText('Paid rice')).toHaveCount(0);
+	await expect(page.getByText('Offer, not owed yet. Waiting for you to accept')).toBeVisible();
+	await expect(page.getByText('Amount offered')).toHaveCount(1);
+	await expect(page.getByText('Left to pay')).toHaveCount(1);
+});
+
+test('a repeated transfer number needs an explicit confirmation', async ({ page, context, baseURL }) => {
+	await signedIn(page, context, baseURL);
+	const active = sale('sale-1', 'ACTIVE');
+	active.obligation = {
+		id: 'debt-1',
+		principal_kobo: 12750049,
+		outstanding_kobo: 12750049,
+		payment_status: 'UNPAID',
+		lifecycle_status: 'ACTIVE'
+	};
+	await page.route('**/api/v1/organizations/org-a/credit-requests/sale-1', (route) =>
+		send(route, { ...active, request: { ...active.request, version: 1 } })
+	);
+	const bodies: Record<string, unknown>[] = [];
+	await page.route('**/api/v1/organizations/org-a/credit-requests/sale-1/payments', (route) => {
+		if (route.request().method() === 'GET') return send(route, { payments: [] });
+		bodies.push(route.request().postDataJSON());
+		return bodies.length === 1
+			? send(
+					route,
+					{ code: 'payment_reference_used', detail: 'This sale already has a payment with it.', executed: false },
+					409
+				)
+			: send(route, { payment: { id: 'payment-2' } }, 201);
+	});
+	await page.goto('/workspace/sales/sale-1?organization=org-a');
+	await page.getByLabel(/When did the money reach you/).fill('2026-09-01T10:00');
+	await page.getByLabel(/How much did you receive/).fill('100');
+	await page.getByLabel(/Transfer or POS number/).fill('TRF-1');
+	await expect(page.getByLabel(/different payment with the same number/)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Save this payment' }).click();
+	await expect(page.getByRole('alert').first()).toContainText('already has a payment');
+	await page.getByLabel(/different payment with the same number/).check();
+	await page.getByRole('button', { name: 'Save this payment' }).click();
+	await expect(page.getByText('payment saved')).toBeVisible();
+	expect(bodies[0]).not.toHaveProperty('confirm_duplicate_reference');
+	expect(bodies[1]).toHaveProperty('confirm_duplicate_reference', true);
+});
+
+test('a draft with separate payments keeps every amount and day', async ({ page, context, baseURL }) => {
+	await signedIn(page, context, baseURL);
+	const draft = sale('sale-1', 'DRAFT');
+	const items = [
+		{ amount_kobo: 10000, due_date: '2026-10-01' },
+		{ amount_kobo: 20000, due_date: '2026-11-01' },
+		{ amount_kobo: 30000, due_date: '2026-12-01' }
+	];
+	const request = {
+		...draft.request,
+		version: 1,
+		principal_kobo: 60000,
+		due_date: '2026-10-01',
+		schedule_type: 'custom',
+		schedule_count: 3,
+		custom_schedule_items: items
+	};
+	let saved: Record<string, unknown> | undefined;
+	await page.route('**/api/v1/organizations/org-a/credit-requests/sale-1', (route) => {
+		if (route.request().method() !== 'GET') saved = route.request().postDataJSON();
+		return send(route, { ...draft, request });
+	});
+	await page.goto('/workspace/sales/sale-1?organization=org-a');
+	await page.getByLabel(/Payment 1 amount/).fill('150');
+	await page.getByRole('button', { name: 'Save for later' }).click();
+	await expect(page.getByRole('alert').first()).toContainText('Make them match');
+	expect(saved).toBeUndefined();
+	await page.getByRole('button', { name: 'Remove payment 3' }).click();
+	await expect(page.getByRole('button', { name: /Remove payment/ })).toHaveCount(0);
+	await page.getByLabel(/Payment 1 amount/).fill('400');
+	await page.getByRole('button', { name: 'Save for later' }).click();
+	await expect
+		.poll(() => saved?.custom_schedule_items)
+		.toEqual([
+			{ amount_kobo: 40000, due_date: '2026-10-01' },
+			{ amount_kobo: 20000, due_date: '2026-11-01' }
+		]);
 });

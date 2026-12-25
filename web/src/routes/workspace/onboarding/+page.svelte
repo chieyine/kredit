@@ -253,7 +253,7 @@
 				</p>
 			</div>
 			<div>
-				<a class="activation-cta" href={`/workspace/partners?organization=${encodeURIComponent(orgID)}`}
+				<a class="activation-cta" href={`/workspace/partners/customers?organization=${encodeURIComponent(orgID)}`}
 					>Prepare your customer network →</a
 				><small>Live sales remain subject to business, authority, bank and transaction checks.</small>
 			</div>

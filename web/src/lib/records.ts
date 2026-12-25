@@ -36,10 +36,7 @@ export function customer(value: unknown): Customer {
 		legal_name: text(row.legal_name),
 		trading_name: optionalText(row.trading_name),
 		state: optionalText(row.state ?? row.status),
-		overdue:
-			row.has_overdue_obligations === true ||
-			(typeof row.overdue_count === 'number' && row.overdue_count > 0) ||
-			row.has_network_overdue === true
+		overdue: kobo(row.overdue_kobo) !== 0 && kobo(row.overdue_kobo) !== '0'
 	};
 }
 export interface SaleRequest {

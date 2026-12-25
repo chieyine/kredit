@@ -38,6 +38,7 @@ const creditRequest = {
 	state: 'BUYER_REVIEWING',
 	supplier_legal_name: 'Accessible Supplies Limited',
 	buyer_legal_name: 'Inclusive Retail Limited',
+	overdue_kobo: 0,
 	buyer_user_id: 'buyer-a11y',
 	buyer_business_id: 'business-a11y',
 	principal_kobo: 50_000_000,
@@ -125,6 +126,7 @@ async function mockAPI(page: Page) {
 						buyer_user_id: 'buyer-a11y',
 						buyer_business_id: 'business-a11y',
 						legal_name: 'Inclusive Retail Limited',
+						overdue_kobo: 0,
 						state: 'verified'
 					}
 				]
@@ -171,6 +173,8 @@ test.beforeEach(async ({ page, context, baseURL }) => {
 	await mockAPI(page);
 });
 
+// Pages fade in; text measured halfway through has a paler colour than people read.
+test.use({ contextOptions: { reducedMotion: 'reduce' } });
 for (const journey of [
 	['login', '/signin'],
 	['supplier onboarding', '/workspace/onboarding'],

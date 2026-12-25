@@ -107,8 +107,10 @@
 			banks = data.banks;
 			accountNumber = '';
 		} catch (cause) {
-			error = publicError(cause, 'your bank permission');
+			// Reload first: load() clears the message, which would hide why this failed.
+			const message = publicError(cause, 'your bank permission');
 			await load();
+			error = message;
 		} finally {
 			busy = false;
 		}

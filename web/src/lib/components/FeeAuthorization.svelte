@@ -82,13 +82,15 @@
 			reads.cancel();
 		};
 	});
+	// A stuck request of one kind must never block another, above all a pause.
+	const intentFor = (kind: string, id = '') => new MutationIntent(`fee-authorization:${kind}:${id}`, endpoint);
 	function choose(item: Authorization, kind: string) {
 		selected = item;
 		action = kind;
 		reference = '';
 		evidence = '';
 		reviewed = false;
-		mutation = new MutationIntent('fee-authorization', endpoint);
+		mutation = intentFor(kind, item.id);
 	}
 	async function send(payload: Record<string, unknown>) {
 		if (busy) return;
@@ -96,7 +98,7 @@
 		busy = true;
 		error = '';
 		try {
-			mutation ??= new MutationIntent('fee-authorization', endpoint);
+			mutation ??= intentFor('start');
 			await mutation.run(payload, (value) => {
 				if (record(value).saved !== true) throw new Error('Setup not confirmed');
 				return true;
@@ -166,10 +168,13 @@
 					disabled={busy || !['customer_pending', 'mandate_pending', 'ready'].includes(item.state)}
 					onclick={() => choose(item, item.state === 'customer_pending' ? 'customer' : 'approve')}
 					>Review saved setup</button
-				>{:else}{#if item.state === 'customer_ready'}<button
+				>{#if ['customer_pending', 'customer_ready', 'mandate_pending'].includes(item.state)}<button
+						disabled={busy}
+						onclick={() => choose(item, 'cancel')}>Cancel unfinished setup</button
+					>{/if}{:else}{#if item.state === 'customer_ready'}<button
 						disabled={busy}
 						onclick={() => {
-							mutation = null;
+							mutation = intentFor('authorize', item.id);
 							void send({ action: 'authorize', id: item.id });
 						}}>Open bank permission setup</button
 					>{/if}{#if item.authorization_url && safeURL(item.authorization_url)}<a
@@ -187,7 +192,7 @@
 						onclick={() => choose(item, 'pause')}>Pause future fee debits</button
 					>{/if}{/if}
 		</article>{/each}
-	{#if !admin && available && !items.some((i) => i.state !== 'paused')}<form
+	{#if !admin && available && !items.some((i) => !['paused', 'cancelled'].includes(i.state))}<form
 			onsubmit={(e) => {
 				e.preventDefault();
 				start();
@@ -224,9 +229,11 @@
 		>
 			<fieldset disabled={busy}>
 				<legend>Review before saving</legend>{#if admin}<p>
-						{action === 'customer'
-							? 'Link the provider customer that matches the saved shareholder identity.'
-							: 'Confirm the separate bank fee mandate. The server checks its customer, reference, ceiling, dates and readiness.'}
+						{action === 'cancel'
+							? 'Close this unfinished setup so the business can start again. If the provider shows a mandate for it, enter its reference: an active mandate must be approved or cancelled with the bank instead.'
+							: action === 'customer'
+								? 'Link the provider customer that matches the saved shareholder identity.'
+								: 'Confirm the separate bank fee mandate. The server checks its customer, reference, ceiling, dates and readiness.'}
 					</p>
 					<label
 						>Provider customer or mandate reference<input

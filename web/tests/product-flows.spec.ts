@@ -204,6 +204,7 @@ test('supplier can create exact credit terms with a replay-safe request', async 
 						buyer_business_id: 'business-1',
 						legal_name: 'Kano Retail Limited',
 						trading_name: 'Kano Retail',
+						overdue_kobo: 0,
 						state: 'VERIFIED'
 					}
 				]

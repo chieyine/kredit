@@ -20,7 +20,7 @@
 		text,
 		publicError
 	} from '$lib/api/reliable';
-	import { MutationIntent } from '$lib/api/mutation';
+	import { MutationError, MutationIntent } from '$lib/api/mutation';
 	import { saleView, dateLabel, kobo, organization, timeLabel, type SaleView } from '$lib/records';
 	import PaymentReview from '$lib/components/PaymentReview.svelte';
 
@@ -165,6 +165,8 @@
 		releaseNotes = $state(''),
 		paymentAmount = $state(''),
 		paymentReference = $state(''),
+		paymentReferenceUsed = $state(false),
+		confirmDuplicate = $state(false),
 		paymentPaidAt = $state(''),
 		paymentSource = $state('supplier_recorded_transfer');
 	let paymentNotice = $state('');
@@ -177,7 +179,8 @@
 		draftGoods = $state(''),
 		draftDueDate = $state(''),
 		draftCollectionAt = $state(''),
-		draftGraceHours = $state(0);
+		draftGraceHours = $state(0),
+		draftItems = $state<{ amount: string; due_date: string }[]>([]);
 	let disputeAmount = $state(''),
 		disputeReason = $state(''),
 		disputeExplanation = $state(''),
@@ -220,6 +223,10 @@
 				draftDueDate = result.request.due_date;
 				draftCollectionAt = localInput(result.request.collection_at);
 				draftGraceHours = result.request.grace_hours;
+				draftItems = result.request.custom_schedule_items.map((item) => ({
+					amount: nairaInput(item.amount_kobo),
+					due_date: item.due_date
+				}));
 			}
 			if (result.obligation) {
 				const [p, s, c, e, a] = await Promise.all([
@@ -302,22 +309,32 @@
 			await load();
 			return true;
 		} catch (cause) {
-			if (id === requestID && organizationID === org)
-				error =
-					cause instanceof Error
-						? cause.message
-						: 'We have not confirmed the result. Check the record before submitting another request.';
+			if (id !== requestID || organizationID !== org) return false;
+			if (cause instanceof MutationError && cause.code === 'payment_reference_used') paymentReferenceUsed = true;
+			error =
+				cause instanceof Error
+					? cause.message
+					: 'We have not confirmed the result. Check the record before submitting another request.';
 			return false;
 		} finally {
 			busy = false;
 		}
 	}
+	// With separate instalments, the first one is the agreed first payment day.
+	const draftDay = () => draftItems[0]?.due_date ?? draftDueDate;
 	function draftChanged() {
 		if (!view || view.request.state !== 'DRAFT') return false;
 		return (
 			draftPrincipal !== nairaInput(view.request.principal_kobo) ||
 			draftGoods !== view.request.goods_description ||
-			draftDueDate !== view.request.due_date ||
+			draftDay() !== view.request.due_date ||
+			JSON.stringify(draftItems) !==
+				JSON.stringify(
+					view.request.custom_schedule_items.map((item) => ({
+						amount: nairaInput(item.amount_kobo),
+						due_date: item.due_date
+					}))
+				) ||
 			draftCollectionAt !== localInput(view.request.collection_at) ||
 			Number(draftGraceHours) !== view.request.grace_hours
 		);
@@ -329,13 +346,33 @@
 		try {
 			const principalKobo = parseNaira(draftPrincipal);
 			if (principalKobo <= 0) throw new Error('Enter a sale amount above zero.');
+			const items = draftItems.map((item) => ({ amount_kobo: parseNaira(item.amount), due_date: item.due_date }));
+			if (items.length) {
+				if (items.some((item) => !(item.amount_kobo > 0) || !item.due_date)) {
+					error = 'Give every payment an amount above zero and a day.';
+					return;
+				}
+				const total = items.reduce((sum, item) => sum + item.amount_kobo, 0);
+				if (total !== principalKobo) {
+					error = `The payments add up to ${formatKobo(total)}, but the sale is ${formatKobo(principalKobo)}. Make them match.`;
+					return;
+				}
+			}
 			await mutate(
 				`/api/v1/organizations/${encodeURIComponent(organizationID)}/credit-requests/${encodeURIComponent(id)}`,
 				{
 					expected_version: expectedVersion,
 					principal_kobo: principalKobo,
 					goods_description: draftGoods,
-					due_date: draftDueDate,
+					due_date: draftDay(),
+					...(items.length
+						? {
+								schedule_type: 'custom',
+								schedule_count: items.length,
+								schedule_cadence: view.request.schedule_cadence || 'custom',
+								custom_schedule_items: items
+							}
+						: {}),
 					grace_hours: Number(draftGraceHours),
 					collection_at: lagosISO(draftCollectionAt)
 				},
@@ -380,12 +417,14 @@
 				currency: 'NGN',
 				source_type: paymentSource,
 				provider_reference: paymentReference,
+				...(confirmDuplicate ? { confirm_duplicate_reference: true } : {}),
 				paid_at: paidAt
 			});
 			if (confirmed) {
 				paymentNotice = `${formatKobo(amount)} payment saved.`;
 				paymentAmount = '';
 				paymentReference = '';
+				paymentReferenceUsed = confirmDuplicate = false;
 				paymentPaidAt = '';
 			}
 		} catch {
@@ -557,9 +596,31 @@
 						bind:value={draftPrincipal}
 						inputmode="decimal"
 					/></label
-				><label>Goods<textarea disabled={busy || loading} bind:value={draftGoods}></textarea></label><label
-					>Day they must pay<input disabled={busy || loading} type="date" bind:value={draftDueDate} /></label
-				><label
+				><label>Goods<textarea disabled={busy || loading} bind:value={draftGoods}></textarea></label>
+				{#if draftItems.length}
+					{#each draftItems as item, index (index)}
+						<label
+							>Payment {index + 1} amount (₦)<input
+								disabled={busy || loading}
+								bind:value={item.amount}
+								inputmode="decimal"
+							/></label
+						><label
+							>Payment {index + 1} day<input disabled={busy || loading} type="date" bind:value={item.due_date} /></label
+						>
+						{#if draftItems.length > 2}<button
+								disabled={busy || loading}
+								onclick={() => (draftItems = draftItems.filter((_, at) => at !== index))}
+								>Remove payment {index + 1}</button
+							>{/if}
+					{/each}
+					<button
+						disabled={busy || loading}
+						onclick={() => (draftItems = [...draftItems, { amount: '', due_date: '' }])}>Add another payment</button
+					>
+				{:else}<label>Day they must pay<input disabled={busy || loading} type="date" bind:value={draftDueDate} /></label
+					>{/if}
+				<label
 					>Bank debit may be considered from (Nigerian time)<input
 						disabled={busy || loading}
 						type="datetime-local"
@@ -629,8 +690,15 @@
 					/></label
 				><label
 					>{paymentSource === 'cash_recorded' ? 'Receipt or note' : 'Transfer or POS number'}
-					<small>optional</small><input disabled={busy || loading} bind:value={paymentReference} /></label
-				>{#if paymentSource === 'cash_recorded'}<p class="warning">
+					<small>optional</small><input
+						disabled={busy || loading}
+						bind:value={paymentReference}
+						oninput={() => (paymentReferenceUsed = confirmDuplicate = false)}
+					/></label
+				>{#if paymentReferenceUsed}<label class="check"
+						><input type="checkbox" disabled={busy || loading} bind:checked={confirmDuplicate} /> I checked my bank account.
+						This is a different payment with the same number.</label
+					>{/if}{#if paymentSource === 'cash_recorded'}<p class="warning">
 						If they paid cash, give them a receipt before you save this.
 					</p>{/if}<button class="primary" disabled={busy || loading} onclick={recordPayment}>Save this payment</button>
 				<h3>Payments so far</h3>

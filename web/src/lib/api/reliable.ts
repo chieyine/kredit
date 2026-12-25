@@ -92,6 +92,9 @@ export const userCopyProblems = new Set([
 	'collection_not_reversed',
 	'consumer_bank_unconfirmed',
 	'order_debt_not_active',
+	'payment_claim_already_recorded',
+	'payment_claim_reference_used',
+	'payment_reference_used',
 	'supplier_not_ready',
 	'supplier_onboarding_required'
 ]);

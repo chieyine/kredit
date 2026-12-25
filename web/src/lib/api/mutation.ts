@@ -14,7 +14,8 @@ export class MutationError extends UserFacingError {
 	constructor(
 		message: string,
 		outcome: MutationError['outcome'],
-		readonly recoveryReference = ''
+		readonly recoveryReference = '',
+		readonly code = ''
 	) {
 		super(recoveryReference ? `${message} Support reference: ${recoveryReference}.` : message);
 		this.name = 'MutationError';
@@ -197,7 +198,9 @@ export class MutationIntent {
 					error.status !== 409 || userCopyProblems.has(error.code)
 						? error.message
 						: 'This was not accepted, and nothing was changed. Refresh the record, check the details and try again.',
-					'rejected'
+					'rejected',
+					'',
+					error.code
 				);
 			}
 			if (
