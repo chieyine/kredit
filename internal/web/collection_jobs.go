@@ -107,10 +107,14 @@ func (r *Runtime) enqueueCollectionRechecks(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		var errs []error
 		for _, v := range items {
 			if err = r.WebhookJobs.EnqueueCollection(ctx, jobs.CollectionArgs{Operation: opRecheckCollection, ResourceID: v.ID, OrganizationID: v.Organization}); err != nil {
-				return err
+				errs = append(errs, fmt.Errorf("enqueue collection recheck %s: %w", v.ID, err))
 			}
+		}
+		if len(errs) > 0 {
+			return errors.Join(errs...)
 		}
 		if len(items) < 200 {
 			return nil

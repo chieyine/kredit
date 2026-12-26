@@ -217,7 +217,7 @@
 
 ### 22. [MEDIUM] Consumer sale transitions to completed even when RefundDue > 0
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/consumer/actions.go` requires `RefundDue == 0` for `completed` and reopens `completed` to `active` when `RefundDue > 0`)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/actions.go` (lines `156-175`)
 - **Category**: `Financial & Ledger Correctness`

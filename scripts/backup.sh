@@ -23,14 +23,26 @@ chmod 600 "$output"
 # A readable table of contents alone cannot detect a truncated data block.
 pg_restore --list "$output" > "$archive_dir/contents.list"
 pg_restore --file=/dev/null "$output"
+artifact="$output"
+if [[ -n "${BACKUP_AGE_RECIPIENT:-}" ]]; then
+  command -v age >/dev/null 2>&1 || { printf '%s\n' 'age is required when BACKUP_AGE_RECIPIENT is set.' >&2; exit 1; }
+  age -r "$BACKUP_AGE_RECIPIENT" -o "$output.age" "$output"
+  chmod 600 "$output.age"
+  rm -f "$output"
+  artifact="$output.age"
+fi
 if command -v sha256sum >/dev/null 2>&1; then
-  sha256sum "$output" > "$output.sha256"
+  sha256sum "$artifact" > "$artifact.sha256"
 elif command -v shasum >/dev/null 2>&1; then
-  shasum -a 256 "$output" > "$output.sha256"
+  shasum -a 256 "$artifact" > "$artifact.sha256"
 else
   printf '%s\n' 'sha256sum or shasum is required to write backup integrity evidence.' >&2
   exit 1
 fi
-chmod 600 "$output.sha256"
-printf 'backup=%s\n' "$output"
-printf 'checksum=%s\n' "$output.sha256"
+chmod 600 "$artifact.sha256"
+retention_days="${BACKUP_RETENTION_DAYS:-30}"
+if [[ "$retention_days" =~ ^[0-9]+$ ]] && (( retention_days > 0 )); then
+  find "$backup_dir" -mindepth 1 -maxdepth 1 -type d -name 'kredit-*' -mtime "+$retention_days" -exec rm -rf {} +
+fi
+printf 'backup=%s\n' "$artifact"
+printf 'checksum=%s\n' "$artifact.sha256"

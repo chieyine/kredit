@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"kredit/internal/access"
 	"kredit/internal/db"
 	"kredit/internal/identifier"
 
@@ -46,12 +47,26 @@ func (s *PostgresStore) StartReview(id, reviewerID string) (Request, error) {
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 	defer cancel()
-	row := s.pool.QueryRow(ctx, `UPDATE app.correction_requests SET state='UNDER_REVIEW',updated_at=now() WHERE id=$1::uuid AND state='OPEN' RETURNING id::text,organization_id::text,subject_type,subject_id::text,COALESCE(source_event_id,''),requested_by::text,reason,evidence,state,created_at,updated_at`, id)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Request{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := access.LockPlatformAuthority(ctx, tx, reviewerID, access.PermissionReviewCompliance); err != nil {
+		return Request{}, err
+	}
+	row := tx.QueryRow(ctx, `UPDATE app.correction_requests SET state='UNDER_REVIEW',updated_at=now() WHERE id=$1::uuid AND state='OPEN' AND requested_by<>$2::uuid RETURNING id::text,organization_id::text,subject_type,subject_id::text,COALESCE(source_event_id,''),requested_by::text,reason,evidence,state,created_at,updated_at`, id, reviewerID)
 	request, err := scanRequest(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Request{}, errors.New("correction request cannot enter review")
 	}
-	return request, err
+	if err != nil {
+		return Request{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Request{}, err
+	}
+	return request, nil
 }
 
 func (s *PostgresStore) Decide(id, reviewerID, outcome, reason string) (Request, Decision, error) {
@@ -68,6 +83,9 @@ func (s *PostgresStore) Decide(id, reviewerID, outcome, reason string) (Request,
 		return Request{}, Decision{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := access.LockPlatformAuthority(ctx, tx, reviewerID, access.PermissionReviewCompliance); err != nil {
+		return Request{}, Decision{}, err
+	}
 	request, err := scanRequest(tx.QueryRow(ctx, `SELECT id::text,organization_id::text,subject_type,subject_id::text,COALESCE(source_event_id,''),requested_by::text,reason,evidence,state,created_at,updated_at FROM app.correction_requests WHERE id=$1::uuid FOR UPDATE`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Request{}, Decision{}, errors.New("correction request not found")

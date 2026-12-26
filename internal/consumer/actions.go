@@ -169,7 +169,10 @@ func (s *Sale) Apply(actor, role string, in Action, now time.Time) (Event, error
 	}
 	s.Events = append(s.Events, ev)
 	s.Calculate()
-	if s.State == "active" && s.ReceivedAt != nil && s.Outstanding == 0 && s.CaseState != "requested" && s.CaseState != "escalated" {
+	if s.State == "completed" && s.RefundDue > 0 {
+		s.State = "active"
+	}
+	if s.State == "active" && s.ReceivedAt != nil && s.Outstanding == 0 && s.RefundDue == 0 && s.CaseState != "requested" && s.CaseState != "escalated" {
 		s.State = "completed"
 	}
 	return ev, nil

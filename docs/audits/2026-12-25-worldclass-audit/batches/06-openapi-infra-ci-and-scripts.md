@@ -77,7 +77,7 @@
 
 ### 8. [HIGH] Deployment backups are stored unencrypted on the VPS, lack retention cleanup, and expose DB credentials in `pg_dump` argv
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/backup.sh` adds optional `BACKUP_AGE_RECIPIENT` age encryption with plaintext deletion and `BACKUP_RETENTION_DAYS` pruning)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/backup.sh` (lines `1-36`)
 - **Category**: `Security & Data Protection / Backup Encryption`

@@ -20,7 +20,7 @@ Not altered by any later migration (157 only added trigger-only INSERT/SELECT po
 
 ### 2. [HIGH] No RLS enabled on ledger tables, otp_challenges, outbox_events, or request_rate_limits
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`db/migrations/223_worldclass_rls_and_guards.sql` revokes `otp_challenges` and `request_rate_limits` from `kredit_worker`; ledger/outbox RLS remains)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/004_milestone3_credit_ledger.sql` (lines `14-16`)
 - **Category**: `Tenant Isolation & RLS`
@@ -47,7 +47,7 @@ Meanwhile `infra/postgres/roles.sql` grants `SELECT, INSERT, UPDATE ON ALL TABLE
 
 ### 4. [HIGH] Admin review views omit security_invoker and admin workflow tables use role-only RLS policies
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`db/migrations/223_worldclass_rls_and_guards.sql` sets `security_invoker = true` on `admin_review_queue` and `admin_change_history`)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/064_admin_workflows.sql` (lines `52-81`)
 - **Category**: `Tenant Isolation & RLS`
@@ -99,7 +99,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 8. [HIGH] message_submissions and message_routes have no RLS despite shared kredit_app/kredit_worker grants
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/223_worldclass_rls_and_guards.sql` enables RLS with runtime policy on `app.message_routes` and `app.message_submissions`)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/131_notification_provider_routes.sql` (lines `2-14 (also db/migrations/130_native_message_submissions.sql:2-15)`)
 - **Category**: `Security & Auth / Tenant Isolation / RLS`
@@ -239,7 +239,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 22. [HIGH] Corrections StartReview/Decide lack actor-identity check, in-tx authority lock, and RLS role enforcement
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/corrections/postgres.go` locks platform authority in `StartReview` and `Decide` and blocks self-review in `StartReview`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/corrections/postgres.go` (lines `28-102`)
 - **Category**: `security_authz`

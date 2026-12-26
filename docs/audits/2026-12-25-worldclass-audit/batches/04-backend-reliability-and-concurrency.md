@@ -177,7 +177,7 @@
 
 ### 18. [HIGH] enqueueCollectionRechecks marks 200 rows claimed before enqueueing outside the transaction
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/collection_jobs.go` aggregates enqueue errors across the batch via `errors.Join` instead of dropping remaining items on first error)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/collection_jobs.go` (lines `99-119`)
 - **Category**: `Reliability & Concurrency`
