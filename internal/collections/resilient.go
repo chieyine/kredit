@@ -90,7 +90,9 @@ func (p *ResilientProvider) Submit(ctx context.Context, request Request) (Respon
 	}
 	response, err := p.inner.Submit(ctx, request)
 	if err != nil {
-		p.failure(generation, err)
+		if !errors.Is(err, ErrNotSubmitted) && !errors.Is(err, context.Canceled) {
+			p.failure(generation, err)
+		}
 		return Response{}, err
 	}
 	p.success(generation)

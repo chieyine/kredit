@@ -67,7 +67,7 @@
 
 ### 7. [HIGH] Broken Prometheus rule unit test: `kredit_backup_last_success_timestamp_seconds` missing from healthy-telemetry fixture
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/monitoring/phase5-rules.test.yaml` adds `kredit_backup_last_success_timestamp_seconds` to the healthy telemetry fixture)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/monitoring/phase5-rules.test.yaml` (lines `99-126`)
 - **Category**: `Monitoring & CI Correctness`

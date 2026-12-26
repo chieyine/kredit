@@ -318,10 +318,16 @@ func (s *PostgresStore) readList(ctx context.Context, where, id string) ([]Claim
 }
 
 func (s *PostgresStore) ReadForBuyer(ctx context.Context, id string) ([]Claim, error) {
+	if identity, ok := db.TenantFromContext(ctx); !ok || identity.UserID == "" || identity.UserID != id {
+		return nil, errors.New("tenant identity mismatch")
+	}
 	return s.readList(db.WithTenantContext(ctx, id, ""), `buyer_user_id=$1::uuid`, id)
 }
 
 func (s *PostgresStore) ReadForSupplier(ctx context.Context, id string) ([]Claim, error) {
+	if identity, ok := db.TenantFromContext(ctx); !ok || identity.OrganizationID == "" || identity.OrganizationID != id {
+		return nil, errors.New("organization identity mismatch")
+	}
 	return s.readList(db.WithOrganizationContext(ctx, id), `supplier_organization_id=$1::uuid`, id)
 }
 

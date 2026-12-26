@@ -87,7 +87,7 @@
 
 ### 9. [HIGH] ResilientProvider trips circuit breaker on ErrNotSubmitted, caller cancellations, and ApprovedAdapter local errors
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/collections/resilient.go` skips `p.failure` on `ErrNotSubmitted` and `context.Canceled` in `Submit`; remaining paths tracked)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/resilient.go` (lines `87-98, 116-134, 181-188, 231-254`)
 - **Category**: `Reliability & Availability / Circuit Breaker`
@@ -127,7 +127,7 @@
 
 ### 13. [HIGH] Mandate reuse misses ends_at > now() and GetMandate can reactivate locally Paused mandates
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/mandates/provider.go` now enforces `ends_at > now()` on mandate reuse; `GetMandate` paused guard remaining)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/mandates/provider.go` (lines `147, 272-315`)
 - **Category**: `Financial & Ledger Correctness / Reliability`
@@ -157,7 +157,7 @@
 
 ### 16. [HIGH] PaymentClaims ReadForBuyer/ReadForSupplier overwrite authenticated RLS context with target ID
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/paymentclaims/postgres.go` verifies authenticated `TenantFromContext` matches target ID)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/paymentclaims/postgres.go` (lines `35-38, 319-325`)
 - **Category**: `tenant_isolation`
