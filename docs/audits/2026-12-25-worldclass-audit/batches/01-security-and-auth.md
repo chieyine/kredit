@@ -97,7 +97,7 @@
 
 ### 10. [HIGH] Mono identity and non-active retained Mono endpoints are not pinned to api.withmono.com
 
-- [x] **Status**: partially fixed (`internal/config/config.go` pins `IdentityProviderEndpoint` to `https://api.withmono.com` when `IdentityAdapter=="mono"`; retained-provider checks remaining)
+- [x] **Status**: fixed (`internal/config/config.go` and `internal/config/retained_providers.go` pin Mono endpoints to `https://api.withmono.com` and reserve `c.MonoAccount()`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/config/config.go` (lines `628-643`)
 - **Category**: `security_authz`
@@ -147,7 +147,7 @@
 
 ### 15. [HIGH] Unverified buyer_payment_claim and adjustment sources allow provenance spoofing and misposted settlements
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/credit_payment_handlers.go` now allowlists only `SourceVoluntary`, `SourceSupplierTransfer`, and `SourceCashRecorded`; DB trigger provenance check remaining)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/store.go` (lines `343-357`)
 - **Category**: `Security & Financial Provenance`
@@ -227,7 +227,7 @@
 
 ### 23. [HIGH] withIdempotency reads request bodies and creates durable idempotency records before auth and CSRF checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/server.go` now validates `organizations/{id}` with `uuid.Parse` before `readMembership`; full pre-auth ordering remaining)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/server.go` (lines `172-295`)
 - **Category**: `Security & Financial Integrity`

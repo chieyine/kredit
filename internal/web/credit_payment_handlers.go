@@ -35,8 +35,10 @@ func (s *Server) recordPayment(w http.ResponseWriter, r *http.Request) {
 	if in.SourceType == "" {
 		in.SourceType = payments.SourceVoluntary
 	}
-	if in.SourceType == payments.SourceCollected {
-		writeProblem(w, http.StatusUnprocessableEntity, "payment_source_invalid", "collection payments can only be recorded from a verified provider collection")
+	switch in.SourceType {
+	case payments.SourceVoluntary, payments.SourceSupplierTransfer, payments.SourceCashRecorded:
+	default:
+		writeProblem(w, http.StatusUnprocessableEntity, "payment_source_invalid", "only voluntary, transfer, or cash payments can be recorded here")
 		return
 	}
 	v, err := s.runtime.getCreditForSupplier(r.Context(), requestID, orgID)

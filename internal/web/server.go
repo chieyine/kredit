@@ -26,6 +26,7 @@ import (
 	"kredit/internal/organizations"
 	platformlogging "kredit/internal/platform/logging"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 )
 
@@ -225,6 +226,10 @@ func (s *Server) withIdempotency(next http.Handler) http.Handler {
 				parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 				for i, part := range parts {
 					if part == "organizations" && i+1 < len(parts) && strings.HasPrefix(r.URL.Path, "/api/v1/organizations/") {
+						if _, err := uuid.Parse(parts[i+1]); err != nil {
+							writeProblem(w, http.StatusBadRequest, "invalid_organization", "Invalid business identifier")
+							return
+						}
 						membership, membershipErr := s.runtime.readMembership(r.Context(), parts[i+1], user.ID)
 						if membershipErr != nil && !errors.Is(membershipErr, organizations.ErrMembershipNotFound) {
 							writeProblem(w, http.StatusServiceUnavailable, "organization_unavailable", "Business access could not be checked")

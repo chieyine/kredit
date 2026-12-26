@@ -47,7 +47,7 @@
 
 ### 5. [HIGH] Kubernetes `web` omits `ADDRESS_HEADER` and Ingress omits `proxy-body-size`, collapsing rate limits and breaking uploads
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`infra/environments/main.tf` now sets `nginx.ingress.kubernetes.io/proxy-body-size = "6m"` on `kubernetes_ingress_v1.web`; `ADDRESS_HEADER` remaining)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/main.tf` (lines `201-285,314-345`)
 - **Category**: `Kubernetes Security & Availability`

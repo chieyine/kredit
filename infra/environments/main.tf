@@ -315,6 +315,9 @@ resource "kubernetes_ingress_v1" "web" {
   metadata {
     name      = "web"
     namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+    annotations = {
+      "nginx.ingress.kubernetes.io/proxy-body-size" = "6m"
+    }
   }
   spec {
     # spec.ingressClassName replaces the kubernetes.io/ingress.class

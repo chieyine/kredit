@@ -30,7 +30,7 @@ func (c Config) RetainedCollections() ([]RetainedCollectionConnection, error) {
 	}
 	seen := map[string]bool{}
 	for _, connection := range connections {
-		if (connection.Adapter != "" && connection.Adapter != "connector" && connection.Adapter != "mono" && connection.Adapter != "paystack" && connection.Adapter != "flutterwave" && connection.Adapter != "monnify") || !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$`).MatchString(connection.Name) || (connection.Name == "mono-sweep" && connection.Adapter != "mono" && connection.Adapter != "paystack" && connection.Adapter != "flutterwave" && connection.Adapter != "monnify") || strings.Contains(strings.ToLower(connection.Name), "mock") || seen[connection.Name] {
+		if (connection.Adapter != "" && connection.Adapter != "connector" && connection.Adapter != "mono" && connection.Adapter != "paystack" && connection.Adapter != "flutterwave" && connection.Adapter != "monnify") || !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$`).MatchString(connection.Name) || ((connection.Name == "mono-sweep" || connection.Name == c.MonoAccount()) && connection.Adapter != "mono" && connection.Adapter != "paystack" && connection.Adapter != "flutterwave" && connection.Adapter != "monnify") || strings.Contains(strings.ToLower(connection.Name), "mock") || seen[connection.Name] {
 			return nil, errors.New("saved collection account names must be unique and use the correct adapter")
 		}
 		if connection.Adapter == "paystack" {
@@ -51,6 +51,9 @@ func (c Config) RetainedCollections() ([]RetainedCollectionConnection, error) {
 			return nil, errors.New("saved Monnify accounts require API key, contract code and no endpoint override")
 		}
 		if connection.Adapter == "mono" {
+			if strings.TrimRight(strings.TrimSpace(connection.Endpoint), "/") != "https://api.withmono.com" {
+				return nil, errors.New("saved Mono accounts must use https://api.withmono.com")
+			}
 			if c.Environment == "production" && !strings.HasPrefix(connection.Token, "live_sk_") {
 				return nil, errors.New("saved production Mono accounts require live keys")
 			}
@@ -92,6 +95,9 @@ func (c Config) RetainedIdentities() ([]RetainedCollectionConnection, error) {
 	for _, a := range entries {
 		if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$`).MatchString(a.Name) || seen[a.Name] || strings.Contains(strings.ToLower(a.Name), "mock") {
 			return nil, errors.New("identity account names must be unique")
+		}
+		if a.Adapter == "mono" && strings.TrimRight(strings.TrimSpace(a.Endpoint), "/") != "https://api.withmono.com" {
+			return nil, errors.New("saved Mono lookup accounts must use https://api.withmono.com")
 		}
 		if c.Environment == "production" && a.Adapter == "mono" && !strings.HasPrefix(a.Token, "live_sk_") {
 			return nil, errors.New("saved production Mono lookup accounts require live secret keys")
