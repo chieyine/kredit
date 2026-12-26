@@ -421,7 +421,7 @@ func (p *PostgresProvider) RestoreAuthorization(ctx context.Context, providerID 
 		if restored.ProviderID == "" || restored.Status != Active {
 			return Mandate{}, errors.New("provider did not return a fresh active mandate")
 		}
-		if restored.AmountCeiling <= 0 {
+		if restored.AmountCeiling <= 0 || restored.AmountCeiling > previous.AmountCeiling {
 			restored.AmountCeiling = previous.AmountCeiling
 		}
 		restored.UserID, restored.BusinessID, restored.SupplierOrganizationID, restored.Provider = previous.UserID, previous.BusinessID, previous.SupplierOrganizationID, p.name
@@ -531,8 +531,14 @@ type BlockingProvider interface {
 }
 
 func (p *PostgresProvider) BlockMandate(ctx context.Context, providerID string, status Status, eventID string) (Mandate, error) {
+	if p == nil || p.pool == nil {
+		return Mandate{}, errors.New("mandate database is unavailable")
+	}
 	if status != Cancelled && status != Paused && status != Expired && status != Failed {
 		return Mandate{}, errors.New("provider block must be a non-collectible state")
+	}
+	if strings.TrimSpace(eventID) == "" {
+		return Mandate{}, errors.New("provider event identifier is required")
 	}
 	var m Mandate
 	if err := p.pool.QueryRow(ctx, `SELECT id,provider,provider_mandate_id,buyer_subject_id,buyer_user_id,amount_ceiling_kobo,state,created_at FROM app.payment_mandate_by_provider($1,$2)`, p.name, providerID).Scan(&m.ID, &m.Provider, &m.ProviderID, &m.BusinessID, &m.UserID, &m.AmountCeiling, &m.Status, &m.CreatedAt); err != nil {
@@ -555,18 +561,26 @@ func (p *PostgresProvider) BlockMandate(ctx context.Context, providerID string, 
 	if json.Unmarshal(metadata, &stored) == nil && stored.ID != "" {
 		m = stored
 	}
-	m.Status = status
+	nextState := status
+	if old == "cancelled" || old == "expired" {
+		nextState = Status(strings.ToUpper(old))
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO app.mandate_events(mandate_id,provider_event_id,old_state,new_state,reason_code,event_at) VALUES($1::uuid,$2,$3,$4,'authenticated_provider_block',now()) ON CONFLICT(mandate_id,provider_event_id) DO NOTHING`, m.ID, eventID, old, strings.ToLower(string(nextState)))
+	if err != nil {
+		return Mandate{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return m, tx.Commit(ctx)
+	}
+	m.Status = nextState
 	if strings.HasPrefix(eventID, "buyer-cancel-request:") {
 		m.CancellationRequested = true
 	}
-	if old == "cancelled" || old == "expired" {
-		m.Status = Status(strings.ToUpper(old))
-	}
-	metadata, _ = json.Marshal(m)
-	if _, err = tx.Exec(ctx, `UPDATE app.payment_mandates SET state=$2,metadata=$3::jsonb,provider_updated_at=now() WHERE id=$1::uuid`, m.ID, strings.ToLower(string(m.Status)), metadata); err != nil {
+	metadata, err = json.Marshal(m)
+	if err != nil {
 		return Mandate{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO app.mandate_events(mandate_id,provider_event_id,old_state,new_state,reason_code,event_at) VALUES($1::uuid,$2,$3,$4,'authenticated_provider_block',now()) ON CONFLICT(mandate_id,provider_event_id) DO NOTHING`, m.ID, eventID, old, strings.ToLower(string(m.Status))); err != nil {
+	if _, err = tx.Exec(ctx, `UPDATE app.payment_mandates SET state=$2,metadata=$3::jsonb,provider_updated_at=now() WHERE id=$1::uuid`, m.ID, strings.ToLower(string(m.Status)), metadata); err != nil {
 		return Mandate{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO app.outbox_events(aggregate_type,aggregate_id,event_type,payload,idempotency_key) VALUES('payment_mandate',$1,'notification.requested',jsonb_build_object('event','MANDATE_REVOKED','status',$2::text),$3) ON CONFLICT(idempotency_key) DO NOTHING`, m.ID, string(m.Status), "mandate-block:"+m.ID+":"+eventID); err != nil {

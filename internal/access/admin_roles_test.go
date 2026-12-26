@@ -10,6 +10,8 @@ func TestAdminDutiesRemainSeparate(t *testing.T) {
 		{PlatformFinanceOperator, PermissionAdminFinancial, PermissionApproveChanges},
 		{PlatformPolicyManager, PermissionManagePolicies, PermissionApproveChanges},
 		{PlatformApprover, PermissionApproveChanges, PermissionManageAccess},
+		{PlatformApprover, PermissionApproveChanges, PermissionManagePolicies},
+		{PlatformApprover, PermissionApproveChanges, PermissionAdminFinancial},
 		{PlatformAccessAdministrator, PermissionManageAccess, PermissionAdminFinancial},
 		{PlatformSupportAgent, PermissionManageCases, PermissionManagePolicies},
 	} {
@@ -20,7 +22,7 @@ func TestAdminDutiesRemainSeparate(t *testing.T) {
 }
 
 func TestComplianceCannotExecuteOperationalCommands(t *testing.T) {
-	for _, permission := range []Permission{PermissionOperateJobs, PermissionOperateCollections, PermissionSuspendAccounts} {
+	for _, permission := range []Permission{PermissionOperateJobs, PermissionOperateCollections, PermissionSuspendAccounts, PermissionProviderOperations} {
 		if CanPlatform(PlatformComplianceReviewer, permission) {
 			t.Fatalf("compliance reviewer received %s", permission)
 		}

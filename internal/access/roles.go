@@ -82,7 +82,7 @@ func CanPlatform(role PlatformRole, permission Permission) bool {
 	case PermissionReviewDisputes:
 		return role == PlatformDisputeReviewer || role == PlatformAdministrator
 	case PermissionProviderOperations:
-		return role == PlatformAdministrator || role == PlatformComplianceReviewer
+		return role == PlatformAdministrator
 	case PermissionOperateJobs:
 		return role == PlatformAdministrator
 	case PermissionOperateCollections:
@@ -90,13 +90,13 @@ func CanPlatform(role PlatformRole, permission Permission) bool {
 	case PermissionSuspendAccounts:
 		return role == PlatformAdministrator
 	case PermissionManagePolicies:
-		return role == PlatformAdministrator || role == PlatformPolicyManager || role == PlatformApprover
+		return role == PlatformAdministrator || role == PlatformPolicyManager
 	case PermissionApproveChanges:
 		return role == PlatformAdministrator || role == PlatformApprover
 	case PermissionReadFinancial:
 		return role == PlatformAdministrator || role == PlatformFinanceOperator || role == PlatformApprover || role == PlatformComplianceReviewer
 	case PermissionAdminFinancial:
-		return role == PlatformAdministrator || role == PlatformFinanceOperator || role == PlatformApprover
+		return role == PlatformAdministrator || role == PlatformFinanceOperator
 	case PermissionManageAccess:
 		return role == PlatformAdministrator || role == PlatformAccessAdministrator
 	case PermissionBreakGlass:

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -209,6 +210,15 @@ func validateNotificationConnector(raw json.RawMessage) error {
 	endpoint, err := url.Parse(config.Endpoint)
 	if err != nil || endpoint.Scheme != "https" || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.Fragment != "" || endpoint.RawQuery != "" || endpoint.ForceQuery {
 		return errors.New("connector endpoint must be an HTTPS URL without embedded credentials, query parameters or a fragment")
+	}
+	host := strings.ToLower(strings.TrimSuffix(endpoint.Hostname(), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return errors.New("connector endpoint must not target local or internal hosts")
+	}
+	if addr, parseErr := netip.ParseAddr(host); parseErr == nil {
+		if addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+			return errors.New("connector endpoint must not target loopback, private, link-local, or unspecified addresses")
+		}
 	}
 	if strings.TrimSpace(config.Token) == "" || strings.ContainsAny(config.Token, "\r\n") {
 		return errors.New("connector token is required and must be a single line")

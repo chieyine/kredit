@@ -108,6 +108,9 @@ func run() (result error) {
 	if len(runtime.ProviderFailures) > 0 {
 		return errors.New("worker startup blocked: a configured provider could not initialize")
 	}
+	if (cfg.Environment == "production" || cfg.Environment == "staging") && !runtime.DurableDomainReady() {
+		return errors.New("worker startup blocked: business policy validation or durable domain readiness failed")
+	}
 	jobClient, err := jobs.NewClientWithHandlers(database.Raw(), logger, jobs.Handlers{
 		CleanupDocuments: runtime.Documents.CleanupOrphans,
 		MaturedCredit: func(ctx context.Context) error {

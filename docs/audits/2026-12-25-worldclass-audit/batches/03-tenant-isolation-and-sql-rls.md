@@ -259,7 +259,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 24. [HIGH] PaymentClaims Create accepts unverified, unscanned, or cross-tenant evidence_document_id
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/paymentclaims/postgres.go` verifies `uploaded_by`, `scan_state='CLEAN'`, and `upload_completed_at IS NOT NULL`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/paymentclaims/postgres.go` (lines `104-110`)
 - **Category**: `security_authz`
@@ -279,7 +279,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 26. [HIGH] Notification connector validation allows loopback, private, and metadata URLs and omits secret hardening
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/platformsettings/registry.go` rejects `localhost`, `.local`, `.internal`, and loopback/private/link-local/multicast/unspecified IP literals)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformsettings/registry.go` (lines `169-217`)
 - **Category**: `security_authz`

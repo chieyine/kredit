@@ -7,7 +7,7 @@
 
 ### 1. [HIGH] Worker skips DurableDomainReady() startup gate and ignores policy validation failures
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`cmd/worker/main.go` blocks startup in production and staging when `!runtime.DurableDomainReady()`)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/worker/main.go` (lines `100-110`)
 - **Category**: `Financial & Policy Safety / Reliability`
@@ -27,7 +27,7 @@
 
 ### 3. [HIGH] Separation-of-duties collapse in platform RBAC (PlatformApprover, PlatformAdministrator, PlatformComplianceReviewer)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/access/roles.go` removes `PermissionManagePolicies`/`PermissionAdminFinancial` from `PlatformApprover` and `PermissionProviderOperations` from `PlatformComplianceReviewer`; tests expanded in `admin_roles_test.go`)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/access/roles.go` (lines `76-104`)
 - **Category**: `Access Control & Separation of Duties`
@@ -137,7 +137,7 @@
 
 ### 14. [HIGH] RestoreAuthorization lacks a durable intent fence and allows silent mandate ceiling increases
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/mandates/provider.go` caps `restored.AmountCeiling` to `previous.AmountCeiling`; durable intent fence remains)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/mandates/provider.go` (lines `408-451`)
 - **Category**: `Financial & Ledger Correctness / Reliability`
@@ -147,7 +147,7 @@
 
 ### 15. [HIGH] BlockMandate replay can re-pause reactivated mandates, lacks nil guard, and emits duplicate revocation events
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/mandates/provider.go` adds nil/eventID guards, inserts `mandate_events` first and returns early on conflict before mutating state or emitting outbox)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/mandates/provider.go` (lines `533-575`)
 - **Category**: `Financial & Ledger Correctness / Reliability`

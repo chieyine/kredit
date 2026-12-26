@@ -89,6 +89,18 @@ func (s *PostgresStore) Create(ctx context.Context, input CreateInput) (Claim, e
 	// unconfirmed report is still saved for the supplier to review, but it no
 	// longer holds back collection.
 	reference := payments.NormalizeReference(input.TransferReference)
+	if len(reference) < 3 {
+		return Claim{}, errors.New("transfer reference must include at least 3 letters or numbers")
+	}
+	if input.EvidenceDocumentID != "" {
+		var clean bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.documents WHERE id=$1::uuid AND uploaded_by=$2::uuid AND scan_state='CLEAN' AND upload_completed_at IS NOT NULL)`, input.EvidenceDocumentID, input.BuyerUserID).Scan(&clean); err != nil {
+			return Claim{}, err
+		}
+		if !clean {
+			return Claim{}, errors.New("evidence document must be uploaded by you and pass security scanning")
+		}
+	}
 	var used, repeated bool
 	var unconfirmed int
 	if err = tx.QueryRow(ctx, `WITH earlier AS (SELECT state,hold_expires_at,upper(regexp_replace(transfer_reference,'[^A-Za-z0-9]','','g'))=$2 AND $2<>'' same FROM app.payment_claims WHERE obligation_id=$1::uuid)

@@ -250,6 +250,9 @@ func (p *NativeLookup) review(ctx context.Context, id string, in NativeAction) e
 	if err != nil {
 		return err
 	}
+	if actor == owner {
+		return errors.New("you cannot review your own identity verification request")
+	}
 	if in.Action == "retry" && version == in.ExpectedVersion && state == "failed" {
 		_, err = tx.Exec(ctx, `UPDATE app.native_identity_sessions SET state='pending',safe_result='{}',document_id=NULL,phone_reference=NULL,phone_expires_at=NULL,operation='',attempts=0,consent_version=NULL,consent_at=NULL,expires_at=NULL,reviewed_by=$2::uuid,review_evidence=$3,version=version+1,updated_at=now() WHERE id=$1::uuid`, id, actor, strings.TrimSpace(in.Evidence))
 		if err != nil {

@@ -117,7 +117,7 @@
 
 ### 12. [HIGH] No self-approval prohibition in NativeLookup.review for KYC/KYB/authority decisions
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/identity/native_actions.go` rejects `actor == owner` in `NativeLookup.review`)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/identity/native_actions.go` (lines `232-313`)
 - **Category**: `Authorization & Fraud Controls`

@@ -267,7 +267,7 @@
 
 ### 27. [MEDIUM] Punctuation-only transfer reference bypasses PaymentClaims duplicate-reference check
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/paymentclaims/postgres.go` requires `len(payments.NormalizeReference(input.TransferReference)) >= 3`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/paymentclaims/postgres.go` (lines `32-42, 91-102`)
 - **Category**: `financial_integrity`
