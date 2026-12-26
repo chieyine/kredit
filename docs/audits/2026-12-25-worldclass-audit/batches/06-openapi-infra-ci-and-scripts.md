@@ -7,7 +7,7 @@
 
 ### 1. [CRITICAL] `.dockerignore` fails to exclude subdirectory `.env.*` secrets, Terraform state, and database dumps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`.dockerignore` now excludes `**/.env`, `**/.env.*`, `!**/.env.example`, `**/certs`, `**/db-certs`, `backups`, `**/backups`, `**/*.tfstate*`, `**/.terraform`, `**/backend.hcl`, `**/*.dump`, `**/*.sql.gz`, `**/*.age`, `**/*.bak`)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `.dockerignore` (lines `19-26`)
 - **Category**: `Security & Secret Hygiene`
@@ -37,7 +37,7 @@
 
 ### 4. [HIGH] Production Compose stack lacks container hardening (`cap_drop`, `no-new-privileges`, `read_only`) and resource limits
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`api` and `worker` now set `no-new-privileges:true`, `cap_drop: [ALL]`, `read_only: true`, and `tmpfs: [/tmp]`; resource limits & `postgres`/`caddy` hardening remaining)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/docker-compose.prod.yml` (lines `9-185`)
 - **Category**: `Container Hardening & Reliability`

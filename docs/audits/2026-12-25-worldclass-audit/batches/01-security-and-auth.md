@@ -57,7 +57,7 @@
 
 ### 6. [HIGH] `Caddyfile.prod` allows direct-to-origin Cloudflare bypass (no mTLS), omits body size cap, and exposes metrics paths publicly
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`infra/environments/Caddyfile.prod` now caps `request_body` at `6MB` and returns `404` on `/api/v1/ops/metrics*`; Cloudflare mTLS AOP cert remains a deployment step)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/Caddyfile.prod` (lines `23-56`)
 - **Category**: `Network & Edge Security`

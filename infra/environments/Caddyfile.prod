@@ -33,6 +33,15 @@ api.kredit.ng {
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
     }
 
+    # Bound request bodies at the edge (covers 2 MB base64-encoded document uploads).
+    request_body {
+        max_size 6MB
+    }
+
+    # Do not expose internal metrics endpoints on the public gateway.
+    @internal_metrics path /api/v1/ops/metrics /api/v1/ops/metrics/*
+    respond @internal_metrics 404
+
     # Proxy all traffic to the Go API container
     reverse_proxy api:8080 {
         header_up Host {host}

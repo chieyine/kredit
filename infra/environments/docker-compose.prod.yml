@@ -110,6 +110,13 @@ services:
       RIVER_DATABASE_URL: postgres://kredit_worker_login:${KREDIT_WORKER_DB_PASSWORD:?Set KREDIT_WORKER_DB_PASSWORD in .env.production}@postgres:5432/kredit?sslmode=verify-full&sslrootcert=/etc/postgresql/root.crt
     volumes:
       - ./db-certs/root.crt:/etc/postgresql/root.crt:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     networks:
       - kredit-backend
     ports:
@@ -144,6 +151,13 @@ services:
       RIVER_DATABASE_URL: postgres://kredit_worker_login:${KREDIT_WORKER_DB_PASSWORD:?Set KREDIT_WORKER_DB_PASSWORD in .env.production}@postgres:5432/kredit?sslmode=verify-full&sslrootcert=/etc/postgresql/root.crt
     volumes:
       - ./db-certs/root.crt:/etc/postgresql/root.crt:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     networks:
       - kredit-backend
     healthcheck:
