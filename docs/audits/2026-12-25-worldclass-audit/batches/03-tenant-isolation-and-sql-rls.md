@@ -7,7 +7,7 @@
 
 ### 1. [HIGH] Audit events RLS policy exposes NULL-organization (platform) events to every tenant
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/222_audit_rls_and_constraints.sql` splits tenant audit policy from platform-event policies)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/002_milestone1_auth_org.sql` (lines `159-161`)
 - **Category**: `Tenant Isolation & RLS`
@@ -35,7 +35,7 @@ Meanwhile `infra/postgres/roles.sql` grants `SELECT, INSERT, UPDATE ON ALL TABLE
 
 ### 3. [HIGH] Non-collection payments lack a database uniqueness constraint preventing duplicate reversal rows
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/222_audit_rls_and_constraints.sql` adds `payments_one_reversal_per_payment_idx`)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/053_payment_reversal_integrity.sql` (lines `7-10`)
 - **Category**: `Financial & Ledger Correctness`
@@ -59,7 +59,7 @@ on `admin_change_requests`, `admin_change_events`, `admin_review_assignments`, a
 
 ### 5. [HIGH] kredit_worker retains SELECT access to app.platform_settings including secret connector keys
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/222_audit_rls_and_constraints.sql` and `infra/postgres/roles.sql` revoke `SELECT` on `app.platform_settings` from `kredit_worker`)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/087_owner_super_admin_controls.sql` (lines `208-226`)
 - **Category**: `Security & Auth`

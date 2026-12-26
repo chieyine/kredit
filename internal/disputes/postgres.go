@@ -219,9 +219,27 @@ func applyDisputeAdjustmentTx(ctx context.Context, tx pgx.Tx, dispute Dispute, a
 }
 
 func postDisputeLedgerTx(ctx context.Context, tx pgx.Tx, referenceID, key string, amount ledger.Money) error {
+	if amount <= 0 {
+		return errors.New("dispute adjustment amount must be positive")
+	}
 	var id string
 	err := tx.QueryRow(ctx, `INSERT INTO ledger.transactions(event_type,reference_type,reference_id,idempotency_key,effective_at) VALUES('dispute_adjustment','dispute',$1,$2,now()) ON CONFLICT(idempotency_key) DO NOTHING RETURNING id::text`, referenceID, key).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
+		var eventType, refType, refID string
+		var debitTotal, creditTotal int64
+		if checkErr := tx.QueryRow(ctx, `
+			SELECT t.event_type, t.reference_type, t.reference_id,
+			       COALESCE(SUM(p.debit_kobo), 0), COALESCE(SUM(p.credit_kobo), 0)
+			FROM ledger.transactions t
+			LEFT JOIN ledger.postings p ON p.transaction_id = t.id
+			WHERE t.idempotency_key = $1
+			GROUP BY t.id, t.event_type, t.reference_type, t.reference_id
+		`, key).Scan(&eventType, &refType, &refID, &debitTotal, &creditTotal); checkErr != nil {
+			return fmt.Errorf("verify existing dispute ledger transaction: %w", checkErr)
+		}
+		if eventType != "dispute_adjustment" || refType != "dispute" || refID != referenceID || debitTotal != int64(amount) || creditTotal != int64(amount) {
+			return errors.New("existing dispute ledger transaction conflicts with requested adjustment")
+		}
 		return nil
 	}
 	if err != nil {

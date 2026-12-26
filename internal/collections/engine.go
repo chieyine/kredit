@@ -537,6 +537,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		event.SettlementState = ""
 		event.SettlementReference = ""
 		if event.State == ProviderSettled || event.State == ProviderSettlementPending {
+			e.events[event.EventID] = true
 			out := cloneAttempt(*attempt)
 			e.mu.Unlock()
 			return out, nil
@@ -546,6 +547,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		event.SettlementState = ""
 		event.SettlementReference = ""
 		if event.State == ProviderSettlementPending {
+			e.events[event.EventID] = true
 			out := cloneAttempt(*attempt)
 			e.mu.Unlock()
 			return out, nil
@@ -561,18 +563,16 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 			event.State = ProviderPartial
 		}
 	}
-	if event.State == ProviderSettled || event.State == ProviderSettlementPending || event.State == ProviderReversed {
-		attempt.SettlementState = event.State
-		attempt.SettlementReference = event.SettlementReference
-		e.events[event.EventID] = true
-		out := cloneAttempt(*attempt)
-		e.mu.Unlock()
-		return out, nil
-	}
 	if attempt.State == AttemptCancelled {
-		if event.SucceededAmountKobo != 0 || event.State == ProviderSucceeded || event.State == ProviderPartial {
+		if event.SucceededAmountKobo != 0 || event.State == ProviderSucceeded || event.State == ProviderPartial || event.State == ProviderSettled || event.State == ProviderSettlementPending {
 			e.mu.Unlock()
 			return Attempt{}, errors.New("provider outcome conflicts with confirmed cancellation; controlled reconciliation required")
+		}
+		if event.State == ProviderReversed {
+			attempt.SettlementState = event.State
+			if event.SettlementReference != "" {
+				attempt.SettlementReference = event.SettlementReference
+			}
 		}
 		e.events[event.EventID] = true
 		out := cloneAttempt(*attempt)
@@ -584,8 +584,34 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 			e.mu.Unlock()
 			return Attempt{}, errors.New("provider outcome conflicts with recorded financial result; controlled reconciliation required")
 		}
+		if (event.State == ProviderSettled || event.State == ProviderSettlementPending) && event.SucceededAmountKobo > 0 && event.SucceededAmountKobo != attempt.SucceededAmountKobo {
+			e.mu.Unlock()
+			return Attempt{}, errors.New("provider settlement amount conflicts with recorded financial result; controlled reconciliation required")
+		}
+		if event.State == ProviderSettled || event.State == ProviderSettlementPending || event.State == ProviderReversed {
+			attempt.SettlementState = event.State
+			if event.SettlementReference != "" {
+				attempt.SettlementReference = event.SettlementReference
+			}
+			e.events[event.EventID] = true
+			out := cloneAttempt(*attempt)
+			e.mu.Unlock()
+			return out, nil
+		}
 		if event.SettlementState != "" {
 			attempt.SettlementState = event.SettlementState
+			if event.SettlementReference != "" {
+				attempt.SettlementReference = event.SettlementReference
+			}
+		}
+		e.events[event.EventID] = true
+		out := cloneAttempt(*attempt)
+		e.mu.Unlock()
+		return out, nil
+	}
+	if event.State == ProviderSettled || event.State == ProviderSettlementPending || event.State == ProviderReversed {
+		attempt.SettlementState = event.State
+		if event.SettlementReference != "" {
 			attempt.SettlementReference = event.SettlementReference
 		}
 		e.events[event.EventID] = true
@@ -639,8 +665,12 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		}
 		attempt.SucceededAmountKobo = event.SucceededAmountKobo
 		attempt.ProviderCollectionID = event.ProviderCollectionID
-		attempt.SettlementState = event.SettlementState
-		attempt.SettlementReference = event.SettlementReference
+		if event.SettlementState != "" {
+			attempt.SettlementState = event.SettlementState
+		}
+		if event.SettlementReference != "" {
+			attempt.SettlementReference = event.SettlementReference
+		}
 		attempt.FinalAt = e.now()
 		if event.SucceededAmountKobo < attempt.RequestedAmountKobo {
 			attempt.State = AttemptPartial
@@ -658,6 +688,9 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		return out, nil
 	}
 	attempt.State = AttemptFailed
+	if event.ProviderCollectionID != "" {
+		attempt.ProviderCollectionID = event.ProviderCollectionID
+	}
 	attempt.FailureCode = event.FailureCode
 	attempt.RetryClassification = retryClass(event.Retryable, event.FailureCode)
 	attempt.FinalAt = e.now()

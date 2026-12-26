@@ -27,7 +27,7 @@
 
 ### 3. [HIGH] Out-of-order ProcessWebhook events erase reversed/settled state and bypass terminal conflict checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/collections/engine.go` preserves terminal `SettlementState`/`SettlementReference`, records `e.events[event.EventID]`, checks terminal conflicts before settlement updates, and saves `ProviderCollectionID` on failure)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `532-591, 638-639, 656-666`)
 - **Category**: `Financial & Ledger Correctness / Webhook Ordering`
@@ -67,7 +67,7 @@
 
 ### 7. [HIGH] Dispute adjustment silently skips ledger posting on idempotency-key conflict
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/disputes/postgres.go` rejects `amount <= 0` and verifies existing ledger transaction metadata and debit/credit sums on `pgx.ErrNoRows`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/disputes/postgres.go` (lines `183-236`)
 - **Category**: `financial_integrity`

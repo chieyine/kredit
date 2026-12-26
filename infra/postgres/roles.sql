@@ -184,7 +184,8 @@ GRANT EXECUTE ON FUNCTION app.enqueue_due_payment_notices(INTEGER) TO kredit_wor
 REVOKE ALL ON app.platform_owner_guard FROM kredit_app, kredit_worker;
 REVOKE UPDATE, DELETE, TRUNCATE ON app.platform_settings_history FROM kredit_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app.platform_settings_history FROM kredit_worker;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app.platform_governance, app.platform_settings FROM kredit_worker;
+REVOKE SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON app.platform_settings FROM kredit_worker;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON app.platform_governance FROM kredit_worker;
 REVOKE TRUNCATE ON app.platform_role_assignments, app.users FROM kredit_app, kredit_worker;
 GRANT EXECUTE ON FUNCTION app.is_platform_owner(uuid), app.current_governance_mode() TO kredit_app;
 GRANT EXECUTE ON FUNCTION app.current_governance_mode() TO kredit_worker;
