@@ -424,6 +424,10 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 		if latest.RetryClassification != RetryNotSubmitted {
 			number++
 		}
+	} else if latest != nil && !ended && latest.RetryClassification == RetryNotSubmitted {
+		// Prevent a fresh idempotency key after an unsubmitted attempt from
+		// resetting AttemptNumber back to 1 and bypassing maxRetries.
+		number = latest.AttemptNumber
 	}
 	var route *SettlementRoute
 	if e.settlementRoute != nil {

@@ -76,11 +76,11 @@ func (s *Sale) Apply(actor, role string, in Action, now time.Time) (Event, error
 		}
 		s.State = "cancelled"
 	case "claim":
-		if !buyer || s.AcceptedAt == nil || !evidence() {
-			return fail("Describe your completed transfer or cash payment. The retailer must verify it.")
+		if !buyer || s.State != "active" || s.AcceptedAt == nil || !evidence() {
+			return fail("Describe your completed transfer or cash payment on an active purchase. The retailer must verify it.")
 		}
-		if ev.Amount > s.Terms.Total-s.Paid {
-			return fail("The reported amount exceeds the unrecorded purchase amount.")
+		if ev.Amount > s.Outstanding {
+			return fail("The reported amount exceeds the remaining purchase balance.")
 		}
 		for _, e := range s.Events {
 			if e.Action == "claim" && e.Reference == ev.Reference {
@@ -88,8 +88,8 @@ func (s *Sale) Apply(actor, role string, in Action, now time.Time) (Event, error
 			}
 		}
 	case "payment":
-		if !seller || !evidence() || ev.Amount > s.Terms.Total-s.Paid {
-			return fail("Only an authorised retailer can confirm a receipt, within the purchase amount, with evidence.")
+		if !seller || !evidence() || ev.Amount > s.Outstanding {
+			return fail("Only an authorised retailer can confirm a receipt, within the remaining balance, with evidence.")
 		}
 		if in.RelatedID != "" {
 			claim := find(in.RelatedID)

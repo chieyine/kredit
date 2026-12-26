@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -181,10 +182,14 @@ func (s *FeeService) ReviewDebit(ctx context.Context, org, actor, id, action, ev
 		if p == nil {
 			return errors.New("original provider account is required")
 		}
-		// Whatever the owner saw, a debit the provider can show is never closed.
+		// Whatever the owner saw, a debit the provider can show — or whose
+		// absence cannot be confirmed due to a transient error — is never closed.
 		result, answer := p.ReadFeeDebit(ctx, FeeDebitRequest{mandate, "fee-debit-" + id, amount})
 		if answer == nil {
 			return errors.New("the provider has this debit with status " + result.State + "; reconcile it instead")
+		}
+		if !errors.Is(answer, ErrDebitNotFound) {
+			return fmt.Errorf("cannot close debit without provider-confirmed absence: %w", answer)
 		}
 		if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET state='failed',checked_at=now() WHERE id=$1::uuid`, id); err != nil {
 			return err

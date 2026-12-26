@@ -7,7 +7,7 @@
 
 ### 1. [HIGH] ReviewDebit('not_received') marks pending debits failed on any provider error, risking double debit
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/billing/bank.go` now requires `errors.Is(answer, ErrDebitNotFound)` before closing a pending debit as failed)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/bank.go` (lines `167-199`)
 - **Category**: `Financial Correctness`
@@ -17,7 +17,7 @@
 
 ### 2. [HIGH] RetryNotSubmitted attempt allows a new idempotency key to reset AttemptNumber and bypass maxRetries
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/collections/engine.go` carries forward `latest.AttemptNumber` when superseding a `RetryNotSubmitted` attempt with a new key)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `408-426`)
 - **Category**: `Financial & Ledger Correctness / Retry Budget`
@@ -37,7 +37,7 @@
 
 ### 4. [HIGH] Consumer claim and payment validate against unreduced Total-Paid instead of Outstanding
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/consumer/actions.go` requires `active` state for claims and caps both claims and payments at `s.Outstanding`)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/actions.go` (lines `78-102`)
 - **Category**: `Financial & Ledger Correctness`
@@ -47,7 +47,7 @@
 
 ### 5. [HIGH] Corrections ReadForBuyer overwrites app.current_user_id with caller-supplied userID
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/corrections/history.go` verifies `db.TenantFromContext(ctx).UserID == userID` and clears `app.current_organization_id`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/corrections/history.go` (lines `37-50`)
 - **Category**: `tenant_isolation`
@@ -87,7 +87,7 @@
 
 ### 9. [HIGH] financialSnapshot overstates accrued_kobo by ignoring collected_kobo
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/operations/approvals.go` subtracts `collected_kobo` when computing accrued uncollected fees)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/operations/approvals.go` (lines `79-91`)
 - **Category**: `financial_correctness`

@@ -3,8 +3,11 @@ package corrections
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"time"
+
+	"kredit/internal/db"
 )
 
 // ReviewedRequest joins a request to its durable review evidence. Approval is
@@ -37,12 +40,16 @@ func (s *Store) ReadForBuyer(ctx context.Context, userID string) ([]ReviewedRequ
 func (s *PostgresStore) ReadForBuyer(ctx context.Context, userID string) ([]ReviewedRequest, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	identity, ok := db.TenantFromContext(ctx)
+	if !ok || identity.UserID == "" || identity.UserID != userID {
+		return nil, errors.New("tenant identity mismatch")
+	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, userID); err != nil {
+	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true), set_config('app.current_organization_id','',true)`, identity.UserID); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT to_jsonb(r)||jsonb_build_object('decisions',COALESCE((SELECT jsonb_agg(to_jsonb(d) ORDER BY d.decided_at,d.id) FROM app.correction_decisions d WHERE d.request_id=r.id),'[]'::jsonb)) FROM app.correction_requests r WHERE r.requested_by=$1::uuid ORDER BY r.created_at DESC,r.id DESC`, userID)
