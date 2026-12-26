@@ -480,7 +480,8 @@ func (e *Engine) SignalWebhook(_ context.Context, event Webhook) (Attempt, error
 	if provider == nil || !provider.VerifyWebhook(event) {
 		return Attempt{}, errors.New("original provider webhook authentication failed")
 	}
-	if e.events[event.EventID] {
+	signalKey := "signal:" + attempt.ID + ":" + event.EventID
+	if e.events[signalKey] {
 		return cloneAttempt(*attempt), nil
 	}
 	if attempt.ProviderCollectionID != "" && event.ProviderCollectionID != "" && attempt.ProviderCollectionID != event.ProviderCollectionID {
@@ -489,7 +490,7 @@ func (e *Engine) SignalWebhook(_ context.Context, event Webhook) (Attempt, error
 	if attempt.State == AttemptPending {
 		attempt.State = AttemptSubmitted
 	}
-	e.events[event.EventID] = true
+	e.events[signalKey] = true
 	return cloneAttempt(*attempt), nil
 }
 
@@ -508,7 +509,8 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		e.mu.Unlock()
 		return Attempt{}, errors.New("original provider webhook authentication failed")
 	}
-	if e.events[event.EventID] {
+	eventKey := "webhook:" + original.ID + ":" + event.EventID
+	if e.events[eventKey] {
 		id := e.byExternal[event.ExternalReference]
 		attempt := e.attempts[id]
 		if attempt == nil {
@@ -537,7 +539,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		event.SettlementState = ""
 		event.SettlementReference = ""
 		if event.State == ProviderSettled || event.State == ProviderSettlementPending {
-			e.events[event.EventID] = true
+			e.events[eventKey] = true
 			out := cloneAttempt(*attempt)
 			e.mu.Unlock()
 			return out, nil
@@ -547,7 +549,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		event.SettlementState = ""
 		event.SettlementReference = ""
 		if event.State == ProviderSettlementPending {
-			e.events[event.EventID] = true
+			e.events[eventKey] = true
 			out := cloneAttempt(*attempt)
 			e.mu.Unlock()
 			return out, nil
@@ -574,7 +576,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 				attempt.SettlementReference = event.SettlementReference
 			}
 		}
-		e.events[event.EventID] = true
+		e.events[eventKey] = true
 		out := cloneAttempt(*attempt)
 		e.mu.Unlock()
 		return out, nil
@@ -593,7 +595,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 			if event.SettlementReference != "" {
 				attempt.SettlementReference = event.SettlementReference
 			}
-			e.events[event.EventID] = true
+			e.events[eventKey] = true
 			out := cloneAttempt(*attempt)
 			e.mu.Unlock()
 			return out, nil
@@ -604,7 +606,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 				attempt.SettlementReference = event.SettlementReference
 			}
 		}
-		e.events[event.EventID] = true
+		e.events[eventKey] = true
 		out := cloneAttempt(*attempt)
 		e.mu.Unlock()
 		return out, nil
@@ -614,7 +616,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		if event.SettlementReference != "" {
 			attempt.SettlementReference = event.SettlementReference
 		}
-		e.events[event.EventID] = true
+		e.events[eventKey] = true
 		out := cloneAttempt(*attempt)
 		e.mu.Unlock()
 		return out, nil
@@ -628,7 +630,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		} else {
 			attempt.State = AttemptSubmitted
 		}
-		e.events[event.EventID] = true
+		e.events[eventKey] = true
 		out := cloneAttempt(*attempt)
 		e.mu.Unlock()
 		return out, nil
@@ -682,7 +684,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 		if reservation := e.reservations[attempt.ReservationID]; reservation != nil {
 			reservation.State = ReservationReleased
 		}
-		e.events[event.EventID] = true
+		e.events[eventKey] = true
 		out := cloneAttempt(*attempt)
 		e.mu.Unlock()
 		return out, nil
@@ -700,7 +702,7 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 	if reservation := e.reservations[attempt.ReservationID]; reservation != nil {
 		reservation.State = ReservationReleased
 	}
-	e.events[event.EventID] = true
+	e.events[eventKey] = true
 	out := cloneAttempt(*attempt)
 	e.mu.Unlock()
 	return out, nil

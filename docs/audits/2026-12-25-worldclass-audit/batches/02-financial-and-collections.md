@@ -257,7 +257,7 @@
 
 ### 26. [MEDIUM] Grace period cutoff is not enforced on create/update outside timing_mode, and UpdateDraft skips live enhanced-review policy
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/credit/schedule_validation.go` enforces `CollectionAt >= CollectionInstant(DueDate, GraceHours)` when `GraceHours > 0`; `UpdateDraft` live policy refresh remains)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/store.go` (lines `301-342, 731-759`)
 - **Category**: `Financial & Business-Rule Enforcement`

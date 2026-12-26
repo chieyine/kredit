@@ -151,7 +151,7 @@ func (s *PostgresStore) apply(org, actor, change string, fn memoryMutation, hook
 		return Profile{}, Summary{}, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if change == "billing.approved" {
+	if change == "billing.approved" || change == "settlement.decision" {
 		if err := access.LockPlatformAuthority(context.Background(), tx, actor, access.PermissionPlatformSettings); err != nil {
 			return Profile{}, Summary{}, err
 		}

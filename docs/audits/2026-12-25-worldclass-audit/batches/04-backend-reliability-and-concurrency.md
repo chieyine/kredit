@@ -67,7 +67,7 @@
 
 ### 7. [HIGH] SignalWebhook and ProcessWebhook share one unnamespaced, unbounded events deduplication set
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/collections/engine.go` namespaces `e.events` by `signal:<attemptID>:<eventID>` and `webhook:<attemptID>:<eventID>`; bounded eviction remains)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `488, 507, 563, 573, 587, 601, 651, 666`)
 - **Category**: `Reliability & Concurrency / Webhook Deduplication`

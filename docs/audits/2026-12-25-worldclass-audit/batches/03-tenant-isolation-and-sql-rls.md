@@ -249,7 +249,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 23. [HIGH] Onboarding PostgresStore.apply skips in-transaction authority and suspension locks on sensitive updates
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/onboarding/postgres.go` locks platform authority in `apply` for `settlement.decision` alongside `billing.approved`)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/onboarding/postgres.go` (lines `144-211`)
 - **Category**: `Security & Auth / Tenant Isolation / Concurrency`

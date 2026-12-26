@@ -20,6 +20,11 @@ func repaymentScheduleInput(r CreditRequest, obligationID string) (schedules.Cre
 	if r.ScheduleType == "equal" && r.ScheduleCadence == "monthly" && r.MonthEndPolicy == "last_day" && start.AddDate(0, 0, 1).Month() == start.Month() {
 		return schedules.CreateInput{}, errors.New("last-day monthly payments require a first payment date at month end")
 	}
+	if !r.CollectionAt.IsZero() && r.GraceHours > 0 {
+		if earliest, err := CollectionInstant(r.DueDate, r.GraceHours); err == nil && r.CollectionAt.Before(earliest) {
+			return schedules.CreateInput{}, errors.New("bank collection must be after the agreed payment day and extra hours")
+		}
+	}
 	input := schedules.CreateInput{FirstCollectionAt: r.CollectionAt, ObligationID: obligationID, PrincipalKobo: r.PrincipalKobo, ScheduleType: r.ScheduleType, Count: r.ScheduleCount, StartDate: start, DueHour: r.CollectionAt.In(loc).Hour(), DueMinute: r.CollectionAt.In(loc).Minute(), Timezone: "Africa/Lagos", GraceHours: r.GraceHours, Cadence: r.ScheduleCadence, MonthEndPolicy: r.MonthEndPolicy, AllocationPolicy: "due_date_order"}
 	if r.ScheduleType == "" || r.ScheduleType == "one_time" {
 		input.ScheduleType = schedules.TypeEqual
