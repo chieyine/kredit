@@ -48,7 +48,7 @@ export const guideDrafts = [
 			{
 				question: 'Does trust remove the need for an agreement?',
 				answer:
-					'No. A written record helps a regular customer and your staff remember the same amount and date. Keep the conversation proportionate to the order.'
+					'No. A written record helps a regular customer and your staff remember the same amount and date. Keep the paperwork reasonable for the size of the order.'
 			},
 			{
 				question: 'What if the customer changes the order?',

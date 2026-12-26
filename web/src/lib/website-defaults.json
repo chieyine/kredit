@@ -1,72 +1,72 @@
 {
 	"home": {
 		"title": "Goods on credit.",
-		"accent": "Paid for on time.",
-		"introduction": "Kredit keeps the agreement between you and your customer, gets their bank permission before the goods leave, and tracks every payment until the balance is cleared.",
+		"accent": "Get paid back without chasing.",
+		"introduction": "Nigerian traders cannot rely on expensive bank loans, so goods credit from wholesalers keeps trade alive. Kredit locks in the agreement and bank permission before stock leaves your shop, then tracks every naira until the balance is clear.",
 		"sections": []
 	},
 	"pricing": {
-		"title": "Free to set up.",
-		"accent": "You pay when a sale goes live.",
-		"introduction": "Opening an account costs nothing, and neither does drafting a sale. The base fee is due once a sale becomes active. The collection fee is charged only on money Kredit actually collects for you.",
+		"title": "Free to start.",
+		"accent": "Pay only when a sale goes live.",
+		"introduction": "Opening an account is free, and writing a sale down costs nothing. You pay a small base fee once a sale becomes active, and a collection fee only on money Kredit actually recovers for you.",
 		"sections": []
 	},
 	"faq": {
-		"title": "Questions people ask us.",
-		"accent": "Straight answers.",
-		"introduction": "If your question is not here, write to us and we will reply.",
+		"title": "Questions traders ask us.",
+		"accent": "Plain answers.",
+		"introduction": "If your question is not here, send us a message and we will reply.",
 		"sections": [
 			{
 				"heading": "Who is Kredit for?",
-				"body": "Manufacturers who give credit to their distributors. Distributors who buy from manufacturers and sell on to shops. Retailers who take stock on credit and sell to their own customers. Buying and selling happen in the same business account. A person buying for themselves gets a simpler personal account instead."
+				"body": "Manufacturers who supply distributors on credit. Distributors who take stock from factories and sell on credit to shops. Retailers who stock up from distributors and sell to their own customers. You buy and sell from the same business account. Someone buying for personal use gets a simpler personal account."
 			},
 			{
 				"heading": "Do I need a second account to sell to my customers?",
-				"body": "No. The same business account handles what you buy and what you sell. You may have a few selling checks to finish before your first live sale. Every customer keeps their own terms, records and balance."
+				"body": "No. One business account handles both what you owe suppliers and what your own customers owe you. You just finish a few selling checks before your first live sale. Every customer keeps their own terms, records, and balance."
 			},
 			{
 				"heading": "Can my supplier see what I sell to my customers?",
-				"body": "No. Joining a supplier does not let them see your sales to your own customers. What you owe upstream and what you are owed downstream are kept apart. Only your own staff, and the two businesses on each sale, can see it."
+				"body": "No. Joining your supplier on Kredit never lets them see who you sell to or how much you make. What you owe upstream and what your customers owe you stay completely separate. Only your own staff and the two sides on each sale can open it."
 			},
 			{
-				"heading": "Do consumers need to register a business?",
-				"body": "No. They open the private purchase link their retailer sent and sign in to a personal account. Their purchases, deliveries, payments and returns are kept outside every business account."
+				"heading": "Do regular buyers need to register a business?",
+				"body": "No. They open the private link from their seller and sign in with a personal account. Their purchases, deliveries, payments, and returns stay completely separate from any business account."
 			},
 			{
-				"heading": "Does money from my customers automatically pay my supplier?",
-				"body": "No. What your customers owe you and what you owe your supplier are two separate books. A confirmed payment is applied to the sale it was made for, and nothing else."
+				"heading": "Does money from my customers go straight to my supplier?",
+				"body": "No. What your customers owe you and what you owe your supplier are two separate books. Every confirmed payment settles only the specific sale it was paid for."
 			},
 			{
 				"heading": "Who gives the goods on credit?",
-				"body": "You do. Kredit does not lend money to you or to your customer. We keep the record of the sale and its repayment clear for both of you."
+				"body": "You do. Kredit is not a loan app and does not lend cash. You decide who gets your goods and on what terms; we keep the written record and follow up repayment cleanly."
 			},
 			{
 				"heading": "Is Kredit a loan app?",
-				"body": "No. The goods are yours, and so is the decision about who gets them. Kredit keeps the amount, the due dates and every payment made against them."
+				"body": "No. Borrowing from banks or loan apps is expensive and out of reach for most traders. Kredit helps suppliers manage the goods credit they already give, without putting another lender in the middle."
 			},
 			{
-				"heading": "What if my customer does not pay?",
-				"body": "Reminders go out first. Once the grace days you agreed have passed, Kredit can ask your customer’s bank for the payment. That needs a valid bank permission, the agreed collection time, and the payment and dispute checks to pass. If a dispute is open, the disputed amount is not collected. Other account restrictions can also stop a debit. A debit can still fail, and repayment is never guaranteed."
+				"heading": "What if my customer does not pay on the due date?",
+				"body": "Reminders go out first. Once the grace days you agreed pass, Kredit can ask your customer's bank for the payment if there is an active bank permission, the collection date has arrived, and payment checks pass. If a dispute is open, the disputed amount is held back and never debited. Bank debits can still fail, and repayment is never guaranteed."
 			},
 			{
-				"heading": "What if money comes in and is then reversed?",
-				"body": "You will see the reversal clearly on the sale, and the amount is added back to what your customer owes."
+				"heading": "What if a payment comes in and then reverses?",
+				"body": "You will see the reversal clearly on the sale record, and that amount is added right back to what your customer owes."
 			},
 			{
-				"heading": "Does Kredit show a credit score?",
-				"body": "No. You see what actually happened in your own sales. There is no hidden score making decisions for you."
+				"heading": "Does Kredit give customers a credit score?",
+				"body": "No. You see the actual payment record from your own sales, with no hidden score making decisions behind your back."
 			},
 			{
-				"heading": "Must my customer install an app?",
-				"body": "No. They open a private link in the browser on their phone and read the sale there."
+				"heading": "Does my customer have to download an app?",
+				"body": "No. They open a private link in their phone browser and read or accept the sale right there."
 			},
 			{
 				"heading": "How much does it cost?",
-				"body": "Writing a sale down is free. The seller pays the agreed base fee once an accepted sale becomes active, after the delivery steps are done. If Kredit later collects from your customer’s bank, a collection fee applies to the amount actually collected. There is no monthly fee. A sale keeps the rates it was agreed on, even if our rates change later."
+				"body": "There is no monthly fee and no joining fee, and drafting a sale is free. The seller pays a small base fee once an accepted sale goes live after delivery. If Kredit later collects money from your customer's bank, a collection fee applies only to the amount actually recovered. A sale always keeps the rates agreed when it started."
 			},
 			{
-				"heading": "Can other sellers see my business?",
-				"body": "No other seller can open your sales or your bank details. Your staff see what their role allows, and each customer sees only the sales they are part of. Limited trade history is shared only where the customer has agreed and access rules allow it. Kredit staff may open a record to help you or to look into a problem. A receipt you share hides names and bank details. Our privacy notice explains all of this."
+				"heading": "Can other sellers see my business or customers?",
+				"body": "No other seller can open your sales or bank details. Your staff see only what their role allows, and each customer sees only their own sales. Limited trade history is shared only when the customer agrees and access rules allow it. A receipt you share hides full names and bank details."
 			}
 		]
 	}

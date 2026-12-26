@@ -3,137 +3,137 @@ export const network = [
 		key: 'manufacturers',
 		label: 'Manufacturers',
 		short: 'You make the goods and give distributors time to pay.',
-		title: 'Know what every distributor owes you.',
+		title: 'Know what every distributor owes you before cash gets trapped.',
 		description:
-			'Record the credit you give each distributor, get the bank mandate before the goods leave your warehouse, and see a late payment while there is still time to act on it.',
+			'Put every distributor credit sale in writing, lock in the bank mandate before stock leaves the warehouse, and catch late payments early so your cash stays moving.',
 		action: 'Set up your business',
 		href: '/signin?next=%2Fworkspace%2Ftoday',
 		panel: [
-			['Distributors', 'Each one with their own limit and terms'],
-			['Outstanding', 'What is due this week, and what is already late'],
-			['Mandates', 'Which bank permissions are in place before dispatch']
+			['Distributors', 'Each one with their own credit limit and terms'],
+			['Outstanding', 'What is due this week, and what is already overdue'],
+			['Mandates', 'Which bank permissions are active before dispatch']
 		],
 		steps: [
 			[
 				'Bring your distributors on',
-				'Import the list you already keep, or invite one business first and see how it goes. Each distributor confirms who they are before they join.'
+				'Upload the list you already keep, or invite one distributor first to test it out. Each distributor confirms their business before joining.'
 			],
 			[
-				'Put the terms on record',
-				'Set a limit for each customer, then record the goods, the amount and the payment dates. The distributor reads the agreement and accepts it before anything is loaded.'
+				'Lock in terms before loading',
+				'Set a limit for each customer, then record the goods, amount, and payment dates. Your distributor reads and accepts the terms before stock leaves the warehouse.'
 			],
 			[
-				'Follow each sale to the end',
-				'Record the dispatch, confirm what was received, and watch the repayments come in. Late ones are flagged on the day they fall due.'
+				'Track delivery and repayment together',
+				'Log dispatch, confirm what arrived, and follow every naira paid back. Overdue balances are flagged the same day they fall due.'
 			]
 		],
-		next: 'Your distributors can sell on credit to their own customers from the same account. Those sales belong to them, and you cannot see them.'
+		next: 'Your distributors can also sell on credit to their own shops from the same account. Those sales belong to them, and you never see them.'
 	},
 	{
 		key: 'distributors',
 		label: 'Distributors',
-		short: 'You buy from manufacturers and sell on to shops.',
-		title: 'What you owe and what you are owed, kept apart.',
+		short: 'You buy from factories and supply shops on credit.',
+		title: 'Keep what you owe and what shops owe you straight.',
 		description:
-			'Track what you owe your suppliers and the credit you give retailers in one account, without the two ever getting mixed up.',
+			'Track stock you took from manufacturers and credit you gave retailers in one workspace, without mixing up the two books or losing cash in WhatsApp chats.',
 		action: 'Open your account',
 		href: '/signin?next=%2Fstart',
 		panel: [
-			['You owe', 'Each supplier, with the next payment date'],
-			['Owed to you', 'Each retailer, with what is still outstanding'],
-			['Deliveries', 'What came in, and any shortage you reported']
+			['You owe', 'Each supplier, with the next due date'],
+			['Owed to you', 'Each shop, with the exact balance left'],
+			['Deliveries', 'What arrived, and any short cartons reported']
 		],
 		steps: [
 			[
-				'Accept your supplier’s invitation',
-				'Open the link your manufacturer sent. Connect the business you already run, or set it up once and keep it.'
+				'Accept your supplier invitation',
+				'Open the link your manufacturer sent. Connect your existing business or set it up once in minutes.'
 			],
 			[
 				'Keep track of what you owe',
-				'Read the terms on each purchase, confirm what arrived, and see every supplier’s payment dates in one place.'
+				'Check the goods and dates on each order, confirm what arrived at your store, and see all supplier due dates in one place.'
 			],
 			[
-				'Start giving credit yourself',
-				'Finish the selling checks, invite your retailers, and manage their credit separately from what you owe upstream.'
+				'Sell on credit to your own shops',
+				'Finish your selling checks, invite your retailers, and stop chasing balances across paper books and voice notes.'
 			]
 		],
-		next: 'When a retailer pays you, that money is not used to pay your supplier unless you pay it yourself. The two accounts never net off.'
+		next: 'When a shop pays you, that money stays yours. It never automatically pays your supplier unless you send it yourself.'
 	},
 	{
 		key: 'retailers',
 		label: 'Retailers',
-		short: 'You take stock on credit and sell to the people on your street.',
-		title: 'Keep the shop’s credit straight.',
+		short: 'You take stock from wholesalers and sell to everyday buyers.',
+		title: 'Keep the shop credit book clean.',
 		description:
-			'See what you took from your distributor and when it is due, alongside what your own customers still owe you.',
+			'See what you took from your distributor and when it is due, alongside what your regular customers still owe you.',
 		action: 'Open your account',
 		href: '/signin?next=%2Fstart',
 		panel: [
-			['Stock on credit', 'What you took, and the day each payment is due'],
-			['Your customers', 'Who still owes you, and how much'],
-			['Receipts', 'A record of every payment on both sides']
+			['Stock on credit', 'What you collected, and the exact day to pay'],
+			['Your customers', 'Who still owes the shop, and how much'],
+			['Receipts', 'Clear proof of every naira paid on both sides']
 		],
 		steps: [
 			[
-				'Connect to your supplier',
-				'Accept the invitation with your business account, and read the terms on each purchase before you agree to it.'
+				'Connect to your distributor',
+				'Accept their invitation with your business account and check the goods, prices, and due dates before agreeing.'
 			],
 			[
-				'Check every delivery',
-				'Confirm what came, report a shortage straight away, and see what you still owe each supplier.'
+				'Confirm what arrived',
+				'Check every delivery, report damaged or short cartons immediately, and see your real remaining balance.'
 			],
 			[
 				'Sell to your own customers',
-				'Record a credit sale to another business, or send a private purchase link to a person buying for themselves. Each sale keeps its own terms.'
+				'Record credit sales to other shops or send a private link to an individual customer. Each sale keeps its own clear terms.'
 			]
 		],
-		next: 'A person buying for themselves does not need a business account. Send them the private purchase link and they can read the terms on their phone.'
+		next: 'An everyday customer does not need to register a business. Send them a private link and they can read and confirm on their phone.'
 	},
 	{
 		key: 'consumers',
 		label: 'Consumers',
-		short: 'You buy for yourself and pay over time.',
-		title: 'See the full price before you agree.',
+		short: 'You buy for yourself and pay in agreed parts.',
+		title: 'See the full price and dates before you agree.',
 		description:
-			'The seller, the total, the payment dates and the delivery are all shown to you before you accept anything.',
+			'The seller, total amount, payment dates, and delivery record are all in front of you before you accept anything.',
 		action: 'View my purchases',
 		href: '/signin?next=%2Fpersonal%2Fpurchases',
 		panel: [
-			['Total to pay', 'Including any charge, shown before you accept'],
-			['Payment dates', 'Each instalment and the day it is due'],
-			['Paid so far', 'Updated when the seller confirms your payment']
+			['Total to pay', 'Shown clearly in full before you accept'],
+			['Payment dates', 'Every instalment and the exact day it is due'],
+			['Paid so far', 'Updated as soon as the seller confirms payment']
 		],
 		steps: [
 			[
-				'Open the link you were sent',
-				'Use the private purchase link from the seller, and sign in with your email address or WhatsApp number.'
+				'Open the link sent to you',
+				'Use the private purchase link from your seller and sign in with your email or WhatsApp number.'
 			],
 			[
-				'Read it before you accept',
-				'Check the total, any charge on it, and the dates you have to pay. Giving bank permission is a separate choice, and it is yours to make.'
+				'Check everything before accepting',
+				'Review the total, any disclosed charges, and the due dates. Giving bank permission is a separate step and your choice.'
 			],
 			[
-				'Keep track afterwards',
-				'See what you have paid and what is left, report a problem, or ask to return something, all from the same page.'
+				'Follow every payment',
+				'See what you have paid and what is left, report an issue if goods arrive damaged, and keep your own receipt.'
 			]
 		],
-		next: 'Your personal purchases are kept apart from every business account. You do not have to register a business to use Kredit.'
+		next: 'Your personal purchases stay private and separate from any business account. No business registration is needed.'
 	}
 ] as const;
 export type NetworkRole = (typeof network)[number]['key'];
 
 export const tradeSteps = [
-	[
-		'Connect',
-		'Invite a business you already trade with. They join with their own account and confirm the company they represent.'
-	],
+	['Connect', 'Invite a customer you already trade with. They open their own account and confirm their business once.'],
 	[
 		'Agree',
-		'Record the goods, the price and the payment dates. Both sides accept the terms, and any bank permission the sale needs is given at the same time.'
+		'Write down the goods, price, and due dates. Your customer accepts and gives bank permission before stock moves.'
 	],
 	[
 		'Deliver',
-		'Record what was sent and what arrived. Keep the waybill or photo on the sale, and report a shortage against it.'
+		'Log what was sent and what arrived. Attach the waybill or photo, and hold only disputed cartons if anything is short.'
 	],
-	['Get paid', 'Watch the due dates, confirm each payment as it lands, and see exactly what is left to collect.']
+	[
+		'Get paid',
+		'Watch due dates, confirm bank transfers as they land, and collect overdue balances without endless phone calls.'
+	]
 ] as const;

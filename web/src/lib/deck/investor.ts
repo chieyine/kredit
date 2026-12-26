@@ -3,32 +3,48 @@ import type { Slide } from './types';
 /*
  * The investor deck, written at launch with no volume behind it yet.
  *
- * A pre-traction deck cannot borrow numbers it has not earned. So it argues
- * from three things that are true now: the problem is visible in published
- * filings, the product is built rather than described, and the model takes
- * no credit risk.
- *
- * There is no ask slide and no milestones slide here. Those numbers are
- * settled in the room, not on a screen.
+ * Pre-traction, so it argues from three grounded facts: Nigerian traders cannot
+ * rely on expensive bank loans, goods credit is the real credit system (visible
+ * in published filings), and the product is built rather than described.
  */
 export const investorDeck: Slide[] = [
 	{
 		kind: 'cover',
 		record: true,
 		eyebrow: 'Pre-seed · Nigeria',
-		title: 'Ten Nigerian manufacturers are owed ₦515bn<br /><em>by their own distributors.</em>',
-		lede: 'Kredit turns that informal trade credit into signed agreements with a bank permission behind them. The product is built and live.',
+		title: 'Fix repayment on Nigerian<br /><em>goods credit.</em>',
+		lede: 'Banks do not fund ordinary Nigerian traders. Wholesalers do, by giving stock on credit. Kredit locks in the agreement, delivery proof, and bank permission before goods leave the warehouse.',
 		meta: 'Kredit Technologies Limited · RC 9834452'
+	},
+	{
+		kind: 'steps',
+		eyebrow: 'First principles',
+		title: 'Banks do not fund traders. Goods credit does.',
+		lede: 'Credit in Nigeria does not break when stock is given out. It breaks when it is time to pay.',
+		points: [
+			[
+				'Bank loans are out of reach',
+				'Borrowing from Nigerian banks is expensive, interest is crushing, and collateral rules lock small traders out.'
+			],
+			[
+				'Goods credit keeps trade alive',
+				'Manufacturers and wholesalers give stock on credit every day so shops can sell and pay later.'
+			],
+			[
+				'Trapped cash chokes wholesalers',
+				'Paper books and WhatsApp chats break down at repayment. Cash gets stuck in the market and wholesalers cannot restock.'
+			]
+		]
 	},
 	{
 		kind: 'figures',
 		eyebrow: 'The problem, in their own filings',
-		title: 'Sales flat. Money owed by the trade up 22%.',
+		title: 'Sales flat. Money trapped in trade up 22%.',
 		lede: 'Ten listed Nigerian food and drinks manufacturers, first quarter 2026 against the same quarter of 2025.',
 		figures: [
 			{ label: 'Combined turnover', value: '₦1.78tn', note: '₦1.76tn a year before.' },
 			{ label: 'Owed by the trade', value: '₦515.3bn', note: 'Up from ₦423.4bn.', tone: 'alert' },
-			{ label: 'Cash from operations', value: '−71%', note: 'BUA Foods. Nestlé Nigeria’s halved.', tone: 'alert' }
+			{ label: 'Cash from operations', value: '−71%', note: 'BUA Foods. Nestlé Nigeria halved.', tone: 'alert' }
 		],
 		source: 'BusinessDay analysis of Q1 2026 filings.'
 	},
@@ -52,45 +68,45 @@ export const investorDeck: Slide[] = [
 			text: 'Credit sales are now a survival tool for the sector. It helps manufacturers keep products in circulation while giving retailers breathing room.',
 			who: 'Uchenna Uzo, Faculty Director, Lagos Business School'
 		},
-		note: 'Tighten credit and volume falls, in a market where 83% of households are already cutting back. Extend it and the receivable grows with nothing behind it. This is a lasting condition of selling into Nigerian traditional trade, not a bad quarter.',
+		note: 'Tighten credit and volume falls, in a market where 83% of households are already cutting back. Extend it and the receivable grows with nothing behind it.',
 		source: 'BusinessDay, Q1 2026; BCG household survey.'
 	},
 	{
 		kind: 'chain',
 		eyebrow: 'Who ends up carrying it',
-		title: 'The chain has no bank in it.',
+		title: 'The supply chain has no shared record in it.',
 		tiers: [
-			['Manufacturer', 'Carries the credit in the end, as trade debtors.'],
-			['Distributor', 'Takes stock on credit and passes credit down.'],
-			['Retailer', 'Kiosks, stalls, open markets. No facility.'],
-			['Customer', 'Buys from the shop, often on credit.']
+			['Manufacturer', 'Carries the unpaid credit at the top as trade debtors.'],
+			['Distributor', 'Takes stock on credit and gives stock on credit down.'],
+			['Retailer', 'Shops, kiosks, open markets. Too small for a bank facility.'],
+			['Customer', 'Buys household goods on credit from the local shop.']
 		],
 		figures: [
-			{ label: 'Retail through traditional trade', value: '9 in 10', note: 'Naira of Nigerian retail.' },
-			{ label: 'Small businesses in Nigeria', value: '39.6m', note: '44% of informal ones are in retail and trade.' },
-			{ label: 'Unmet small-business credit', value: '$32.2bn', note: 'About ₦13tn.' }
+			{ label: 'Traditional trade', value: '9 in 10', note: 'Naira of Nigerian retail.' },
+			{ label: 'Small businesses', value: '39.6m', note: '44% of informal ones are in retail and trade.' },
+			{ label: 'Unmet credit gap', value: '$32.2bn', note: 'Roughly ₦13tn.' }
 		],
 		source: 'FieldAssist; SMEDAN; IFC “Market Bite Nigeria” (2023); Moniepoint informal economy survey.'
 	},
 	{
 		kind: 'compare',
 		eyebrow: 'The wedge',
-		title: 'Others try to fund the gap. We make the existing credit hold.',
+		title: 'Others try to lend cash. We fix the credit already moving.',
 		compare: [
 			{
-				heading: 'Lending to traders',
+				heading: 'Loan apps and bookkeeping tools',
 				items: [
-					'Needs statements, collateral and a credit file the trader does not have.',
-					'The lender carries the credit risk and needs a balance sheet to grow.',
-					'Adds a new creditor to a relationship that already works.'
+					'Ask for statements, collateral, and files small traders do not have.',
+					'The lender carries credit risk and needs a balance sheet to grow.',
+					'Bookkeeping apps only record debt after goods are already gone.'
 				]
 			},
 			{
 				heading: 'Kredit',
 				items: [
-					'The supplier already knows the customer and has made the credit decision.',
-					'We add the agreement, the bank permission and a record that survives a dispute.',
-					'No loan book and no credit risk. We are paid for the rails.'
+					'The supplier already knows the buyer and already made the credit decision.',
+					'We lock in the agreement, delivery proof, and bank permission before dispatch.',
+					'No loan book and no credit risk. We are paid out of the trade itself.'
 				]
 			}
 		]
@@ -98,82 +114,96 @@ export const investorDeck: Slide[] = [
 	{
 		kind: 'split',
 		eyebrow: 'Where we are',
-		title: 'Built and live now.',
-		lede: 'The whole system is written and running: sealed agreements, bank permission through licensed providers, a double-entry ledger in kobo, disputes that hold only the contested amount, settlement, reconciliation, admin controls and an audit trail.',
+		title: 'The build risk is retired. Open it yourself.',
+		lede: 'The whole system is written and running: sealed agreements, bank permission through four Nigerian providers, a kobo-accurate double-entry ledger, disputes that hold only the contested cartons, settlement, reconciliation, and audit history.',
 		points: [
 			[
-				'The build risk is already retired',
-				'Most rounds at this stage pay to find out if the team can build it. You can open it yourself.'
+				'Built in Go and PostgreSQL',
+				'221 database migrations, row-level tenant isolation, and background collection workers.'
 			],
 			[
-				'It is not quick to copy',
-				'Mandates, disputes, reversals and reconciliation are where this gets hard. A demo takes a weekend; this did not.'
+				'Four Nigerian payment rails',
+				'Integrated Mono, Paystack, Flutterwave, and Monnify with webhook deduplication and recovery.'
 			],
-			['What is not here yet', 'Volume. We are at the start, and we will not dress that up.']
+			['What is not here yet', 'Live transaction volume. We are pre-revenue and starting rollout now.']
 		],
 		note: 'Live at kredit.ng. The demo runs without signing in.'
 	},
 	{
 		kind: 'steps',
 		eyebrow: 'The product',
-		title: 'Four steps for every sale.',
+		title: 'Four steps for every credit sale.',
 		points: [
-			['Connect', 'The supplier invites a customer, who joins with their own account and confirms their business.'],
-			['Agree', 'Goods, price and dates go on record. The customer accepts and gives the bank permission.'],
-			['Deliver', 'Dispatch and receipt are recorded against the sale, with the evidence attached.'],
-			['Settle', 'Collection runs on the agreed dates. A dispute holds only the amount in question.']
+			['Connect', 'The supplier invites a buyer, who opens their account and confirms their business once.'],
+			['Agree', 'Goods, price, and due dates go on record. The buyer accepts and gives bank permission.'],
+			['Deliver', 'Dispatch and receipt are logged against the sale, with waybills or photos attached.'],
+			['Settle', 'Payments run on agreed dates. Disputed cartons hold only the contested amount.']
 		]
 	},
 	{
 		kind: 'split',
 		eyebrow: 'The model',
-		title: 'We are paid out of the trade, not out of a loan.',
+		title: 'Paid out of the trade, not out of a loan.',
 		points: [
-			['A base fee when a sale goes live', 'On the value of the sale, with a minimum, never more than the sale.'],
+			['₦0 monthly fee, ₦0 joining fee', 'Writing a sale down costs nothing before the first live trade.'],
 			[
-				'A collection fee on money actually collected',
-				'A failed debit earns nothing, so revenue follows money that really moves.'
+				'Base fee when a sale goes active',
+				'A small percentage on the principal once accepted, capped at the sale value.'
 			],
-			[
-				'No monthly fee, no joining fee',
-				'Nothing to negotiate before the first sale, which matters when the buyer is a commercial director.'
-			]
+			['Collection fee only on recovered cash', 'A failed debit earns nothing, so revenue follows real cash recovery.']
 		],
-		note: 'Rates are published on the site. The seller pays; it is never added to what the buyer owes.'
+		note: 'Rates are published at kredit.ng/pricing. The seller pays; it is never added to what the buyer owes.'
 	},
 	{
 		kind: 'steps',
 		eyebrow: 'Distribution',
-		title: 'One manufacturer brings its whole network.',
-		lede: 'We do not win traders one at a time. Each tier has a commercial reason to bring on the tier below it.',
+		title: 'One wholesaler brings its whole network.',
+		lede: 'We do not chase corner shops one by one. Experienced banking DSAs sign the suppliers who already hold the leverage.',
 		points: [
+			['Deploy field DSAs', 'Agents with Nigerian banking sales experience sign anchor wholesalers and manufacturers.'],
 			[
-				'Land the manufacturer',
-				'It has the receivables problem and the leverage to make Kredit a condition of credit.'
+				'Distributors follow the stock',
+				'When a supplier requires Kredit before loading the van, buyers accept terms to keep receiving goods.'
 			],
 			[
-				'Its distributors follow',
-				'A distributor paying its supplier on Kredit is one step from getting paid by its shops on it.'
-			],
-			['Then their retailers', 'Every tier uses the same product. There is no separate build for each segment.']
+				'Buyers become sellers',
+				'A distributor paying its supplier on Kredit uses the same account to collect from its shops.'
+			]
 		]
 	},
 	{
 		kind: 'split',
-		eyebrow: 'The risks, stated plainly',
+		eyebrow: 'The team',
+		title: 'Known each other 15+ years. Built together before.',
+		lede: 'Both of our parents deal in FMCG. We grew up watching wholesale credit books, stalled repayments, and stock disputes up close.',
+		points: [
+			[
+				'Nelson Chieyine · Commercial, Product & Field Ops',
+				'Co-founded Privi Test with Eniola (featured by Forbes); led 90+ frontline staff across northern Nigeria; MBBS, MPH, Data Science & AI.'
+			],
+			[
+				'Eniola Ajani · Technical Lead & Engineering',
+				'Nearly 10 years building fintech and ML systems (OneMain Financial, Bankly, Modus Create, Omdena, Privi Test); BSc Computer Science.'
+			],
+			['Why we move fast', 'Zero co-founder risk, real fintech engineering, and direct field discipline in Nigeria.']
+		]
+	},
+	{
+		kind: 'split',
+		eyebrow: 'Risks, stated plainly',
 		title: 'What has to go right.',
 		points: [
 			[
 				'Bank debits must succeed often enough',
-				'A debit can fail, and we do not guarantee repayment. This is the core execution risk.'
+				'A debit can fail, and we do not guarantee repayment. Four providers and automatic recovery reduce single-rail failures.'
 			],
 			[
-				'Manufacturers buy slowly',
-				'A listed company does not sign in a week. We ask for one distributor and one cycle, not the whole network.'
+				'Manufacturers move slowly',
+				'A listed company does not sign in a week. Field DSAs start with fast-moving wholesale distributors for one cycle first.'
 			],
 			[
 				'Payment rules can change',
-				'Direct debit in Nigeria is actively regulated. We work through licensed providers rather than holding permissions ourselves.'
+				'Direct debit in Nigeria is actively regulated. We work strictly through licensed providers rather than holding funds ourselves.'
 			]
 		]
 	},
@@ -181,7 +211,7 @@ export const investorDeck: Slide[] = [
 		kind: 'cover',
 		eyebrow: 'Next step',
 		title: 'The product is built.<br /><em>Come and use it.</em>',
-		lede: 'The demo runs without signing in. Judge the thing itself, not the description of it.',
+		lede: 'The demo runs without signing in. Judge the software itself, not the description of it.',
 		links: [
 			['Try the demo', '/demo'],
 			['How it works', '/how-it-works'],
