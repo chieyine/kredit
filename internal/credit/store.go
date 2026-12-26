@@ -515,10 +515,15 @@ func (s *Store) SetMandate(requestID, buyerUserID string, mandate mandates.Manda
 	if mandate.UserID != buyerUserID || mandate.BusinessID != r.BuyerBusinessID || mandate.SupplierOrganizationID != r.SupplierOrganizationID || mandate.ID == "" || mandate.ProviderID == "" {
 		return View{}, errors.New("mandate ownership does not match credit request")
 	}
+	if mandate.ID != r.MandateID && (r.State == Cancelled || r.State == Declined) {
+		return View{}, errors.New("cannot replace mandate on a closed credit request")
+	}
 	cp := mandate
 	s.mandateMap[mandate.ID], s.mandateMap[mandate.ProviderID] = &cp, &cp
 	r.MandateID, r.UpdatedAt, r.Version = mandate.ID, s.now(), r.Version+1
-	if r.State == BuyerAccepted && mandate.Status == mandates.Active {
+	now := s.now()
+	validWindow := (mandate.StartsAt.IsZero() || !now.Before(mandate.StartsAt)) && (mandate.EndsAt.IsZero() || now.Before(mandate.EndsAt))
+	if r.State == BuyerAccepted && mandate.Status == mandates.Active && mandate.AmountCeiling >= int64(r.PrincipalKobo) && validWindow {
 		r.State = ReadyToRelease
 	}
 	return s.viewLocked(r), nil

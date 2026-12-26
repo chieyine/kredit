@@ -237,7 +237,7 @@
 
 ### 24. [HIGH] Missing in-transaction access.LockPlatformAuthority checks create authorization TOCTOU windows
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/settlement_review_handlers.go` now locks `PermissionPlatformSettings` inside `permitSettlementRegistrationRetry`; other listed paths remaining)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/settlement_review_handlers.go` (lines `103, 128-158`)
 - **Category**: `Security & Auth`

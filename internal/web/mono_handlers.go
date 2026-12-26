@@ -184,6 +184,10 @@ func (s *Server) createRepaymentCustomer(w http.ResponseWriter, r *http.Request)
 	if !ok || !s.requireFreshMFA(w, session) || !s.requireCSRF(w, r) {
 		return
 	}
+	if s.runtime.UserControl != nil && s.runtime.UserControl.SensitiveActionsBlocked(r.Context(), user.ID) {
+		writeProblem(w, http.StatusLocked, "recovery_cooling_off", "Sensitive financial and administrative changes are blocked during account-recovery cooling-off.")
+		return
+	}
 	if s.runtime.Mono == nil || s.runtime.Database == nil {
 		writeProblem(w, 503, "provider_unavailable", "The bank collection connection is not configured.")
 		return

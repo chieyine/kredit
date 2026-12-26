@@ -136,6 +136,10 @@ func (s *Server) permitSettlementRegistrationRetry(w http.ResponseWriter, r *htt
 		return
 	}
 	defer func() { _ = tx.Rollback(r.Context()) }()
+	if err := access.LockPlatformAuthority(r.Context(), tx, user.ID, access.PermissionPlatformSettings); err != nil {
+		writeProblem(w, 403, "platform_forbidden", "Platform authority could not be verified.")
+		return
+	}
 	_, err = tx.Exec(r.Context(), `SELECT set_config('app.current_organization_id',$1,true),set_config('app.current_user_id',$2,true)`, org, user.ID)
 	if err != nil {
 		writeProblem(w, 503, "review_unavailable", "Bank review is unavailable.")

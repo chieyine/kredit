@@ -57,7 +57,7 @@
 
 ### 6. [HIGH] SetMandate and AuthorizeMandate omit state, ceiling, validity-window, and returned-mandate checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/credit/store.go` rejects mandate replacement on closed requests and requires valid ceiling/window in `SetMandate`; `AuthorizeMandate` returned-mandate check remaining)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/store.go` (lines `492-525`)
 - **Category**: `Financial & State-Machine Integrity`
