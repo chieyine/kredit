@@ -197,7 +197,7 @@
 
 ### 20. [MEDIUM] ResponseError misclassifies generic HTTP 400/404 'not found' errors as missing debit records
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/collections/outcome.go` requires debit/transaction/collection-specific missing phrases and ignores mandate/customer/account/endpoint/route/api-key/url errors)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/outcome.go` (lines `55-89`)
 - **Category**: `Financial & Ledger Correctness / Double-Debit Risk`
@@ -297,7 +297,7 @@
 
 ### 30. [MEDIUM] In-memory payments.Store.Reverse calls unmarkCollected even when Record never called markCollected
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/payments/store.go` tracks `collectedMarked` so `Reverse` only calls `unmarkCollected` when `Record` called `markCollected`)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/store.go` (lines `249-255, 387, 405-410`)
 - **Category**: `Financial & Ledger Correctness`

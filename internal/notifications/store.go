@@ -1016,6 +1016,8 @@ func leaseTime(send bool, now time.Time) any {
 	}
 	return now.Add(10 * time.Minute)
 }
+var notificationCipherPrefix = []byte("k1:notifications:")
+
 func (s *Store) encryptDestination(value []byte) ([]byte, error) {
 	if len(value) == 0 {
 		return nil, nil
@@ -1032,12 +1034,19 @@ func (s *Store) encryptDestination(value []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return gcm.Seal(nonce, nonce, value, nil), nil
+	sealed := gcm.Seal(nonce, nonce, value, notificationCipherPrefix)
+	return append(append([]byte(nil), notificationCipherPrefix...), sealed...), nil
 }
 
 func (s *Store) decryptDestination(value []byte) ([]byte, error) {
 	if len(value) == 0 {
 		return nil, errors.New("notification destination is unavailable")
+	}
+	var aad []byte
+	data := value
+	if len(value) > len(notificationCipherPrefix) && string(value[:len(notificationCipherPrefix)]) == string(notificationCipherPrefix) {
+		aad = notificationCipherPrefix
+		data = value[len(notificationCipherPrefix):]
 	}
 	block, err := aes.NewCipher(s.encryption)
 	if err != nil {
@@ -1047,11 +1056,11 @@ func (s *Store) decryptDestination(value []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(value) < gcm.NonceSize() {
+	if len(data) < gcm.NonceSize() {
 		return nil, errors.New("notification destination is invalid")
 	}
-	nonce, ciphertext := value[:gcm.NonceSize()], value[gcm.NonceSize():]
-	return gcm.Open(nil, nonce, ciphertext, nil)
+	nonce, ciphertext := data[:gcm.NonceSize()], data[gcm.NonceSize():]
+	return gcm.Open(nil, nonce, ciphertext, aad)
 }
 
 func defaultPriority(value string) string {

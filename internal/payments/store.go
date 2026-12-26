@@ -56,6 +56,7 @@ type Payment struct {
 	RecordedBy             string       `json:"recorded_by"`
 	ReversalOf             string       `json:"reversal_of,omitempty"`
 	CollectionFeeKobo      ledger.Money `json:"collection_fee_kobo"`
+	collectedMarked        bool
 }
 
 type Allocation struct {
@@ -251,6 +252,7 @@ func (s *Store) Record(input RecordInput) (recorded Payment, allocated Allocatio
 		if err := s.markCollected(input.ObligationID, payment.AmountKobo); err != nil {
 			return Payment{}, Allocation{}, err
 		}
+		payment.collectedMarked = true
 	}
 	operation.stage = "payment publication"
 	allocations := make([]*Allocation, 0, len(targets))
@@ -384,7 +386,7 @@ func (s *Store) Reverse(paymentID, actor, reason string) (reversed Payment, retE
 	if len(targets) > 0 && s.reallocate == nil {
 		return Payment{}, errors.New("schedule reversal dependency unavailable")
 	}
-	if p.SourceType == SourceCollected && s.markCollected != nil && s.unmarkCollected == nil {
+	if p.SourceType == SourceCollected && p.collectedMarked && s.markCollected != nil && s.unmarkCollected == nil {
 		return Payment{}, errors.New("collected allocation reversal dependency unavailable")
 	}
 	now := s.now().UTC().Truncate(time.Microsecond)
@@ -402,7 +404,7 @@ func (s *Store) Reverse(paymentID, actor, reason string) (reversed Payment, retE
 		}
 	}
 	// Preserve collected <= allocated while removing the original allocation.
-	if p.SourceType == SourceCollected && s.unmarkCollected != nil {
+	if p.SourceType == SourceCollected && p.collectedMarked && s.unmarkCollected != nil {
 		operation.stage = "collected allocation reversal"
 		if err := s.unmarkCollected(p.ObligationID, p.AmountKobo); err != nil {
 			return Payment{}, err

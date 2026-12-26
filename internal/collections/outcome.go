@@ -68,7 +68,18 @@ func ResponseError(provider string, status int, body io.Reader) error {
 		for _, field := range []string{"message", "responseMessage", "detail", "error", "code"} {
 			text, _ := problem[field].(string)
 			text = strings.ToLower(strings.ReplaceAll(text, "_", " "))
-			if strings.Contains(text, "not found") || strings.Contains(text, "no transaction was found") || strings.Contains(text, "could not find") {
+			if strings.Contains(text, "mandate") || strings.Contains(text, "customer") || strings.Contains(text, "authorization") ||
+				strings.Contains(text, "account") || strings.Contains(text, "endpoint") || strings.Contains(text, "route") ||
+				strings.Contains(text, "api key") || strings.Contains(text, "url") {
+				continue
+			}
+			if strings.Contains(text, "no transaction was found") ||
+				strings.Contains(text, "transaction not found") ||
+				strings.Contains(text, "debit not found") ||
+				strings.Contains(text, "collection not found") ||
+				strings.Contains(text, "could not find transaction") ||
+				strings.Contains(text, "could not find debit") ||
+				strings.Contains(text, "could not find collection") {
 				missing = true
 			}
 		}

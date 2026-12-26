@@ -17,7 +17,7 @@
 
 ### 2. [HIGH] Unresolved A2-010: Field encryption in auth, buyers, and notifications still omits AAD and key versioning
 
-- [x] **Status**: partially fixed (`internal/auth/postgres.go` and `internal/buyers/postgres.go` add versioned `k1:` envelope + AAD with backward-compatible decrypt; `internal/notifications/store.go` remains)
+- [x] **Status**: fixed (`internal/auth/postgres.go`, `internal/buyers/postgres.go`, and `internal/notifications/store.go` all use versioned `k1:` AES-GCM envelopes with AAD and backward-compatible decrypt)
 - **Shard**: `26_docs_historical_audits`
 - **File**: `KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md` (lines `247-260`)
 - **Category**: `Security & Crypto`
