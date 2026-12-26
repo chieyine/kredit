@@ -1,0 +1,73 @@
+{
+  "files_inspected_count": 62,
+  "findings": [
+    {
+      "category": "Security & Crypto",
+      "evidence": "KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md (A2-010) flagged that three production stores omit AES-GCM associated data (AAD) and key-version prefixes. Verified still present in current code: internal/auth/postgres.go:676-702 (`gcm.Seal(nonce, nonce, plaintext, nil)`), internal/buyers/postgres.go:589-614 (`gcm.Seal(nonce, nonce, value, nil)`), and internal/notifications/store.go:1019-1052 (`gcm.Seal(nonce, nonce, value, nil)`). By contrast, internal/platformsettings/crypto.go binds the setting key as AAD and prefixes `k1.<keyid>.`.",
+      "file": "KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md",
+      "impact": "Without AAD, ciphertexts can be transplanted across database rows/columns without detection; without key-version prefixes, rotating encryption keys cannot cleanly distinguish old vs. new ciphertexts.",
+      "lines": "247-260",
+      "recommendation": "Port the AAD binding (table/column/record-scoped context) and `k1.<keyid>.` versioned envelope pattern from internal/platformsettings/crypto.go into internal/auth/postgres.go, internal/buyers/postgres.go, and internal/notifications/store.go, with backward-compatible decryption for existing rows.",
+      "severity": "high",
+      "title": "Unresolved A2-010: Field encryption in auth, buyers, and notifications still omits AAD and key versioning"
+    },
+    {
+      "category": "Tenant Isolation & RLS",
+      "evidence": "KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md (A2-006) identified tenant-bearing tables with no RLS tenant predicate. While Gate 2 was added to scripts/rls-policy-shape-check.sh, docs/compliance/rls-missing-tenant-policy-baseline.txt:21-24 still explicitly exempts `app.operation_actions`, `app.provider_customer_bindings`, and `app.support_cases`.",
+      "file": "KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md",
+      "impact": "Write-offs/fee waivers (`app.operation_actions`), buyer-to-bank provider bindings (`app.provider_customer_bindings`), and support cases (`app.support_cases`) still rely solely on application-layer WHERE clauses for tenant isolation.",
+      "lines": "143-180",
+      "recommendation": "Ensure all query paths for `app.operation_actions`, `app.provider_customer_bindings`, and `app.support_cases` set transaction-local tenant context, add `current_organization_id()` / `current_user_id()` RLS policies, and remove them from docs/compliance/rls-missing-tenant-policy-baseline.txt.",
+      "severity": "medium",
+      "title": "Unresolved A2-006 remainder: Customer-data tables remain baselined without row-level tenant policies"
+    },
+    {
+      "category": "Architecture & Reliability",
+      "evidence": "KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md (A2-009) noted that `credit.PostgresStore` embeds the in-memory `credit.Store` and `NewRuntimeWithDB` is a monolithic constructor with ordering-dependent `if database != nil` branches. Verified still present at internal/credit/postgres.go:35-36 (`type PostgresStore struct { *Store ... }`) and internal/web/runtime.go:143.",
+      "file": "KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md",
+      "impact": "Production PostgreSQL credit paths still carry process-local mutable cache/store state and rely on constructor branch ordering to keep pilot limits and adapters active.",
+      "lines": "220-245",
+      "recommendation": "Extract domain-specific `buildX(cfg, database)` constructors from `NewRuntimeWithDB` and decouple `credit.PostgresStore` from embedding the in-memory `credit.Store`.",
+      "severity": "medium",
+      "title": "Unresolved A2-009: credit.PostgresStore still embeds in-memory Store and NewRuntimeWithDB remains monolithic"
+    },
+    {
+      "category": "Repo Hygiene & Build Context",
+      "evidence": "docs/audits/2026-09-19-file-audit/inventory.json is 13.26 MB (387,039 lines) and enumerates 55,291 paths including 41,832 `generated-or-temporary`, 6,492 `git-metadata` (`.git/...`), and 5,820 `installed-dependency` (`node_modules/...`) entries, plus local `.env` and `ssh/` filenames (lines 115, 69429-69457). Combined with code-index.json (664 KB), reviews.json (443 KB), file-review-index.json (752 KB), FILES.csv (709 KB), and 5 PNGs (~418 KB), this shard adds ~19.7 MB of historical audit artifacts to the repository.",
+      "file": "docs/audits/2026-09-19-file-audit/inventory.json",
+      "impact": "Bloats git clone/fetch size, slows repository searches/linters, and enters Docker build contexts unless explicitly excluded in `.dockerignore`.",
+      "lines": "1-12",
+      "recommendation": "Move multi-megabyte historical audit JSON/CSV/log/PNG artifacts out of the active git tree (or archive/prune `inventory.json` to exclude `.git/`, `node_modules/`, and build caches) and add `docs/audits/` and `docs/launch-audit-*/` to `.dockerignore`.",
+      "severity": "medium",
+      "title": "19.7 MB of historical audit artifacts committed, including 13.26 MB inventory.json with .git and node_modules paths"
+    },
+    {
+      "category": "Repo Hygiene & Privacy",
+      "evidence": "Seven historical audit/prompt/handover files sit at the repository root (KREDIT-CODE-AUDIT.md, KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md, KREDIT-LAUNCH-HANDOVER.md, KREDIT-TEST-FIXES-ROUND-2.md, KREDIT-TEST-FIXES.md, Kredit_Local_Launch_Master_Prompt_v2_2026-09-07.md, apply.md). Additionally, docs/audits/2026-09-26-source-audit/frontend-lint.json:3 records local machine path `/Users/macbookpro/Documents/Kredit.com/web/src/app.d.ts`, and Kredit_Local_Launch_Master_Prompt_v2_2026-09-07.md:1-60 contains raw AI prompt instructions at root level.",
+      "file": "Kredit_Local_Launch_Master_Prompt_v2_2026-09-07.md",
+      "impact": "Clutters the repository root with superseded operational prompts and exposes local developer filesystem paths in committed JSON lint logs.",
+      "lines": "1-60",
+      "recommendation": "Consolidate root-level historical audit/handover markdown files into `docs/audits/archive/` (or remove superseded prompt/fix notes) and strip absolute local paths from committed lint logs.",
+      "severity": "low",
+      "title": "Stale root-level audit/prompt markdown files and local filesystem paths in committed lint JSON"
+    },
+    {
+      "category": "Docs & Credential Hygiene",
+      "evidence": "docs/audits/kredit-platform-audit-2026-09-15.md:267-270 contains literal local PostgreSQL DSNs with passwords (`postgres://kredit:kredit@127.0.0.1:5432/kredit?sslmode=disable`, `kredit-app-development-only`, `kredit-worker-development-only`). While development-only, static credential strings in markdown trigger secret scanners and encourage copy-paste into real environments.",
+      "file": "docs/audits/kredit-platform-audit-2026-09-15.md",
+      "impact": "Creates false-positive/noise in secret scanning and normalizes literal passwords in documentation.",
+      "lines": "267-270",
+      "recommendation": "Replace literal development passwords in historical runbooks/audits with `<PASSWORD>` placeholders where feasible, or keep them explicitly allowlisted only if historical immutability is required.",
+      "severity": "low",
+      "title": "Literal development database passwords in historical audit markdown"
+    }
+  ],
+  "shard": "26_docs_historical_audits",
+  "summary": "Inspected all 62 files in shard `26_docs_historical_audits` (~19.7 MB of historical audit reports, prompts, CSV/JSON registers, lint logs, and PNG screenshots). Confirmed zero real production secrets, private keys, or live API tokens committed, and zero broken markdown links (remediated in commit `dfc97d6`). Cross-checking historical audit findings against current source revealed three still-open items from `KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md`: `A2-010` (high: AES-GCM field encryption in `internal/auth/postgres.go`, `internal/buyers/postgres.go`, and `internal/notifications/store.go` still omits AAD and key versioning), `A2-006` remainder (medium: `app.operation_actions`, `app.provider_customer_bindings`, and `app.support_cases` remain baselined without RLS tenant policies), and `A2-009` (medium: `credit.PostgresStore` still embeds in-memory `credit.Store`). Repo hygiene issues include 19.7 MB of historical artifacts (led by a 13.26 MB `inventory.json` indexing `.git/` and `node_modules/`), 7 stale root-level audit/prompt files, local developer paths in `frontend-lint.json`, and literal dev DB passwords in `kredit-platform-audit-2026-09-15.md`.",
+  "world_class_recommendations": [
+    "Add `docs/audits/` and `docs/launch-audit-*/` to `.dockerignore` and archive/prune multi-megabyte historical JSON/CSV/PNG artifacts (especially the 13.26 MB `inventory.json` indexing `.git/` and `node_modules/`) into release/CI artifacts rather than the active Git tree.",
+    "Move the seven root-level historical markdown files (`KREDIT-*.md`, `Kredit_Local_Launch_Master_Prompt_v2_2026-09-07.md`, `apply.md`) under `docs/audits/archive/` so the repository root contains only active operational entrypoints.",
+    "Close the remaining open `A2-010` (AAD + versioned key IDs on auth/buyers/notifications field encryption) and `A2-006` (RLS tenant policies on `app.operation_actions`, `app.provider_customer_bindings`, `app.support_cases`) findings tracked in `KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md`.",
+    "Maintain a single canonical `docs/audits/STATUS.md` ledger mapping open/closed audit IDs to commits and tests, rather than accumulating per-pass root handover files."
+  ]
+}

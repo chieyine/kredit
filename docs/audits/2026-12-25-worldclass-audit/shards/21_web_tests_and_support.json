@@ -1,0 +1,72 @@
+{
+  "files_inspected_count": 44,
+  "findings": [
+    {
+      "category": "Test Correctness & Accessibility Auditing",
+      "evidence": "Lines 317-320 check `if (path.startsWith('/signin/') || path.startsWith('/workspace/purchases/')) await expect(page.locator('.account-gate')).toHaveCount(0);` after `await expect(page.locator('h1')).toBeVisible();`. For `supplier` (`/workspace/today`) and `give-credit` (`/workspace/give?organization=org-a`), `.account-gate` is not waited out, and `.account-gate` itself renders an `<h1>` (\"Checking your account\u2026\").",
+      "file": "web/tests/audit-product-journeys.spec.ts",
+      "impact": "`AxeBuilder` accessibility scans and full-page screenshots for `/workspace/today` and `/workspace/give` can run against the loading `.account-gate` instead of the rendered workspace pages, silently masking real WCAG or layout regressions.",
+      "lines": "317-320",
+      "recommendation": "Wait for `.account-gate` to be absent for all `/workspace/` and `/admin` routes (e.g., `if (path.startsWith('/workspace/') || path.startsWith('/admin')) await expect(page.locator('.account-gate')).toHaveCount(0);`) and assert the page-specific heading before running `AxeBuilder` and `page.screenshot`.",
+      "severity": "medium",
+      "title": "Visual and accessibility audit loop skips `.account-gate` check on seller workspace routes"
+    },
+    {
+      "category": "Test Correctness & Security Headers",
+      "evidence": "`health.spec.ts` (lines 47-50) calls `await page.goto('/workspace/today')` without a session cookie, and `product-quality.spec.ts` (lines 103-107) loops over `['/workspace/today', '/workspace/purchases', '/admin', '/recover']` without a session cookie. Per `access-control.spec.ts` (lines 15-19), `/workspace/*` and `/admin` return HTTP 303 redirecting to `/signin?next=...`.",
+      "file": "web/tests/health.spec.ts",
+      "impact": "The assertions for `meta[name=\"robots\"]` (`noindex,nofollow`) and `cache-control: no-store` on `/workspace/today`, `/workspace/purchases`, and `/admin` only verify the `/signin` redirect target rather than the authenticated rendered pages.",
+      "lines": "47-50",
+      "recommendation": "Assert the 303 redirect's `cache-control` header directly via `request.get(path, { maxRedirects: 0 })` for unauthenticated requests, and add an authenticated check (with a session cookie and mocked `/api/v1/me`) to verify `meta[name=\"robots\"]` and `cache-control` on rendered `/workspace/*` and `/admin` pages.",
+      "severity": "medium",
+      "title": "Unauthenticated `page.goto` tests for private-page `noindex` and `no-store` only test `/signin` after redirect"
+    },
+    {
+      "category": "CI & Test Hygiene",
+      "evidence": "Lines 53, 55, 68, 86, and 89 call `page.screenshot({ path: '../.tmp/redesign-flow/...', fullPage: true })` using hardcoded relative paths outside Playwright's managed output directory.",
+      "file": "web/tests/unified-network.spec.ts",
+      "impact": "Running the test suite writes untracked PNG files into `../.tmp/redesign-flow/` inside the repository tree, which can fail in read-only CI containers or collide across repeated/parallel runs.",
+      "lines": "53-89",
+      "recommendation": "Use `testInfo.outputPath(...)` (matching `web/tests/audit-product-journeys.spec.ts:329`) or remove unconditional screenshot writes unless explicitly requested via an environment flag.",
+      "severity": "medium",
+      "title": "Hardcoded screenshot paths write artifacts into `../.tmp/redesign-flow/` outside Playwright output directory"
+    },
+    {
+      "category": "Test Support Reliability",
+      "evidence": "Line 9 calls `const url = new URL(path, 'http://127.0.0.1:5174');` inside `publicReply`, and line 34 invokes `publicReply(req.method, req.url, req.headers)` inside `createServer` without catching URL parsing errors.",
+      "file": "web/test-support/public-api.mjs",
+      "impact": "Any malformed request target sent to the loopback test fixture server throws an uncaught `TypeError` and crashes the shared `webServer` process for the remaining Playwright suite.",
+      "lines": "8-37",
+      "recommendation": "Wrap `new URL(path, 'http://127.0.0.1:5174')` in a `try/catch` (returning `[400, { error: 'Invalid request URL.' }]`) and attach an `error` handler to `server`.",
+      "severity": "low",
+      "title": "Uncaught `new URL()` exception on malformed `req.url` can crash the public-API test fixture server"
+    },
+    {
+      "category": "Test Maintainability & Time-Bomb Data",
+      "evidence": "Line 156 fills `Expires` with `'2026-08-30T12:00'`, and lines 741-742 fill `Pay before` with `'2026-10-30'` and `If unpaid, Kredit may debit their bank after` with `'2026-10-31T09:00'`, whereas lines 45-49 define `futureDue()` specifically to compute relative future dates.",
+      "file": "web/tests/product-flows.spec.ts",
+      "impact": "Hardcoded 2026 dates are already in the past as of 2026-12-26 and will fail if client-side or schema validation enforces future dates on risk-hold expiration or drawdown due dates.",
+      "lines": "156, 741-742",
+      "recommendation": "Use `futureDue()` (and a relative future helper for `Expires`) instead of hardcoded calendar dates in `product-flows.spec.ts`.",
+      "severity": "low",
+      "title": "Hardcoded past dates in `product-flows.spec.ts` risk future-date validation failures"
+    },
+    {
+      "category": "Test Harness Robustness",
+      "evidence": "Line 35 calls `api.listen(Number(process.env.EDITORIAL_FIXTURE_PORT), '127.0.0.1', resolve)` without validating that `EDITORIAL_FIXTURE_PORT` parses to a valid TCP port (1-65535).",
+      "file": "web/tests/publication-rendering.spec.ts",
+      "impact": "If `EDITORIAL_FIXTURE_PORT` is set to a non-numeric value, `Number(...)` evaluates to `NaN` and Node silently binds an ephemeral port (`0`), causing mismatch with the preview server's configured API URL.",
+      "lines": "17-37",
+      "recommendation": "Validate `const port = Number(process.env.EDITORIAL_FIXTURE_PORT); if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(...)` before calling `api.listen`.",
+      "severity": "low",
+      "title": "Unvalidated `EDITORIAL_FIXTURE_PORT` can silently bind ephemeral port `0`"
+    }
+  ],
+  "shard": "21_web_tests_and_support",
+  "summary": "Audited all 44 files in `21_web_tests_and_support` at commit `dfc97d6`. Overall, the test suite has strong coverage of financial invariants (idempotency-key reuse on unknown outcomes, kobo precision, stale-data/outage fail-closed UI, CSRF/open-redirect/URL-allowlist checks, cache-control headers, and WCAG accessibility). Found 3 medium issues (`.account-gate` skipped on seller routes in `audit-product-journeys.spec.ts`, unauthenticated `page.goto` redirect masking private-page `noindex`/`no-store` checks in `health.spec.ts` and `product-quality.spec.ts`, and hardcoded `../.tmp/redesign-flow/` screenshot writes in `unified-network.spec.ts`) and 3 low issues (uncaught URL parse crash in `public-api.mjs`, hardcoded past dates in `product-flows.spec.ts`, and unvalidated port parsing in `publication-rendering.spec.ts`).",
+  "world_class_recommendations": [
+    "Add real-stack mutation coverage to `web/tests/real-stack-financial.spec.ts` (creating a credit request, buyer acceptance, recording a payment with `Idempotency-Key` replay) so end-to-end financial state transitions are verified against the real Go API + PostgreSQL stack, not only `page.route` mocks.",
+    "Split pure unit tests (`audit-reliability-unit.spec.ts`, `money.spec.ts`, `proxy-input-boundaries.spec.ts`, `audit-page-cache.spec.ts`, `network-navigation.spec.ts`) into a fast `node --test` or non-browser Playwright project so they run in milliseconds without launching Chromium or Vite dev servers.",
+    "Replace hardcoded guide/link counts (e.g., `12` in `audit-completion.spec.ts` and `content-seo.spec.ts`, `13` in `admin-section.spec.ts`) with imports from the source registries or structural assertions so editorial/navigation additions do not cause spurious test failures."
+  ]
+}

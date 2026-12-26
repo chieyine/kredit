@@ -7,10 +7,18 @@
 
 ## How to Resume (if credits run out)
 
-1. Open this file (`docs/audits/2026-12-25-worldclass-audit/INDEX.md`) and find the first `[ ] pending` shard or batch below.
-2. Each completed shard is already saved atomically to `shards/<shard>.json` and `shards/<shard>.md` and committed locally on `kredit-fixes`.
-3. Ask the next session: *"Resume the 2026-12-25 world-class audit from `docs/audits/2026-12-25-worldclass-audit/INDEX.md`."*
-4. Completed shards are skipped automatically; only remaining pending or failed shards run.
+1. Open this file (`docs/audits/2026-12-25-worldclass-audit/INDEX.md`) and find the first `[ ]` remediation batch below.
+2. All **26/26 audit shards (1,458/1,458 files)** are complete and saved under `shards/`.
+3. All **483 findings** (`2` critical, `103` high, `230` medium, `148` low) are synthesized into `batches/01-security-and-auth.md` through `batches/07-tests-docs-and-worldclass-polish.md`.
+4. Ask the next session: *"Resume the 2026-12-25 world-class remediation from `docs/audits/2026-12-25-worldclass-audit/INDEX.md`."*
+
+## Executive Summary
+
+- **Files audited**: `1,458 / 1,458` (`100%`)
+- **Total findings**: `483` (`2` critical, `103` high, `230` medium, `148` low)
+- **Critical findings**:
+  1. `internal/collections/postgres.go:480-495` — Runtime role `kredit_app` lacks `EXECUTE` on collection identity lookup functions used by API paths.
+  2. `.dockerignore:19-26` — `.dockerignore` fails to exclude subdirectory `.env.*` secrets, Terraform state, and database dumps.
 
 ## Baseline Checks (`dfc97d6`)
 
@@ -66,18 +74,18 @@ See [baseline-checks.md](baseline-checks.md) for full details.
 - [x] `22_api_openapi` (4/4 files, 11,760 lines) — 7 findings (`C=0 H=2 M=4 L=1`) — [md](shards/22_api_openapi.md) / [json](shards/22_api_openapi.json)
 
 ### Wave 5 — Tests, Comms/Misc & Documentation
-- [ ] `04_internal_web_tests` (38 files, 3,587 lines) — pending
-- [ ] `13_internal_comms_docs_misc` (74 files, 9,455 lines) — pending
-- [ ] `21_web_tests_and_support` (44 files, 6,559 lines) — pending
-- [ ] `25_docs_active` (182 files, 20,678 lines) — pending
-- [ ] `26_docs_historical_audits` (62 files, 502,669 lines) — pending
+- [x] `04_internal_web_tests` (38/38 files, 3,587 lines) — 5 findings (`C=0 H=0 M=3 L=2`) — [md](shards/04_internal_web_tests.md) / [json](shards/04_internal_web_tests.json)
+- [x] `13_internal_comms_docs_misc` (74/74 files, 9,455 lines) — 4 findings (`C=0 H=0 M=2 L=2`) — [md](shards/13_internal_comms_docs_misc.md) / [json](shards/13_internal_comms_docs_misc.json)
+- [x] `21_web_tests_and_support` (44/44 files, 6,559 lines) — 6 findings (`C=0 H=0 M=3 L=3`) — [md](shards/21_web_tests_and_support.md) / [json](shards/21_web_tests_and_support.json)
+- [x] `25_docs_active` (182/182 files, 20,678 lines) — 7 findings (`C=0 H=3 M=2 L=2`) — [md](shards/25_docs_active.md) / [json](shards/25_docs_active.json)
+- [x] `26_docs_historical_audits` (62/62 files, 502,669 lines) — 6 findings (`C=0 H=1 M=3 L=2`) — [md](shards/26_docs_historical_audits.md) / [json](shards/26_docs_historical_audits.json)
 
-## Remediation Batches (Synthesized After Wave 5)
+## Remediation Batches (Ready for Execution)
 
-- [ ] `batches/01-security-and-auth.md` — pending synthesis
-- [ ] `batches/02-financial-and-collections.md` — pending synthesis
-- [ ] `batches/03-tenant-isolation-and-sql-rls.md` — pending synthesis
-- [ ] `batches/04-backend-reliability-and-concurrency.md` — pending synthesis
-- [ ] `batches/05-frontend-svelte-ux-and-a11y.md` — pending synthesis
-- [ ] `batches/06-openapi-infra-ci-and-scripts.md` — pending synthesis
-- [ ] `batches/07-tests-docs-and-worldclass-polish.md` — pending synthesis
+- [ ] [batches/01-security-and-auth.md](batches/01-security-and-auth.md) — `107` findings (`C=1 H=26 M=49 L=31`)
+- [ ] [batches/02-financial-and-collections.md](batches/02-financial-and-collections.md) — `55` findings (`C=0 H=17 M=23 L=15`)
+- [ ] [batches/03-tenant-isolation-and-sql-rls.md](batches/03-tenant-isolation-and-sql-rls.md) — `66` findings (`C=0 H=26 M=27 L=13`)
+- [ ] [batches/04-backend-reliability-and-concurrency.md](batches/04-backend-reliability-and-concurrency.md) — `127` findings (`C=0 H=18 M=69 L=40`)
+- [ ] [batches/05-frontend-svelte-ux-and-a11y.md](batches/05-frontend-svelte-ux-and-a11y.md) — `57` findings (`C=0 H=4 M=29 L=24`)
+- [ ] [batches/06-openapi-infra-ci-and-scripts.md](batches/06-openapi-infra-ci-and-scripts.md) — `49` findings (`C=1 H=10 M=23 L=15`)
+- [ ] [batches/07-tests-docs-and-worldclass-polish.md](batches/07-tests-docs-and-worldclass-polish.md) — `22` findings (`C=0 H=2 M=10 L=10`) + baseline tooling & world-class recs
