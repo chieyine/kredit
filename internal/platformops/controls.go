@@ -343,6 +343,30 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 			}
 		}
 	case "suspend_user":
+		if in.TargetID == actorID {
+			err = errors.New("you cannot suspend your own account")
+			break
+		}
+		var targetIsOwner, targetIsAdmin bool
+		err = tx.QueryRow(ctx, `
+			SELECT
+				COALESCE(bool_or(role = 'platform_owner'), false),
+				COALESCE(bool_or(role IN ('platform_admin', 'access_administrator')), false)
+			FROM app.platform_role_assignments
+			WHERE user_id = $1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
+		`, in.TargetID).Scan(&targetIsOwner, &targetIsAdmin)
+		if err == nil && targetIsOwner {
+			if lockErr := access.LockPlatformAuthority(ctx, tx, actorID, access.PermissionPlatformOwner); lockErr != nil {
+				err = errors.New("only a platform owner can suspend a platform owner account")
+			}
+		} else if err == nil && targetIsAdmin {
+			if lockErr := access.LockPlatformAuthority(ctx, tx, actorID, access.PermissionBreakGlass); lockErr != nil {
+				err = errors.New("break-glass authority is required to suspend an administrator account")
+			}
+		}
+		if err != nil {
+			break
+		}
 		var old string
 		err = tx.QueryRow(ctx, `UPDATE app.users SET status='suspended',version=version+1 WHERE id=$1::uuid AND version=$2 AND status='active' RETURNING 'active'`, in.TargetID, in.ExpectedVersion).Scan(&old)
 		if err == nil {

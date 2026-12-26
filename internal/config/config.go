@@ -626,8 +626,13 @@ func (c Config) Validate() error {
 		}
 
 		if c.RealIdentity {
-			if c.IdentityAdapter == "mono" && !strings.HasPrefix(c.IdentityProviderToken, "live_sk_") {
-				return errors.New("production Mono lookup requires a live secret key")
+			if c.IdentityAdapter == "mono" {
+				if !strings.HasPrefix(c.IdentityProviderToken, "live_sk_") {
+					return errors.New("production Mono lookup requires a live secret key")
+				}
+				if strings.TrimRight(strings.TrimSpace(c.IdentityProviderEndpoint), "/") != "https://api.withmono.com" {
+					return errors.New("production Mono identity endpoint must be https://api.withmono.com")
+				}
 			}
 			if strings.TrimSpace(c.IdentityProvider) == "" || strings.Contains(strings.ToLower(c.IdentityProvider), "mock") || strings.TrimSpace(c.IdentityProviderEndpoint) == "" || strings.TrimSpace(c.IdentityProviderToken) == "" || (c.IdentityAdapter != "mono" && strings.TrimSpace(c.IdentityWebhookSecret) == "") {
 				return errors.New("FEATURE_REAL_IDENTITY requires a certified IDENTITY_PROVIDER and its endpoint, token, and webhook secret")

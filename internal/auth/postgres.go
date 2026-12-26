@@ -629,19 +629,26 @@ func (s *PostgresStore) StepUpSession(token, code string) (Session, string, erro
 }
 
 func (s *PostgresStore) IsMFAEnrolled(userID string) bool {
+	enrolled, err := s.IsMFAEnrolledErr(userID)
+	return err == nil && enrolled
+}
+
+func (s *PostgresStore) IsMFAEnrolledErr(userID string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	tx, err := s.beginUserTx(ctx, userID)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var enrolled bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM app.mfa_methods WHERE user_id = $1 AND method_type = 'totp' AND verified_at IS NOT NULL AND revoked_at IS NULL)`, userID).Scan(&enrolled); err != nil {
-		return false
+		return false, err
 	}
-	_ = tx.Commit(ctx)
-	return enrolled
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return enrolled, nil
 }
 
 func (s *PostgresStore) beginUserTx(ctx context.Context, userID string) (pgx.Tx, error) {

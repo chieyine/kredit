@@ -169,7 +169,17 @@ func (s *Server) verifyTOTP(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	wasEnrolled := s.runtime.Auth.IsMFAEnrolled(user.ID)
+	var wasEnrolled bool
+	if checker, ok := s.runtime.Auth.(interface{ IsMFAEnrolledErr(string) (bool, error) }); ok {
+		var err error
+		wasEnrolled, err = checker.IsMFAEnrolledErr(user.ID)
+		if err != nil {
+			writeProblem(w, http.StatusServiceUnavailable, "mfa_status_unavailable", "We could not verify your sign-in safety status right now. Please try again.")
+			return
+		}
+	} else {
+		wasEnrolled = s.runtime.Auth.IsMFAEnrolled(user.ID)
+	}
 	rotatedSession, rotatedToken, err := s.runtime.Auth.StepUpSession(sessionTokenFromRequest(r), input.Code)
 	if err != nil {
 		if errors.Is(err, auth.ErrMFALocked) {

@@ -7,7 +7,7 @@
 
 ### 1. [CRITICAL] Runtime role kredit_app lacks EXECUTE on collection identity lookup functions used by API paths
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/postgres/roles.sql` grants `EXECUTE` to `kredit_app` alongside `kredit_worker`)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/postgres.go` (lines `480-495`)
 - **Category**: `Security & Auth / Database Permissions`
@@ -47,7 +47,7 @@
 
 ### 5. [HIGH] Demo seed guard relies on defaulted APP_ENV and allows accidental seeding of non-development databases
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`cmd/seed/main.go` checks explicit `APP_ENV=development` before `config.Load()` and binds signal/timeout context)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/seed/main.go` (lines `24-56`)
 - **Category**: `Security & Data Integrity / Operational Safety`
@@ -87,7 +87,7 @@
 
 ### 9. [HIGH] Connector retarget only clears tokenField and carries webhook secrets/API keys to new endpoints
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/config/admin_connections.go` treats `IdentityAdapter` change as `endpointChanged` and clears all `password` fields on retarget)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/config/admin_connections.go` (lines `218-261`)
 - **Category**: `security_authz`
@@ -97,7 +97,7 @@
 
 ### 10. [HIGH] Mono identity and non-active retained Mono endpoints are not pinned to api.withmono.com
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/config/config.go` pins `IdentityProviderEndpoint` to `https://api.withmono.com` when `IdentityAdapter=="mono"`; retained-provider checks remaining)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/config/config.go` (lines `628-643`)
 - **Category**: `security_authz`
@@ -127,7 +127,7 @@
 
 ### 13. [HIGH] DeadLetterHandler logs unredacted errors, drops dead letters on cancelled contexts, and misses cancelled security events
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/jobs/dead_letter.go` persists via `context.WithoutCancel` + 5s timeout and redacts errors in all logs; cancelled security-event sink remaining)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/jobs/dead_letter.go` (lines `24-39`)
 - **Category**: `Security & Reliability`
@@ -137,7 +137,7 @@
 
 ### 14. [HIGH] WebhookProvider allows plaintext HTTP endpoints with Bearer token auth and lacks header-injection checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/mandates/webhook.go` requires HTTPS outside loopback and rejects `\r\n` in bearer tokens)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/mandates/webhook.go` (lines `25-34, 116`)
 - **Category**: `Security & Auth / Transport Security`
@@ -157,7 +157,7 @@
 
 ### 16. [HIGH] suspend_user allows platform_admin to suspend platform_owner accounts or self-suspend
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/platformops/controls.go` rejects self-suspend and requires owner/break-glass authority for owner/admin targets)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/controls.go` (lines `345-354`)
 - **Category**: `security_authz`
@@ -167,7 +167,7 @@
 
 ### 17. [HIGH] Unbounded big.Rat.SetString in bankdebit.Kobo allows OOM/CPU DoS via JSON scientific notation and accepts fractions
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/providers/bankdebit/money.go` parses strict decimal grammar into `int64` with overflow checks and adversarial tests)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/money.go` (lines `12-22`)
 - **Category**: `Reliability & Security (DoS / Input Validation)`
@@ -177,7 +177,7 @@
 
 ### 18. [HIGH] Ignored crypto/rand.Read errors yield predictable all-zero recovery tokens and backup codes
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/usercontrol/store.go` propagates `crypto/rand.Read` errors from all three random helpers)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/usercontrol/store.go` (lines `904-911`)
 - **Category**: `Cryptography & Randomness`
@@ -187,7 +187,7 @@
 
 ### 19. [HIGH] verifyTOTP revokes all recovery codes if error-swallowing IsMFAEnrolled transiently fails
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/auth/postgres.go` + `internal/web/auth_handlers.go` fail closed on `IsMFAEnrolledErr` before rotating/regenerating recovery codes)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/auth_handlers.go` (lines `165-193`)
 - **Category**: `Security & Auth / Reliability`
@@ -217,7 +217,7 @@
 
 ### 22. [HIGH] Account-recovery cooling-off (SensitiveActionsBlocked) is bypassed on platform operations and non-org sensitive mutations
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/platform_operations_handlers.go` enforces `SensitiveActionsBlocked` on all mutating platform ops; user-scoped routes remaining)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/platform_operations_handlers.go` (lines `29-78`)
 - **Category**: `Security & Auth`

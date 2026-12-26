@@ -228,6 +228,18 @@ func PrepareConnectionUpdate(ctx context.Context, base Config, settings platform
 				endpointChanged = true
 			}
 		}
+		if key == "integrations.runtime.identity" {
+			var adapter, oldAdapter string
+			_ = json.Unmarshal(values["IdentityAdapter"], &adapter)
+			if previous["IdentityAdapter"] != nil {
+				_ = json.Unmarshal(previous["IdentityAdapter"], &oldAdapter)
+			} else {
+				oldAdapter = base.IdentityAdapter
+			}
+			if adapter != oldAdapter {
+				endpointChanged = true
+			}
+		}
 		if key == "integrations.runtime.storage" && endpointChanged {
 			var accessKey string
 			_ = json.Unmarshal(values["ObjectStorageAccessKey"], &accessKey)
@@ -248,9 +260,10 @@ func PrepareConnectionUpdate(ctx context.Context, base Config, settings platform
 		if value != "" || clearCredentials {
 			continue
 		}
-		// A disabled retarget must not carry the old recipient's access token
-		// into storage, where a later enable could otherwise reuse it silently.
-		if field.Key == tokenField && endpointChanged {
+		// A disabled retarget must not carry the old recipient's credentials
+		// (access token, webhook secret, or API key) into storage, where a later
+		// enable could otherwise reuse them silently against a different host.
+		if endpointChanged {
 			continue
 		}
 		if saved, ok := previous[field.Key]; ok {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"kredit/internal/platform/logging"
 
@@ -22,14 +23,17 @@ func NewDeadLetterHandler(pool *pgxpool.Pool, logger *slog.Logger) *DeadLetterHa
 }
 
 func (h *DeadLetterHandler) HandleError(ctx context.Context, job *rivertype.JobRow, err error) *river.ErrorHandlerResult {
+	redactedErr := logging.Redact(fmt.Sprint(err))
 	if h != nil && h.pool != nil && job != nil && job.Attempt >= job.MaxAttempts {
-		_, insertErr := h.pool.Exec(ctx, `INSERT INTO app.job_dead_letters (river_job_id, job_kind, queue, encoded_args, error, attempts) VALUES ($1,$2,$3,$4::jsonb,$5,$6) ON CONFLICT (river_job_id) DO UPDATE SET error = EXCLUDED.error, attempts = EXCLUDED.attempts`, job.ID, job.Kind, job.Queue, string(job.EncodedArgs), logging.Redact(fmt.Sprint(err)), job.Attempt)
+		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, insertErr := h.pool.Exec(persistCtx, `INSERT INTO app.job_dead_letters (river_job_id, job_kind, queue, encoded_args, error, attempts) VALUES ($1,$2,$3,$4::jsonb,$5,$6) ON CONFLICT (river_job_id) DO UPDATE SET error = EXCLUDED.error, attempts = EXCLUDED.attempts`, job.ID, job.Kind, job.Queue, string(job.EncodedArgs), redactedErr, job.Attempt)
 		if insertErr != nil && h.logger != nil {
-			h.logger.Error("failed to persist job dead letter", "job_id", job.ID, "error", insertErr)
+			h.logger.Error("failed to persist job dead letter", "job_id", job.ID, "error", logging.Redact(fmt.Sprint(insertErr)))
 		}
 	}
 	if h != nil && h.logger != nil && job != nil {
-		h.logger.Error("job failed", "job_id", job.ID, "kind", job.Kind, "queue", job.Queue, "attempt", job.Attempt, "max_attempts", job.MaxAttempts, "error", err)
+		h.logger.Error("job failed", "job_id", job.ID, "kind", job.Kind, "queue", job.Queue, "attempt", job.Attempt, "max_attempts", job.MaxAttempts, "error", redactedErr)
 	}
 	return &river.ErrorHandlerResult{}
 }

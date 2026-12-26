@@ -173,8 +173,8 @@ REVOKE UPDATE, DELETE ON app.collection_notice_acknowledgements FROM kredit_app;
 -- resource and tenant identifiers; financial reads/writes still use RLS.
 GRANT EXECUTE ON FUNCTION app.collection_due_work_page(TEXT,INTEGER) TO kredit_worker;
 GRANT EXECUTE ON FUNCTION app.collection_attempt_work_page(TEXT,INTEGER) TO kredit_worker;
-GRANT EXECUTE ON FUNCTION app.collection_identity_by_attempt(UUID) TO kredit_worker;
-GRANT EXECUTE ON FUNCTION app.collection_identity_by_external(TEXT) TO kredit_worker;
+GRANT EXECUTE ON FUNCTION app.collection_identity_by_attempt(UUID) TO kredit_app, kredit_worker;
+GRANT EXECUTE ON FUNCTION app.collection_identity_by_external(TEXT) TO kredit_app, kredit_worker;
 GRANT EXECUTE ON FUNCTION app.collection_attempt_identity_by_external(TEXT) TO kredit_worker;
 GRANT EXECUTE ON FUNCTION app.enqueue_pre_debit_notices() TO kredit_worker;
 GRANT EXECUTE ON FUNCTION app.enqueue_due_payment_notices(INTEGER) TO kredit_worker;

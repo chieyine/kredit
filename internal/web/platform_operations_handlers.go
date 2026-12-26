@@ -73,8 +73,15 @@ func (s *Server) requirePlatformAccess(w http.ResponseWriter, r *http.Request, p
 	// rather than load-bearing, and closes the two that did not. Reads keep the
 	// AAL2 requirement only, so an operator can work through the console
 	// without re-authenticating every fifteen minutes.
-	if r.Method != http.MethodGet && r.Method != http.MethodHead && !s.requireFreshMFA(w, session) {
-		return auth.Session{}, auth.User{}, "", false
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if s.runtime.UserControl != nil && s.runtime.UserControl.SensitiveActionsBlocked(r.Context(), user.ID) {
+			s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, Action: "authorization.recovery_cooling_off", ResourceType: "platform_operations", Outcome: "denied", Severity: "warning", RequestID: requestIDFromContext(r.Context())})
+			writeProblem(w, http.StatusLocked, "recovery_cooling_off", "Sensitive financial and administrative changes are blocked during account-recovery cooling-off.")
+			return auth.Session{}, auth.User{}, "", false
+		}
+		if !s.requireFreshMFA(w, session) {
+			return auth.Session{}, auth.User{}, "", false
+		}
 	}
 	*r = *r.WithContext(db.WithTenantContext(r.Context(), user.ID, ""))
 	return session, user, selected, true

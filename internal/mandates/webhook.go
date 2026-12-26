@@ -24,10 +24,16 @@ type WebhookProvider struct {
 
 func NewWebhookProvider(name, endpoint, token string) (*WebhookProvider, error) {
 	parsed, err := url.Parse(endpoint)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, errors.New("valid mandate connector endpoint is required")
 	}
-	if name == "" || strings.Contains(strings.ToLower(name), "mock") || token == "" {
+	if parsed.Scheme != "https" {
+		host := strings.ToLower(parsed.Hostname())
+		if parsed.Scheme != "http" || (host != "localhost" && host != "127.0.0.1" && host != "::1") {
+			return nil, errors.New("mandate connector endpoint must use HTTPS")
+		}
+	}
+	if name == "" || strings.Contains(strings.ToLower(name), "mock") || token == "" || strings.ContainsAny(token, "\r\n") {
 		return nil, errors.New("certified mandate provider and token are required")
 	}
 	return &WebhookProvider{name: name, endpoint: strings.TrimRight(endpoint, "/"), token: token, client: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil

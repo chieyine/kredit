@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"kredit/internal/access"
 	"kredit/internal/auth"
 	"kredit/internal/db"
@@ -122,7 +123,11 @@ func (s *Store) GenerateRecoveryCodes(ctx context.Context, userID string) ([]str
 	}
 	codes := make([]string, 10)
 	for i := range codes {
-		codes[i] = randomReadableCode()
+		code, err := randomReadableCode()
+		if err != nil {
+			return nil, fmt.Errorf("generate recovery code: %w", err)
+		}
+		codes[i] = code
 	}
 	if s.pool != nil {
 		tx, err := s.pool.Begin(ctx)
@@ -245,7 +250,10 @@ func (s *Store) RequestRecovery(ctx context.Context, identifier, channel, finger
 			return "", nil
 		}
 	}
-	id := randomID()
+	id, err := randomID()
+	if err != nil {
+		return "", fmt.Errorf("generate recovery id: %w", err)
+	}
 	now := s.now()
 	s.recoveries[id] = &RecoveryRequest{ID: id, TargetUserID: userID, State: RecoveryPendingVerification, RequestedChannel: channel, RiskFacts: map[string]string{"request_channel": channel}, ExpiresAt: now.Add(7 * 24 * time.Hour), Version: 1, CreatedAt: now}
 	s.evidence[id] = map[string]bool{}
@@ -366,7 +374,10 @@ func (s *Store) ReviewRecovery(ctx context.Context, requestID, reviewerID, decis
 		state = RecoveryCoolingOff
 		t := s.now().Add(24 * time.Hour)
 		until = &t
-		token = randomToken()
+		token, err = randomToken()
+		if err != nil {
+			return RecoveryRequest{}, "", fmt.Errorf("generate recovery token: %w", err)
+		}
 		if err := s.SendRecoveryInstructions(ctx, r, token); err != nil {
 			return RecoveryRequest{}, "", err
 		}
@@ -403,7 +414,11 @@ func (s *Store) reviewRecoveryMemory(ctx context.Context, id, reviewer, decision
 		if !s.now().Add(24 * time.Hour).Before(r.ExpiresAt) {
 			return RecoveryRequest{}, "", errors.New("recovery expires before cooling off completes; reject it and request a new recovery")
 		}
-		token = randomToken()
+		var err error
+		token, err = randomToken()
+		if err != nil {
+			return RecoveryRequest{}, "", fmt.Errorf("generate recovery token: %w", err)
+		}
 		if err := s.SendRecoveryInstructions(ctx, *r, token); err != nil {
 			return RecoveryRequest{}, "", err
 		}
@@ -609,7 +624,10 @@ func (s *Store) CreatePrivacyRequest(ctx context.Context, userID, orgID, kind, d
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id := randomID()
+	id, err := randomID()
+	if err != nil {
+		return PrivacyRequest{}, fmt.Errorf("generate privacy request id: %w", err)
+	}
 	r := &PrivacyRequest{ID: id, RequesterUserID: userID, OrganizationID: orgID, RequestType: kind, State: "IN_REVIEW", IdentityVerified: now, DueAt: now.Add(30 * 24 * time.Hour), Details: details, Version: 1, CreatedAt: now}
 	s.privacy[id] = r
 	return *r, nil
@@ -901,13 +919,27 @@ func nullableDigest(s *Store, v string) any {
 	return s.digest(v)
 }
 func jsonBytes(v any) []byte { b, _ := json.Marshal(v); return b }
-func randomID() string       { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
-func randomToken() string    { b := make([]byte, 32); _, _ = rand.Read(b); return hex.EncodeToString(b) }
-func randomReadableCode() string {
+func randomID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+func randomToken() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+func randomReadableCode() (string, error) {
 	b := make([]byte, 8)
-	_, _ = rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
 	h := strings.ToUpper(hex.EncodeToString(b))
-	return h[:4] + "-" + h[4:8] + "-" + h[8:12]
+	return h[:4] + "-" + h[4:8] + "-" + h[8:12], nil
 }
 
 type rowQuerier interface {
