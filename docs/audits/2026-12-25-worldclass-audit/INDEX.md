@@ -58,12 +58,12 @@ See [baseline-checks.md](baseline-checks.md) for full details.
 - [x] `24_scripts_all` (69/69 files, 4,674 lines) — 30 findings (`C=0 H=5 M=14 L=11`) — [md](shards/24_scripts_all.md) / [json](shards/24_scripts_all.json)
 
 ### Wave 4 — Frontend SvelteKit & OpenAPI
-- [ ] `16_web_core_and_lib_1` (75 files, 13,470 lines) — pending
-- [ ] `17_web_lib_2` (50 files, 4,727 lines) — pending
-- [ ] `18_web_routes_public_auth_admin` (106 files, 16,907 lines) — pending
-- [ ] `19_web_routes_workspace_1` (18 files, 4,818 lines) — pending
-- [ ] `20_web_routes_workspace_2` (19 files, 5,536 lines) — pending
-- [ ] `22_api_openapi` (4 files, 11,760 lines) — pending
+- [x] `16_web_core_and_lib_1` (75/75 files, 13,470 lines) — 23 findings (`C=0 H=2 M=10 L=11`) — [md](shards/16_web_core_and_lib_1.md) / [json](shards/16_web_core_and_lib_1.json)
+- [x] `17_web_lib_2` (50/50 files, 4,727 lines) — 21 findings (`C=0 H=1 M=10 L=10`) — [md](shards/17_web_lib_2.md) / [json](shards/17_web_lib_2.json)
+- [x] `18_web_routes_public_auth_admin` (106/106 files, 16,907 lines) — 6 findings (`C=0 H=0 M=3 L=3`) — [md](shards/18_web_routes_public_auth_admin.md) / [json](shards/18_web_routes_public_auth_admin.json)
+- [x] `19_web_routes_workspace_1` (18/18 files, 4,818 lines) — 18 findings (`C=0 H=3 M=13 L=2`) — [md](shards/19_web_routes_workspace_1.md) / [json](shards/19_web_routes_workspace_1.json)
+- [x] `20_web_routes_workspace_2` (19/19 files, 5,536 lines) — 5 findings (`C=0 H=0 M=2 L=3`) — [md](shards/20_web_routes_workspace_2.md) / [json](shards/20_web_routes_workspace_2.json)
+- [x] `22_api_openapi` (4/4 files, 11,760 lines) — 7 findings (`C=0 H=2 M=4 L=1`) — [md](shards/22_api_openapi.md) / [json](shards/22_api_openapi.json)
 
 ### Wave 5 — Tests, Comms/Misc & Documentation
 - [ ] `04_internal_web_tests` (38 files, 3,587 lines) — pending

@@ -1,0 +1,225 @@
+{
+  "files_inspected_count": 50,
+  "findings": [
+    {
+      "category": "Financial & Ledger Correctness",
+      "evidence": "In scheduleTerms(), line 45 returns `schedule_count: options.scheduleType === 'one_time' ? 1 : options.count`. When `options.scheduleType === 'custom'`, it sends `options.count` (default `2`, or a stale value previously entered under 'equal') instead of `custom.length`. On the backend, internal/credit/store.go line 385 seals `r.ScheduleCount` directly into `agreementCanonical` JSON and its cryptographic hash.",
+      "file": "web/src/lib/sale-options.ts",
+      "impact": "A custom credit sale with e.g. 4 or 12 instalments is sealed into the immutable agreement record with the wrong `schedule_count` (e.g. `2`), creating an internal contradiction between `schedule_count` and `custom_schedule_items` in the signed agreement artifact.",
+      "lines": "43-49",
+      "recommendation": "Set `schedule_count: options.scheduleType === 'one_time' ? 1 : options.scheduleType === 'custom' ? custom.length : options.count` and normalize `schedule_cadence` explicitly for each schedule type. Also validate in Go's `validateScheduleTerms` that `count == len(custom)` when `scheduleType == \"custom\"` and non-zero.",
+      "severity": "high",
+      "title": "Custom payment schedules seal the wrong schedule_count into the canonical agreement"
+    },
+    {
+      "category": "Compliance / Product Contradiction",
+      "evidence": "web/src/lib/website-defaults.json lines 29 and 69 state: \"Only your own staff, and the two businesses on each sale, can see it.\" and \"Your staff see what their role allows, and each customer sees only the sales they are part of.\" By contrast, web/src/lib/legal-defaults.json line 17 (Terms of service) explicitly states: \"One person manages each business account. The owner is responsible for its activity and must keep sign-in details private.\" and web/src/lib/product-language.ts defines only OWNER and REMOVED roles.",
+      "file": "web/src/lib/website-defaults.json",
+      "impact": "The live default FAQ misleads business customers into expecting role-based multi-staff accounts when the contractual terms and solo-owner architecture restrict each business account to a single owner, creating a legal/support/account-sharing risk (owners sharing credentials with staff).",
+      "lines": "29, 69",
+      "recommendation": "Update both FAQ entries in website-defaults.json to accurately reflect the solo-owner model (one owner per business account) and keep the FAQ wording aligned with legal-defaults.json.",
+      "severity": "medium",
+      "title": "Default FAQ claims role-based staff access, contradicting Terms of Service solo-owner model"
+    },
+    {
+      "category": "Reliability & Concurrency / UX",
+      "evidence": "In SellerSettlements.svelte: `choose(p)` (line 78) sets `selected = p`, creates a fresh `MutationIntent`, sets `unconfirmed = intent.unresolved`, and clears all form inputs (`amount`, `reference`, `at`, `evidence`, `direction`). On line 205, the Cancel button has `disabled={busy || unconfirmed}`, and on line 176 every other payout's action button has `disabled={busy || unconfirmed}`. There is no escape or explicit reconciliation-dismiss control.",
+      "file": "web/src/lib/components/SellerSettlements.svelte",
+      "impact": "If an admin receives an unconfirmed response, refreshes or navigates away, and later clicks the same settlement row, the form opens blank with Cancel and all other rows permanently disabled. The admin is locked in the form unless they can re-type the exact original payload byte-for-byte or manually clear sessionStorage.",
+      "lines": "78-92, 176-178, 205",
+      "recommendation": "Allow cancelling/leaving the form even when `unconfirmed` is true (keeping the persisted `MutationIntent` intact for that payout so it cannot be silently overwritten), and display a clear warning banner on that row indicating an unresolved submission exists with a link/action to inspect settlement history before clearing.",
+      "severity": "medium",
+      "title": "Unconfirmed seller settlement intent traps admin in a blank form with Cancel disabled"
+    },
+    {
+      "category": "Reliability & Concurrency",
+      "evidence": "`load()` (line 41) has no AbortController or LatestRequest guard, and line 140 uses `onMount(load)` with no reactive reload when `organizationID` or `admin` props change.",
+      "file": "web/src/lib/components/SellerSettlements.svelte",
+      "impact": "Rapid Refresh clicks or slow responses can overwrite newer settlement state with stale responses (showing outdated paid/outstanding totals). If a parent route ever updates `organizationID` without remounting the component, it continues displaying the previous tenant's settlements.",
+      "lines": "41-77, 140",
+      "recommendation": "Use `LatestRequest` from `$lib/api/reliable` to cancel/ignore superseded `load()` calls and cancel on destroy, and reload via `$effect` keyed on `organizationID` and `admin`.",
+      "severity": "medium",
+      "title": "SellerSettlements load() lacks stale-response guarding and prop-change reloading"
+    },
+    {
+      "category": "Security & Auth / Config Hardening",
+      "evidence": "Line 27 checks `['localhost', '127.0.0.1', '::1'].includes(apiURL.hostname)`. Verified with Node's `URL`: `new URL('http://[::1]:8080').hostname` returns `'[::1]'` (with brackets), `127.0.0.2` returns `'127.0.0.2'`, `0.0.0.0` returns `'0.0.0.0'`, and `'localhost.'` returns `'localhost.'`. Line 13 checks `env.FRONTEND_PROXY_SIGNING_KEY.length < 32` without `.trim()`.",
+      "file": "web/src/lib/server/legal-config.ts",
+      "impact": "Loopback IPv6 (`[::1]`), `127.x.x.x`, `0.0.0.0`, and trailing-dot `localhost.` bypass the production `API_INTERNAL_URL` guard, and a whitespace-only signing key of 32+ spaces passes the production `FRONTEND_PROXY_SIGNING_KEY` check.",
+      "lines": "13-15, 27-29",
+      "recommendation": "Trim `FRONTEND_PROXY_SIGNING_KEY` before checking length (and check trimmed value non-empty), strip IPv6 brackets and trailing dots from `apiURL.hostname`, and reject `localhost`, `::1`, `::`, `0.0.0.0`, and the entire `127.0.0.0/8` range.",
+      "severity": "medium",
+      "title": "Production API_INTERNAL_URL loopback check is bypassed by IPv6 brackets, 127.0.0.2, 0.0.0.0, and localhost."
+    },
+    {
+      "category": "Security & Auth / Caching",
+      "evidence": "Line 39-44 marks a response private only when `path === null || PRIVATE_PAGE.test(path) || hasSessionCookie || response.status >= 400 || (method !== 'GET' && method !== 'HEAD') || response.headers.has('set-cookie')`. Status codes `300..399` are not treated as private.",
+      "file": "web/src/lib/server/page-cache.ts",
+      "impact": "A dynamic 3xx redirect (e.g., 302/303/307) returned on a public path without `Set-Cookie` or an explicit `Cache-Control` header receives `public, max-age=0, s-maxage=300, stale-while-revalidate=86400`, allowing CDNs to cache temporary or conditional redirects for up to 24 hours stale.",
+      "lines": "39-52",
+      "recommendation": "Change `response.status >= 400` to `response.status >= 300` (or explicitly exclude only 301/308 if intended to be cacheable), so dynamic 302/303/307 redirects are never cached publicly by default.",
+      "severity": "medium",
+      "title": "applyPageCachePolicy caches dynamic 3xx redirects with public s-maxage/SWR headers"
+    },
+    {
+      "category": "Reliability & Financial Safety",
+      "evidence": "`Mutation.pending` (line 234) is stored only in memory as a single slot across all URLs, while each `MutationIntent` persists its unresolved idempotency key and payload hash in `sessionStorage`. After a page reload, `pending` is `null` so `retry()` always throws \"Re-enter the original details\", and calling `send()` with edited inputs on the same URL hits a persisted fingerprint conflict in `MutationIntent`.",
+      "file": "web/src/lib/consumer.ts",
+      "impact": "Consumers or sellers handling an unconfirmed consumer-sale mutation across a page reload cannot reliably retry or recover the pending action from the `Mutation` helper alone.",
+      "lines": "232-259",
+      "recommendation": "Expose per-URL unresolved state (`hasUnresolved(url)`, `recoveryReference(url)`) from `Mutation` backed by `MutationIntent`, and handle per-URL pending tracking cleanly instead of a single in-memory `pending` slot.",
+      "severity": "medium",
+      "title": "Consumer Mutation class tracks pending state only in memory with a single global slot"
+    },
+    {
+      "category": "Financial & Data Integrity",
+      "evidence": "`purchase()` (line 124) validates `terms.total_kobo`, `terms.schedule`, `schedule_progress`, and top-level aggregate kobo fields, but does not validate `terms.deposit_kobo`, `terms.quantity`, `terms.count`, `terms.threshold_percent`, `terms.delivery_days`, `r.agreement_hash`, `r.role`, or `r.buyer_user_id`.",
+      "file": "web/src/lib/consumer.ts",
+      "impact": "Malformed or truncated `deposit_kobo` or contractual term fields pass runtime verification silently and flow into consumer UI displays, violating the module's fail-closed contract for verified financial responses.",
+      "lines": "124-163",
+      "recommendation": "Validate `validAmount(terms.deposit_kobo)`, positive safe integer checks for `quantity`/`count`/`delivery_days`, `threshold_percent` bounds (0-100), and string checks for `agreement_hash`, `role`, and `buyer_user_id` inside `purchase()`.",
+      "severity": "medium",
+      "title": "purchase() decoder skips validation of deposit_kobo and key contractual term fields"
+    },
+    {
+      "category": "Reliability & Error Handling",
+      "evidence": "In `InvoiceUpload.upload()`, line 66 computes `const key = `${user}:${organization}:${hash}`` (content SHA-256 only), and passes `${user}:${organization}:invoice:${hash}` as the `MutationIntent` scope while including `file_name: file.name` in the request body hashed by `MutationIntent`. It also reads the file twice via `file.arrayBuffer()` and `FileReader.readAsDataURL(file)`.",
+      "file": "web/src/lib/sale-options.ts",
+      "impact": "Re-uploading the exact same invoice bytes with a renamed file in the same session collides on the `MutationIntent` storage key and fails with a payload fingerprint mismatch, blocking the upload until sessionStorage is cleared. Double-reading wastes memory on mobile devices up to 2 MB x 2.",
+      "lines": "53-96",
+      "recommendation": "Read `file.arrayBuffer()` once and base64-encode the buffer directly (avoiding `FileReader`), and key the `MutationIntent` consistently with the upload identity (or return the cached confirmed upload result by hash without re-sending).",
+      "severity": "medium",
+      "title": "InvoiceUpload collides on renamed identical files and reads invoice bytes twice"
+    },
+    {
+      "category": "Reliability & Content Availability",
+      "evidence": "In `loadGuides()`, lines 16-51 map over every article and throw inside `result.map(...)` when any single publication is malformed or missing `guide`/`sections`. Line 53 catches the error and discards the entire `result` array. Line 47 initializes `related` titles to `''` and leaves them empty if a related slug is missing from `published`.",
+      "file": "web/src/lib/server/guides.ts",
+      "impact": "A single corrupted or partially migrated guide publication silently reverts every published guide on the site back to the hardcoded defaults. Unknown related slugs render links with blank titles.",
+      "lines": "16-55",
+      "recommendation": "Validate and override each guide inside its own per-article `try/catch` so one bad publication falls back only that guide, and filter out `related` entries whose slug is not present in `published`.",
+      "severity": "medium",
+      "title": "One malformed guide publication drops all published guides back to static defaults"
+    },
+    {
+      "category": "UX / Workflow Correctness",
+      "evidence": "`saleNextStep()` (lines 4-91) omits active lifecycle states defined in `product-language.ts`, including `RECEIPT_ISSUE_REPORTED`, `BUYER_CONFIRMED`, `ACTIVATED`, `SUSPENDED`, `COMPLETED`, `PAID`, `OVERDUE`, and `EXPIRED`. Also line 84 uses `steps[state]` on a plain object without `Object.hasOwn`.",
+      "file": "web/src/lib/sale-progress.ts",
+      "impact": "Valid workflow states such as `RECEIPT_ISSUE_REPORTED` or `OVERDUE` (when `outstanding_kobo !== '0'`) fall through to the generic fallback (\"Support: Check the current sale record\"), misleading buyers and sellers about their next action. A prototype key like `constructor` returns `Object` instead of the fallback.",
+      "lines": "4-91",
+      "recommendation": "Add explicit guidance entries for `RECEIPT_ISSUE_REPORTED`, `BUYER_CONFIRMED`, `ACTIVATED`, `SUSPENDED`, `COMPLETED`, `PAID`, `OVERDUE`, and `EXPIRED`, and guard lookup with `Object.hasOwn(steps, state)`.",
+      "severity": "medium",
+      "title": "saleNextStep() lacks several valid sale lifecycle states and uses unguarded object lookup"
+    },
+    {
+      "category": "Security & Error Handling / UX",
+      "evidence": "In `VerifyIdentity.svelte` line 21, `catch (e) { message = String(e); }` renders the raw error string (e.g., `Error: ...`) directly to the user instead of routing through `errorText` or `publicError`.",
+      "file": "web/src/lib/components/VerifyIdentity.svelte",
+      "impact": "Unexpected runtime, browser, or network errors are displayed verbatim with JS `Error:` prefixes rather than safe, user-friendly guidance.",
+      "lines": "21-22",
+      "recommendation": "Import `publicError` from `$lib/api/reliable` and replace `message = String(e)` with `message = publicError(e, 'We could not confirm your identity. Try again.')` (preserving specific `UserFacingError` messages).",
+      "severity": "low",
+      "title": "VerifyIdentity renders raw String(e) error messages to users"
+    },
+    {
+      "category": "UX / Error Handling",
+      "evidence": "`requestedWorkspace()` line 13 throws a plain `Error('This business is not available in your account.')` rather than `UserFacingError`. In `WorkspacePage.svelte` line 137, `publicError(cause, ...)` ignores plain `Error` instances and returns a generic connection error.",
+      "file": "web/src/lib/workspace-context.ts",
+      "impact": "Visiting a workspace URL with an unauthorized or stale `?organization=` ID displays \"We could not check ... Check your connection and try again.\" instead of telling the user that the business is unavailable in their account.",
+      "lines": "10-15",
+      "recommendation": "Throw `UserFacingError` (from `$lib/api/reliable`) in `requestedWorkspace()` so `publicError()` surfaces the exact message to the user.",
+      "severity": "low",
+      "title": "requestedWorkspace throws plain Error masked by publicError as a connection failure"
+    },
+    {
+      "category": "Reliability & Concurrency",
+      "evidence": "In `openInvoice()`, line 43 executes `opening = false;` unconditionally inside `finally` without checking `if (request.current())`.",
+      "file": "web/src/lib/components/SaleOverview.svelte",
+      "impact": "If a newer invoice download request begins before an earlier one finishes (e.g., component state change/re-invocation), the superseded request resets the `opening` lock prematurely.",
+      "lines": "39-44",
+      "recommendation": "Guard with `if (request.current()) opening = false;` inside `finally` to match the `request.current()` checks in `try` and `catch`.",
+      "severity": "low",
+      "title": "SaleOverview openInvoice resets opening state without checking request.current()"
+    },
+    {
+      "category": "Data Validation & Schema Strictness",
+      "evidence": "`validFeeTerms()` (lines 3-16) does not check `policy_revision` (integer >= 0) and rejects `\"min_fee_kobo\": null` because `exactKobo(null)` returns `null`.",
+      "file": "web/src/lib/fee-terms.ts",
+      "impact": "A malformed `policy_revision` passes validation silently, and any backend/serializer emitting an explicit `null` for optional `min_fee_kobo` would cause `validFeeTerms` to return `false` and block fee disclosure and sale acceptance.",
+      "lines": "3-16",
+      "recommendation": "Allow `item.min_fee_kobo === null || item.min_fee_kobo === undefined` (treating `null` as `0n`) and verify `Number.isInteger(item.policy_revision) && item.policy_revision >= 0` when present.",
+      "severity": "low",
+      "title": "validFeeTerms omits policy_revision check and rejects null min_fee_kobo"
+    },
+    {
+      "category": "Data Validation & Schema Strictness",
+      "evidence": "`drawdown()` validates `principal_kobo` with `kobo()`, `legal_versions`, `fee_terms`, and `grace_hours`, but does not validate `row.outstanding_kobo` when present.",
+      "file": "web/src/lib/trade-line-records.ts",
+      "impact": "A malformed `outstanding_kobo` value (negative number, float, or non-numeric string) passes decoding silently into trade-line statements.",
+      "lines": "64-86",
+      "recommendation": "Add `if (row.outstanding_kobo != null) kobo(row.outstanding_kobo);` inside `drawdown()`.",
+      "severity": "low",
+      "title": "drawdown() decoder does not validate optional outstanding_kobo"
+    },
+    {
+      "category": "Data Validation & Schema Strictness",
+      "evidence": "`saleView()` silently falls back on invalid types: `grace_hours: typeof row.grace_hours === 'number' ? row.grace_hours : 0` (no `Number.isInteger` or `>= 0` check) and `schedule_count: typeof row.schedule_count === 'number' ? row.schedule_count : 1`.",
+      "file": "web/src/lib/records.ts",
+      "impact": "NaN, negative, or fractional values for `grace_hours` and `schedule_count` pass through without failing validation.",
+      "lines": "123-125",
+      "recommendation": "Validate `Number.isSafeInteger` and bounds (`grace_hours >= 0`, `schedule_count >= 1`) when present.",
+      "severity": "low",
+      "title": "saleView() does not validate integer bounds for grace_hours and schedule_count"
+    },
+    {
+      "category": "Security & Data Hygiene",
+      "evidence": "`decodeWebsiteCopy()` validates known fields and returns `JSON.parse(JSON.stringify(v))` at line 134, preserving arbitrary extra properties on the root copy, sections, guide, and contact objects.",
+      "file": "web/src/lib/website-content.ts",
+      "impact": "Unvalidated extra keys can survive decoding and persist into drafts/publications or client state.",
+      "lines": "134",
+      "recommendation": "Return a freshly constructed allowlisted `WebsiteCopy` object containing only validated fields instead of cloning the raw input object.",
+      "severity": "low",
+      "title": "decodeWebsiteCopy preserves unvalidated extra properties via JSON round-trip"
+    },
+    {
+      "category": "Reliability / Prototype Lookup",
+      "evidence": "`providerName()` indexes plain object `providerNames[key]` with a lowercased input string at line 160 without `Object.hasOwn`. Similarly, `consumer.ts` indexes `words[v]`, `actions[v]`, `events[v]` without `Object.hasOwn`.",
+      "file": "web/src/lib/product-language.ts",
+      "impact": "Strings matching `Object.prototype` keys (such as `\"constructor\"` or `\"toString\"`) return JavaScript functions instead of formatted fallback labels.",
+      "lines": "160",
+      "recommendation": "Use `Object.hasOwn(map, key)` or `new Map(...)` for dynamic label lookups.",
+      "severity": "low",
+      "title": "Unguarded lowercase dictionary lookups can return Object.prototype properties"
+    },
+    {
+      "category": "Accessibility / CSS Hygiene",
+      "evidence": "Multiple CSS declarations contain self-referential or wrong fallbacks: `var(--color-border, var(--color-border))` and `var(--color-muted, var(--color-primary))` in SaleCosts.svelte (lines 41, 55) and SaleProgress.svelte (lines 41-45, 72). In Skeleton.svelte (line 5), `role=\"status\" aria-label=\"Loading\"` wraps `<span class=\"sr-only\">Loading\u2026</span>` (double announcement). In StatusPill.svelte (line 8), `aria-label` is placed on a generic `<span>` with no ARIA role.",
+      "file": "web/src/lib/components/SaleCosts.svelte",
+      "impact": "Dead CSS fallbacks mask missing design tokens (or fall back to `--color-primary` instead of muted text); screen readers may double-announce loading skeletons or ignore `aria-label` on `StatusPill`.",
+      "lines": "41, 55",
+      "recommendation": "Remove self-referential CSS fallbacks and fix muted fallback colors in SaleCosts.svelte and SaleProgress.svelte; drop redundant `aria-label` on Skeleton.svelte's `role=\"status\"` wrapper; replace `aria-label` on StatusPill.svelte with an `.sr-only` prefix (`<span class=\"sr-only\">Status: </span>{label}`).",
+      "severity": "low",
+      "title": "Dead/wrong CSS variable fallbacks and minor ARIA issues in SaleCosts, SaleProgress, Skeleton, and StatusPill"
+    },
+    {
+      "category": "UX / Error Handling",
+      "evidence": "In `ShareActions.svelte` line 20, `catch` reports `\"Sharing was cancelled.\"` for all errors including clipboard permission failures (`NotAllowedError`) in non-HTTPS or restricted contexts. In `SiteFooter.svelte` line 24, `new Date().getFullYear()` runs during SSR and client render. In `SiteHeader.svelte` lines 23-24, `page.url.pathname === href` misses trailing-slash URLs.",
+      "file": "web/src/lib/components/ShareActions.svelte",
+      "impact": "Users whose browser blocks clipboard access are told sharing was cancelled; SiteFooter can trigger a hydration mismatch on Dec 31/Jan 1 UTC boundaries; SiteHeader loses active-page highlighting on trailing-slash paths.",
+      "lines": "20",
+      "recommendation": "Distinguish `AbortError` (\"Sharing was cancelled.\") from other errors (\"Could not share or copy. Copy the link manually.\") in ShareActions.svelte; pass or fix the copyright year consistently in SiteFooter.svelte; normalize trailing slashes when matching active links in SiteHeader.svelte.",
+      "severity": "low",
+      "title": "Minor UX and hydration bugs in ShareActions, SiteFooter, and SiteHeader"
+    }
+  ],
+  "shard": "17_web_lib_2",
+  "summary": "Completed an exhaustive, file-by-file audit of all 50 files in shard `17_web_lib_2` at commit `dfc97d6` (verifying cross-file contracts against `internal/credit/store.go`, `internal/ledger/fee_terms.go`, `internal/web/document_handlers.go`, `internal/web/seller_settlement_handlers.go`, `web/src/hooks.server.ts`, `web/src/routes/workspace/+layout.svelte`, `web/src/lib/api/mutation.ts`, `web/src/lib/api/reliable.ts`, and `web/src/app.css`). Strong security hygiene was observed overall\u2014notably in `proxy-body.ts`, `money.ts` (exact BigInt kobo arithmetic), `financial-copy.ts` (strict hosted URL allowlist), `legal-content.ts`, `seo.ts`, and `workspace-context.ts` fail-closed scoping. The most important verified findings are: (1) `sale-options.ts` sealing a stale/default `schedule_count` into the canonical agreement for custom instalment schedules (High), (2) a direct contradiction between the default FAQ in `website-defaults.json` (\"staff\" role-based access) and the Terms of Service solo-owner model in `legal-defaults.json` (Medium), (3) `SellerSettlements.svelte` trapping admins in a blank un-cancellable form after an unconfirmed submission and lacking stale-response guarding (Medium), (4) `legal-config.ts` loopback bypass via `[::1]`/`127.0.0.2`/`0.0.0.0`/`localhost.` (Medium), (5) `page-cache.ts` caching dynamic 3xx redirects publicly (Medium), and (6) several decoder/recovery/content-resilience gaps in `consumer.ts`, `sale-options.ts`, `server/guides.ts`, and `sale-progress.ts`.",
+  "world_class_recommendations": [
+    "Share generated schema/contract decoders (e.g., via OpenAPI/JSON Schema codegen or Zod/Valibot) between Go API structs and SvelteKit decoders (`consumer.ts`, `records.ts`, `trade-line-records.ts`, `fee-terms.ts`, `purchase-summary.ts`) so field drift, omitted `min_fee_kobo`/`null` mismatches, and partial validation cannot happen.",
+    "Enforce a single source of truth for lifecycle state machines (`product-language.ts`, `sale-progress.ts`, and Go `internal/credit`) with an exhaustive TypeScript `Record<SaleState, NextStep>` check so adding a backend state fails CI until UI labels and next-step guidance are defined.",
+    "Add unit tests in `web/` covering `sale-options.ts` (`custom` schedule `schedule_count`, renamed-file `InvoiceUpload`), `legal-config.ts` (IPv6 bracketed loopback, `127.0.0.2`, `0.0.0.0`, whitespace signing key), `page-cache.ts` (302/303/307 redirects), `server/guides.ts` (single malformed guide isolation), and `SellerSettlements.svelte` (reload with unresolved `MutationIntent`).",
+    "Adopt an explicit `escape/reconcile` UX pattern across all `MutationIntent`-backed forms (starting with `SellerSettlements.svelte` and `consumer.ts`) so unresolved states persist per entity, display clearly in list rows with the recovery reference, never lock the user out of unrelated records, and allow safe dismissal only after explicit confirmation that history was checked.",
+    "Add a CI consistency check that asserts public copy defaults (`website-defaults.json`, `network-content.ts`, decks) do not contradict legal defaults (`legal-defaults.json`) on core invariants such as solo-owner vs multi-staff access and fee ownership.",
+    "Tighten `hostedAuthorizationURL()` in `financial-copy.ts` to match the URL host allowlist to the specific `provider` argument (Mono vs Paystack) for defense-in-depth, and allowlist `decodeWebsiteCopy()` output properties explicitly rather than round-tripping unknown keys."
+  ]
+}

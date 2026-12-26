@@ -1,0 +1,73 @@
+{
+  "files_inspected_count": 106,
+  "findings": [
+    {
+      "category": "Reliability & Concurrency",
+      "evidence": "Line 4 creates a single component-level `const intent = new MutationIntent('admin-controls', '/api/v1/ops/commands')`, which persists its `StoredIntent` under the single `sessionStorage` key `kredit.intent.v1:admin-controls:%2Fapi%2Fv1%2Fops%2Fcommands`. In `MutationIntent.run` (`web/src/lib/api/mutation.ts`), an unconfirmed (`unknown`) outcome leaves `this.saved` in `sessionStorage` and rejects any subsequent call whose payload fingerprint differs.",
+      "file": "web/src/routes/admin/controls/+page.svelte",
+      "impact": "If any protected control command (e.g., suspending one user or retrying one debit) ends with an unconfirmed network/server error, all other protected commands for different targets or actions on `/admin/controls` are blocked in that browser session for 15 minutes (or until `sessionStorage` is cleared), even when an operator switches to an unrelated target.",
+      "lines": "4-92",
+      "recommendation": "Key the `MutationIntent` scope by target identity and command type (e.g., via a `Map<string, MutationIntent>` keyed by `${command_type}:${target_type}:${target_id}`), matching the pattern used in `admin/approvals/+page.svelte` and `admin/reconciliation/+page.svelte`, and surface a clear recovery link when an intent is unresolved.",
+      "severity": "medium",
+      "title": "Single shared MutationIntent key in admin/controls locks out unrelated targets after an unconfirmed command"
+    },
+    {
+      "category": "Frontend / UX / Data Integrity",
+      "evidence": "In `onMount`, `/api/v1/organizations` is decoded with `return { id: text(r.id), name: text(r.trading_name) || text(r.legal_name) };` and any error is swallowed by `.catch(() => {})`. In `web/src/lib/api/reliable.ts`, `text()` throws `RequestError` if the value is not a string (e.g., `null` or `undefined`).",
+      "file": "web/src/routes/buyer-invitations/[token]/+page.svelte",
+      "impact": "If any organization returned by `/api/v1/organizations` has an omitted or `null` `trading_name`, `text(r.trading_name)` throws and the swallowed error silently clears `existingBusinesses` to `[]`, hiding the existing-business selector and forcing an existing owner to create a duplicate business.",
+      "lines": "26-40",
+      "recommendation": "Use `optionalText(r.trading_name) || text(r.legal_name)` (matching `account/suppliers/+page.svelte` and `admin/organizations/+page.svelte`) so organizations without a trading name decode cleanly.",
+      "severity": "medium",
+      "title": "Strict text(r.trading_name) decoding silently drops existingBusinesses when trading_name is null or omitted"
+    },
+    {
+      "category": "Frontend / UX / Financial Operations",
+      "evidence": "Inside `save()`, `positiveNaira(paid, receipt.outstanding_kobo)` and `actualPaymentTime(receivedAt)` throw plain `Error` instances on invalid amounts or future timestamps, but the `catch (cause)` block calls `publicError(cause, 'The change is unconfirmed. Refresh before trying again.')`, which ignores non-`UserFacingError` messages and returns the generic fallback string.",
+      "file": "web/src/routes/admin/billing/+page.svelte",
+      "impact": "When an admin enters a payment amount exceeding `outstanding_kobo`, a zero/negative amount, or an invalid/future receipt timestamp, the UI displays `\"The change is unconfirmed. Refresh before trying again.\"` instead of the validation reason, misleading the operator into thinking a mutation may have been sent.",
+      "lines": "96-139",
+      "recommendation": "Validate `positiveNaira` and `actualPaymentTime` before calling `intent.run(...)` (or use `errorText(cause, ...)` / `UserFacingError` for client-side validation errors) so validation failures are clearly distinguished from unconfirmed network mutations.",
+      "severity": "medium",
+      "title": "Client-side validation errors in admin/billing are masked as unconfirmed mutations by publicError()"
+    },
+    {
+      "category": "Frontend / UX",
+      "evidence": "`onMount` reads `code = (new URLSearchParams(location.search).get('ref') ?? '').trim()` and unconditionally fetches `/api/v1/dsa/code/` + `encodeURIComponent(code)`, then assigns `name = String(record(v).name)`.",
+      "file": "web/src/routes/join/+page.svelte",
+      "impact": "Visiting `/join` without a `ref` query parameter issues a pointless request to `/api/v1/dsa/code/`, and if the response object omits `name`, `String(record(v).name)` renders `\"undefined invited you.\"` instead of treating the response as incomplete.",
+      "lines": "8-16",
+      "recommendation": "Check `if (!code)` before calling `read(...)` to immediately set the unavailable-link error, and decode `name` with `text(record(v).name)` from `$lib/api/reliable` so missing/non-string names fail safely.",
+      "severity": "low",
+      "title": "Missing empty-code check and unvalidated String(name) cast in /join referral page"
+    },
+    {
+      "category": "Frontend / Reliability",
+      "evidence": "The `onMount` interval polls `/api/v1/ops/setup` every 15 seconds without an `AbortController` or `LatestRequest` guard, and continues polling even when the document is hidden.",
+      "file": "web/src/routes/admin/setup/+page.svelte",
+      "impact": "Navigating away from `/admin/setup` while a poll request is in flight leaves the fetch uncancelled, and background tabs continue issuing authenticated admin API requests every 15 seconds.",
+      "lines": "134-138",
+      "recommendation": "Use `LatestRequest` with `reads.cancel()` in the `onMount` cleanup and skip polling when `document.visibilityState === 'hidden'`.",
+      "severity": "low",
+      "title": "Uncancelled 15-second background polling in admin/setup"
+    },
+    {
+      "category": "Frontend / UX / Perf",
+      "evidence": "`{#key page.url.pathname}<AuthGate ...>` wraps the entire `PortalNav`, `CommandPalette`, and page content in all three private layouts.",
+      "file": "web/src/routes/admin/+layout.svelte",
+      "impact": "Every intra-portal route change unmounts and remounts `PortalNav`, `CommandPalette`, and `AuthGate`, triggering a fresh `GET /api/v1/me` loading screen on every navigation and discarding transient shell state (e.g., command palette state).",
+      "lines": "76-90",
+      "recommendation": "Keep `AuthGate` and `PortalNav` mounted at the layout level across sub-route transitions (or re-validate `/api/v1/me` in the background on navigation without tearing down the shell), while applying `{#key page.url.pathname}` only to `{@render children()}` if per-page reset is desired. (Same pattern exists in `web/src/routes/account/+layout.svelte` line 13 and `web/src/routes/personal/+layout.svelte` line 14.)",
+      "severity": "low",
+      "title": "Full-shell AuthGate and PortalNav remount on every route change in private layouts"
+    }
+  ],
+  "shard": "18_web_routes_public_auth_admin",
+  "summary": "Completed an exhaustive file-by-file audit of all 106 files in shard `18_web_routes_public_auth_admin` at commit `dfc97d6`. Overall, the routes demonstrate strong security and financial-safety discipline: `jsonLd()` escapes `<` before `{@html}`, `safeNext()` blocks open redirects, `AuthGate` clears `kredit.*` browser storage on 401/sign-out, money inputs use BigInt/integer kobo helpers (`parseNaira`, `exactKobo`, `nairaInput`), and most admin/account mutations use `MutationIntent` with idempotency keys and explicit version checks. Six concrete issues were identified: one `MutationIntent` storage-key collision in `admin/controls/+page.svelte` that can lock out unrelated admin commands after an unconfirmed request, one silent decoding bug in `buyer-invitations/[token]/+page.svelte` when `trading_name` is null/omitted, misleading error messaging on client-side validation failures in `admin/billing/+page.svelte`, missing empty-code/string validation in `join/+page.svelte`, uncancelled background polling in `admin/setup/+page.svelte`, and full-shell remounting on every navigation in private layouts.",
+  "world_class_recommendations": [
+    "Standardize all remaining non-`MutationIntent` admin mutations (`admin/jobs/+page.svelte`, `admin/provider-events/+page.svelte`, `admin/recovery/+page.svelte`, `admin/inbox/+page.svelte`, `admin/website/+page.svelte`, `account/notifications/+page.svelte`) onto `MutationIntent` keyed by resource/target ID so browser reloads or multi-tab retries never lose in-flight idempotency keys.",
+    "Add an explicit client-side validation helper in `admin/billing/+page.svelte` and `admin/approvals/+page.svelte` (matching `admin/disputes/[id]/+page.svelte`) so invalid Naira inputs (`parseNaira(...) < 0` or `positiveNaira(...)` throws) are caught before `MutationIntent.run` and reported as field validation errors rather than unconfirmed-mutation alerts.",
+    "Refactor `admin/+layout.svelte`, `account/+layout.svelte`, and `personal/+layout.svelte` so `AuthGate` and `PortalNav` persist across sub-route navigations without full-shell unmount/remount flashes, using background session checks or SvelteKit `beforeNavigate` hooks.",
+    "Add end-to-end Playwright/Vitest tests covering `buyer-invitations/[token]` with `trading_name: null` organizations, `admin/controls` multi-target recovery after a simulated network timeout, and `admin/billing` validation error paths."
+  ]
+}
