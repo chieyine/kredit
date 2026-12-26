@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"kredit/internal/access"
 	"kredit/internal/db"
 	"kredit/internal/identifier"
 	"kredit/internal/ledger"
@@ -109,12 +110,18 @@ func (s *PostgresStore) Decide(input DecideInput) (Dispute, Decision, error) {
 		return Dispute{}, Decision{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := access.LockPlatformAuthority(ctx, tx, input.ReviewerID, access.PermissionReviewDisputes); err != nil {
+		return Dispute{}, Decision{}, err
+	}
 	dispute, err := scanDispute(tx.QueryRow(ctx, `SELECT id::text,obligation_id::text,supplier_organization_id::text,buyer_user_id::text,opened_by::text,total_disputed_kobo,remaining_disputed_kobo,reason,COALESCE(explanation,''),state,collection_effect,COALESCE(assigned_reviewer::text,''),opened_at,resolved_at FROM app.disputes WHERE id=$1::uuid FOR UPDATE`, input.DisputeID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Dispute{}, Decision{}, errors.New("dispute not found")
 	}
 	if err != nil {
 		return Dispute{}, Decision{}, err
+	}
+	if input.ReviewerID == dispute.OpenedBy || input.ReviewerID == dispute.BuyerUserID {
+		return Dispute{}, Decision{}, errors.New("a reviewer cannot decide a dispute they opened or are party to")
 	}
 	ctx = db.WithTenantContext(ctx, input.ReviewerID, dispute.SupplierOrganizationID)
 	if dispute.State == StateResolved || dispute.State == StateWithdrawn {
@@ -129,8 +136,8 @@ func (s *PostgresStore) Decide(input DecideInput) (Dispute, Decision, error) {
 	if input.AdjustmentKobo > dispute.RemainingDisputedKobo-input.RemainingDisputedKobo {
 		return Dispute{}, Decision{}, errors.New("adjusted principal must be removed from the remaining dispute")
 	}
-	if input.ValidPrincipalKobo < 0 {
-		return Dispute{}, Decision{}, errors.New("valid principal cannot be negative")
+	if input.ValidPrincipalKobo < 0 || input.ValidPrincipalKobo > dispute.TotalDisputedKobo {
+		return Dispute{}, Decision{}, errors.New("valid principal must be within the total disputed amount")
 	}
 	if input.AdjustmentKobo > 0 {
 		if err := applyDisputeAdjustmentTx(ctx, tx, dispute, input.AdjustmentKobo); err != nil {

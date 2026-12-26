@@ -39,6 +39,18 @@ func (s *Server) consumerSales(w http.ResponseWriter, r *http.Request) {
 		if _, _, _, ok = s.requirePlatformAccess(w, r, access.PermissionPlatformOwner); !ok {
 			return
 		}
+	} else if org != "" {
+		perm := access.PermissionReadConsumerSales
+		if r.Method == "POST" {
+			if strings.HasSuffix(r.URL.Path, "/consumer-bank") || id != "" {
+				perm = access.PermissionManageFinancial
+			} else {
+				perm = access.PermissionCreateCredit
+			}
+		}
+		if _, _, _, ok = s.requireOrganizationAccess(w, r, org, perm); !ok {
+			return
+		}
 	}
 	if r.Method == "POST" {
 		if !s.requireCSRF(w, r) {

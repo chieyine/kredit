@@ -506,6 +506,9 @@ func (s *PostgresStore) AddBankAccountReference(userID, ownerType, ownerID strin
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(ownerID) == "" || reference.Provider == "" || reference.ProviderReference == "" {
 		return BankAccountReference{}, errors.New("bank account provider reference is required")
 	}
+	if ownerType != "person" && ownerType != "business" {
+		return BankAccountReference{}, errors.New("invalid bank account owner type")
+	}
 	tx, err := s.beginTx(userID, "")
 	if err != nil {
 		return BankAccountReference{}, err
@@ -513,7 +516,9 @@ func (s *PostgresStore) AddBankAccountReference(userID, ownerType, ownerID strin
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	reference.ID, reference.OwnerType, reference.OwnerID = newUUID(), ownerType, ownerID
 	reference.Active = true
-	reference.OwnershipState = defaultValue(reference.OwnershipState, "pending")
+	// Always start pending; ownership can only become verified through provider evidence.
+	reference.OwnershipState = "pending"
+	reference.AccountNameResult = ""
 	reference.CreatedAt = time.Now().UTC()
 	if err := tx.QueryRow(context.Background(), `INSERT INTO app.bank_account_references (id, owner_type, owner_id, provider, provider_reference, bank_code, masked_account, account_name_result, account_type, ownership_state, active, created_at) VALUES ($1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), NULLIF($9,''), $10, true, $11) RETURNING id::text`, reference.ID, reference.OwnerType, reference.OwnerID, reference.Provider, reference.ProviderReference, reference.BankCode, reference.MaskedAccount, reference.AccountNameResult, reference.AccountType, reference.OwnershipState, reference.CreatedAt).Scan(&reference.ID); err != nil {
 		return BankAccountReference{}, fmt.Errorf("save bank account reference: %w", err)

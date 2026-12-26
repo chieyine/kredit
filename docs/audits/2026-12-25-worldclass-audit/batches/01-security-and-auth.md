@@ -77,7 +77,7 @@
 
 ### 8. [HIGH] AddBankAccountReference trusts caller-supplied OwnershipState and verification fields
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/buyers/postgres.go` forces `OwnershipState = "pending"`, clears `AccountNameResult`, and validates `ownerType`)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `505-524`)
 - **Category**: `Security & Auth / Integrity`
@@ -107,7 +107,7 @@
 
 ### 11. [HIGH] Dispute Decide lacks in-tx authority lock, separation of duties, and outcome/amount bounds
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/disputes/postgres.go` calls `access.LockPlatformAuthority`, blocks self-review by opener/buyer, and bounds `ValidPrincipalKobo <= TotalDisputedKobo`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/disputes/postgres.go` (lines `103-163`)
 - **Category**: `security_authz`
@@ -197,7 +197,7 @@
 
 ### 20. [HIGH] consumerSales bypasses requireOrganizationAccess, skipping suspension, risk holds, and cooling-off
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/web/consumer_handlers.go` routes supplier requests through `requireOrganizationAccess` with action-specific permissions)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/consumer_handlers.go` (lines `13-149`)
 - **Category**: `Security & Auth`
