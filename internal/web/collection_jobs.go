@@ -149,9 +149,6 @@ func providerMoneyReturn(eventType string) bool {
 // reviewMoneyReturn records a signed refund or dispute event for review, then
 // asks the provider. The event alone never changes a balance.
 func (r *Runtime) reviewMoneyReturn(ctx context.Context, attempt collections.Attempt, eventType string) error {
-	if attempt.SucceededAmountKobo <= 0 {
-		return nil
-	}
 	if err := r.flagCollectionDispute(ctx, attempt.ID, "Provider event "+eventType); err != nil {
 		return err
 	}

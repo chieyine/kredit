@@ -267,7 +267,7 @@
 
 ### 27. [HIGH] Double `encodeURIComponent` on bank-authorization and dispute IDs in purchasing layout
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/routes/workspace/purchases/+layout.svelte` removes duplicate `encodeURIComponent` calls)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/purchases/+layout.svelte` (lines `42-55`)
 - **Category**: `Bug / Reliability`

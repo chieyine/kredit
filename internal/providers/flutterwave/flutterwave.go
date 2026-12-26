@@ -235,7 +235,7 @@ func (c *Client) Submit(ctx context.Context, in collections.Request) (collection
 		return collections.Response{}, collections.NotSubmitted(e)
 	}
 	limit, _ := bankdebit.Kobo(t.Amount)
-	if t.Status != "ACTIVE" || t.Token == "" || time.Now().Before(t.StartsAt) || !time.Now().Before(t.EndsAt) || int64(in.AmountKobo) > limit {
+	if !strings.EqualFold(t.Status, "ACTIVE") || t.Token == "" || time.Now().Before(t.StartsAt) || !time.Now().Before(t.EndsAt) || int64(in.AmountKobo) > limit {
 		return collections.Response{}, collections.NotSubmitted(errors.New("bank authorization is not available for this amount"))
 	}
 	e = c.call(ctx, "POST", "/tokenized-charges", map[string]any{"token": t.Token, "email": v.Details.Email, "amount": bankdebit.Naira(int64(in.AmountKobo)), "tx_ref": in.ExternalReference, "type": "account"}, nil)
@@ -280,7 +280,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 		return collections.Response{}, errors.New("flutterwave transaction does not match the reserved debit")
 	}
 	out := collections.Response{State: collections.ProviderPending, ProviderCollectionID: in.ExternalReference}
-	switch data.Status {
+	switch strings.ToLower(data.Status) {
 	case "successful":
 		out.State = collections.ProviderSucceeded
 		out.SucceededAmountKobo = ledger.Money(amount)

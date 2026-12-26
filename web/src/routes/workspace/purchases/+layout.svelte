@@ -43,7 +43,7 @@
 				let identity = '';
 				if (detail[1] === 'bank-authorization') {
 					identity = await checkedJSON(
-						`/api/v1/buyer/bank-authorization/${encodeURIComponent(id)}`,
+						`/api/v1/buyer/bank-authorization/${id}`,
 						(value) => text(record(record(value).mandate).business_id),
 						{ signal: request.signal }
 					);
@@ -51,7 +51,7 @@
 					let endpoint = detail[1] === 'orders' ? `credit-requests/${id}` : `obligations/${id}`;
 					if (detail[1] === 'disputes') {
 						const obligation = await checkedJSON(
-							`/api/v1/buyer/disputes/${encodeURIComponent(id)}`,
+							`/api/v1/buyer/disputes/${id}`,
 							(value) => text(record(record(value).dispute).obligation_id),
 							{ signal: request.signal }
 						);

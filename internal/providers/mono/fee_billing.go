@@ -10,6 +10,7 @@ import (
 	"kredit/internal/ledger"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 func (c *Client) CreateFeeCustomer(ctx context.Context, in billing.FeeCustomer) (string, error) {
@@ -26,7 +27,8 @@ func (c *Client) CreateFeeAuthorization(ctx context.Context, in billing.FeeAutho
 	if c.initiationDisabled || !validReference(in.Customer) || !validReference(in.Reference) || in.Ceiling < 20000 || in.Ceiling > 2500000000 || !in.EndsAt.After(in.StartsAt) {
 		return in, errors.New("valid separate fee authorization required")
 	}
-	body := map[string]any{"amount": in.Ceiling, "type": "recurring-debit", "method": "mandate", "mandate_type": "emandate", "debit_type": "variable", "description": "Kredit seller platform fees", "reference": in.Reference, "redirect_url": c.redirectURL, "customer": map[string]string{"id": in.Customer}, "start_date": in.StartsAt.Format("2006-01-02"), "end_date": in.EndsAt.Format("2006-01-02")}
+	lagos := time.FixedZone("WAT", 3600)
+	body := map[string]any{"amount": in.Ceiling, "type": "recurring-debit", "method": "mandate", "mandate_type": "emandate", "debit_type": "variable", "description": "Kredit seller platform fees", "reference": in.Reference, "redirect_url": c.redirectURL, "customer": map[string]string{"id": in.Customer}, "start_date": in.StartsAt.In(lagos).Format("2006-01-02"), "end_date": in.EndsAt.In(lagos).Format("2006-01-02")}
 	var out envelope[mandateData]
 	if err := c.request(ctx, http.MethodPost, "/v2/payments/initiate", body, &out); err != nil {
 		return in, err
@@ -79,6 +81,8 @@ func feeResult(out collections.Response) billing.FeeDebitResult {
 	switch out.State {
 	case collections.ProviderSucceeded:
 		state = "succeeded"
+	case collections.ProviderPartial:
+		state = "partial"
 	case collections.ProviderFailed:
 		state = "failed"
 	case collections.ProviderReversed:

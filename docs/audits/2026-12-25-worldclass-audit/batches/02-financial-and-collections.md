@@ -97,7 +97,7 @@
 
 ### 10. [HIGH] Waiving remainder of a partially collected fee leaves state stuck in 'accrued'
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/operations/postgres.go` checks `collected_kobo+waived_kobo+$2>=amount_kobo`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/operations/postgres.go` (lines `305-315`)
 - **Category**: `financial_correctness`
@@ -107,7 +107,7 @@
 
 ### 11. [HIGH] Case-sensitive status checks in Flutterwave Submit, Recover, and GetByReference diverge from GetMandate
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/providers/flutterwave/flutterwave.go` uses `strings.EqualFold` and `strings.ToLower` on provider statuses)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/flutterwave/flutterwave.go` (lines `238, 283-291, 366`)
 - **Category**: `Financial & Ledger Correctness`
@@ -117,7 +117,7 @@
 
 ### 12. [HIGH] Fee mandate dates omit Africa/Lagos timezone conversion and fail billing day checks between 00:00 and 01:00 WAT
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/providers/mono/fee_billing.go` converts `StartsAt`/`EndsAt` to `WAT` (`UTC+1`) before formatting dates)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/fee_billing.go` (lines `25-30`)
 - **Category**: `Financial & Ledger Correctness`
@@ -127,7 +127,7 @@
 
 ### 13. [HIGH] Partial fee debits are mapped to "pending" with a nonzero amount and stranded forever
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/providers/mono/fee_billing.go` maps `collections.ProviderPartial` to `"partial"`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/fee_billing.go` (lines `77-88`)
 - **Category**: `Financial & Ledger Correctness`
@@ -147,7 +147,7 @@
 
 ### 15. [HIGH] Signed money-return webhooks silently dropped when SucceededAmountKobo <= 0
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/web/collection_jobs.go` removes early `SucceededAmountKobo <= 0` return in `reviewMoneyReturn`)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/collection_jobs.go` (lines `149-160`)
 - **Category**: `Financial & Ledger Correctness`

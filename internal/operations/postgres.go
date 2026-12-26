@@ -307,7 +307,7 @@ func waiveFeeLinesTx(ctx context.Context, tx pgx.Tx, obligation string, amount l
 		if l.kind == "collection" {
 			account = ledger.AccountPlatformCollectionRevenue
 		}
-		if _, err = tx.Exec(ctx, `UPDATE app.fees SET waived_kobo=waived_kobo+$2,state=CASE WHEN waived_kobo+$2=amount_kobo THEN 'waived' ELSE state END WHERE id=$1::uuid`, l.id, int64(take)); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE app.fees SET waived_kobo=waived_kobo+$2,state=CASE WHEN collected_kobo+waived_kobo+$2>=amount_kobo THEN 'waived' ELSE state END WHERE id=$1::uuid`, l.id, int64(take)); err != nil {
 			return nil, err
 		}
 		parts = append(parts, feeWaiverPart{account, take})
