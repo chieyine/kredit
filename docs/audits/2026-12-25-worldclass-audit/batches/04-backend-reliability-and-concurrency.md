@@ -17,7 +17,7 @@
 
 ### 2. [HIGH] Infinite document-scan retry and dead-letter loop when DocumentScanner is nil
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`cmd/worker/main.go` returns early from `enqueuePendingDocuments` when `runtime.DocumentScanner == nil`)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/worker/main.go` (lines `136-145, 299-311`)
 - **Category**: `Reliability / Background Jobs`

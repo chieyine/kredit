@@ -72,21 +72,30 @@
 		const path = `/api/v1/buyer/mandates/${encodeURIComponent(mandate.id)}/${action}`;
 		try {
 			if (!intents.has(path)) intents.set(path, new MutationIntent('buyer-bank-permission', path));
-			await intents.get(path)!.run(action === 'cancel' ? { reason: 'Cancelled by the buyer' } : undefined, (value) => {
-				const saved = mandateRecord(record(value).mandate);
-				if (action === 'cancel' && (saved.id !== mandate.id || saved.status !== 'CANCELLED'))
-					throw new Error('Cancellation not confirmed');
-				return saved;
-			});
+			const saved = await intents
+				.get(path)!
+				.run(action === 'cancel' ? { reason: 'Cancelled by the buyer' } : undefined, (value) => {
+					const recordMandate = mandateRecord(record(value).mandate);
+					if (
+						action === 'cancel' &&
+						(recordMandate.id !== mandate.id || !['CANCELLED', 'PAUSED'].includes(recordMandate.status))
+					)
+						throw new Error('Cancellation not confirmed');
+					return recordMandate;
+				});
 			notice =
 				action === 'refresh'
 					? 'Bank permission checked. Your current status is shown below.'
 					: action === 'cancel'
-						? 'Cancellation confirmed. New debit requests under this permission are stopped.'
+						? saved.status === 'CANCELLED'
+							? 'Cancellation confirmed. New debit requests under this permission are stopped.'
+							: 'New debit requests are paused while bank cancellation confirmation is pending.'
 						: 'Your bank permission update has been saved.';
 			await load();
 		} catch (cause) {
 			error = errorText(cause, 'We could not confirm your bank permission change.');
+			// Refresh state so a local pause committed before a provider failure is reflected immediately.
+			if (action === 'cancel') await load();
 		} finally {
 			busy = '';
 		}

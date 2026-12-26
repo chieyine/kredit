@@ -382,7 +382,9 @@
 				><a href="/account/security">Extra sign-in safety →</a>
 			</section>
 		</div>{/if}
-	<IdentityChecks subjectID={orgID} personalOnly={businessType === 'unregistered_business'} />
+	{#if orgID && !loading && !loadError}
+		<IdentityChecks subjectID={orgID} personalOnly={businessType === 'unregistered_business'} />
+	{/if}
 </main>
 
 <style>

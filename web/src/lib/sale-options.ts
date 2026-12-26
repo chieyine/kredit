@@ -42,7 +42,8 @@ export function scheduleTerms(options: SaleOptions, principal: number, firstDate
 	}
 	return {
 		schedule_type: options.scheduleType,
-		schedule_count: options.scheduleType === 'one_time' ? 1 : options.count,
+		schedule_count:
+			options.scheduleType === 'one_time' ? 1 : options.scheduleType === 'custom' ? custom.length : options.count,
 		schedule_cadence: options.scheduleType === 'equal' ? options.cadence : 'custom',
 		month_end_policy: 'last_day',
 		custom_schedule_items: custom

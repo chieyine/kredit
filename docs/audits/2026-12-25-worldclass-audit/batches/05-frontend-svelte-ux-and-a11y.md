@@ -17,7 +17,7 @@
 
 ### 2. [HIGH] Custom payment schedules seal the wrong schedule_count into the canonical agreement
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/sale-options.ts` sets `schedule_count: custom.length` when `scheduleType === 'custom'`)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/sale-options.ts` (lines `43-49`)
 - **Category**: `Financial & Ledger Correctness`
@@ -27,7 +27,7 @@
 
 ### 3. [HIGH] Unscoped `<IdentityChecks>` renders across all businesses during loading, empty, or error states
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/routes/workspace/onboarding/+page.svelte` guards `<IdentityChecks>` behind `orgID && !loading && !loadError`)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/onboarding/+page.svelte` (lines `372`)
 - **Category**: `Security / Tenant & Data Boundary`
@@ -37,7 +37,7 @@
 
 ### 4. [HIGH] Failed mandate cancellation leaves stale `ACTIVE` status displayed after local pause commits
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/routes/workspace/purchases/mandates/+page.svelte` accepts `PAUSED`/`CANCELLED` and refreshes via `load()` on failed cancel)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/purchases/mandates/+page.svelte` (lines `69-88`)
 - **Category**: `Financial / Reliability`

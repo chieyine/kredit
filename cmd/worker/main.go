@@ -296,6 +296,9 @@ func runSelfHealthcheck() int {
 }
 
 func enqueuePendingDocuments(ctx context.Context, runtime *web.Runtime, client *jobs.Client, logger interface{ Error(string, ...any) }) error {
+	if runtime == nil || runtime.DocumentScanner == nil {
+		return nil
+	}
 	ids, err := runtime.Documents.PendingScanIDs(ctx, 100)
 	if err != nil {
 		return err
