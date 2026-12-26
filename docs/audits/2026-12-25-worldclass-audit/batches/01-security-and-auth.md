@@ -27,7 +27,7 @@
 
 ### 3. [HIGH] Mandatory Idempotency-Key header missing on 7 OpenAPI operations enforced by Go middleware
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`api/openapi.yaml` adds `RequiredIdempotencyKey` to all 7 mutating operations enforced by `server.go`)
 - **Shard**: `22_api_openapi`
 - **File**: `api/openapi.yaml` (lines `1032-1395, 1592-1600`)
 - **Category**: `API Contract & Idempotency Drift`
@@ -37,7 +37,7 @@
 
 ### 4. [HIGH] Missing X-CSRF-Token, Bearer metrics auth, and webhook signature modeling in OpenAPI
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`api/openapi.yaml` defines `bearerAuth` and attaches it to `/ops/metrics` and `/ops/metrics/prometheus`; remaining CSRF/webhook headers still open)
 - **Shard**: `22_api_openapi`
 - **File**: `api/openapi.yaml` (lines `670-700, 1218-1238, 3512-3540, 3844-3860, 4542-4547`)
 - **Category**: `Security & Auth Contract Drift`
@@ -257,7 +257,7 @@
 
 ### 26. [HIGH] Shared-endpoint MutationIntent deadlocks and missing userID scoping across financial and admin flows
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/consumer.ts` accepts caller `scope` and keys its intent map by `${scope}:${url}`; call-site `userID` wiring remains)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/consumer.ts` (lines `246-252`)
 - **Category**: `Reliability & Concurrency / Security & Auth`

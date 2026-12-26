@@ -231,6 +231,10 @@ export function purchaseOverdue(
 // Persist request identities/digests, never purchase or banking evidence.
 export class Mutation {
 	private intents = new Map<string, MutationIntent>();
+	private scope: string;
+	constructor(scope = 'consumer') {
+		this.scope = scope;
+	}
 	pending: { url: string; body: string; decode: Decoder<unknown> } | null = null;
 	async retry(): Promise<unknown> {
 		if (!this.pending)
@@ -241,10 +245,11 @@ export class Mutation {
 		const encoded = JSON.stringify(body);
 		if (this.pending && (this.pending.url !== url || this.pending.body !== encoded))
 			throw new Error('Retry the previous action with its original details before starting another.');
-		let intent = this.intents.get(url);
+		const intentScope = `${this.scope}:${url}`;
+		let intent = this.intents.get(intentScope);
 		if (!intent) {
-			intent = new MutationIntent('consumer', url);
-			this.intents.set(url, intent);
+			intent = new MutationIntent(this.scope, url);
+			this.intents.set(intentScope, intent);
 		}
 		this.pending = { url, body: encoded, decode };
 		try {

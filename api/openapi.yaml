@@ -1069,6 +1069,8 @@ paths:
       operationId: approveConsolidatedInvoiceBilling
       summary: Approve the exact invoice arrangement requested by the seller
       description: Requires platform owner, recent MFA, CSRF and an idempotency key. Split and debit arrangements cannot use this approval.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1102,6 +1104,8 @@ paths:
       operationId: recordInvoiceBankMovement
       summary: Record a bank-verified receipt or completed fee refund
       description: Requires current owner authority, recent MFA, CSRF and an idempotency key. Does not initiate a transfer. Bank references are unique across invoices; amount, date, direction and evidence must match on replay. Buyer debt is unchanged.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1143,6 +1147,8 @@ paths:
       operationId: resolveUncertainMessageSubmission
       summary: Record acceptance evidence or close a send without resending
       description: Requires provider operations permission, recent MFA and CSRF. This never establishes delivery evidence or starts payment deadlines.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1180,6 +1186,8 @@ paths:
       operationId: reviewSettlementOwnership
       summary: Approve or reject the exact registered business destination
       description: Requires platform owner, recent MFA and CSRF. Approval requires current business verification and matching original provider registration evidence. This does not prove settlement of any payment.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1203,6 +1211,8 @@ paths:
       operationId: permitSettlementRegistrationRetry
       summary: Record provider-confirmed non-creation before allowing the seller to retry
       description: Requires platform owner, recent MFA and CSRF. No provider request is made by this action.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1334,6 +1344,8 @@ paths:
       operationId: uploadBuyerDisputeDocument
       summary: Upload a document owned by the submitting dispute party
       description: CSRF required. Maximum decoded file size is 2 MiB; PDF, JPG and PNG are supported. Wait for a clean scan before submitting the document as evidence.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1398,6 +1410,8 @@ paths:
       operationId: uploadSupplierDisputeDocument
       summary: Upload a document owned by the submitting dispute party
       description: CSRF required. Maximum decoded file size is 2 MiB; PDF, JPG and PNG are supported. Wait for a clean scan before submitting the document as evidence.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -3625,12 +3639,18 @@ paths:
     get:
       operationId: metricsStatus
       summary: Read authenticated service metrics snapshot
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200': { description: "Metrics snapshot" }
   /ops/metrics/prometheus:
     get:
       operationId: metricsPrometheus
       summary: Read authenticated Prometheus service metrics
+      security:
+        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: Prometheus text exposition
@@ -4601,6 +4621,10 @@ components:
       type: apiKey
       in: cookie
       name: kredit_session
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Optional MetricsScrapeToken accepted on /ops/metrics and /ops/metrics/prometheus.
   parameters:
     RequiredIdempotencyKey:
       name: Idempotency-Key
