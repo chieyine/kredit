@@ -56,6 +56,8 @@ services:
       BACKUP_DATABASE_URL: postgres://kredit_backup_login:${KREDIT_BACKUP_DB_PASSWORD:?Set KREDIT_BACKUP_DB_PASSWORD in .env.production}@postgres:5432/kredit?sslmode=verify-full&sslrootcert=/etc/postgresql/root.crt
       BACKUP_DIR: /backups
       BACKUP_DATABASE_ROLE: kredit_backup
+      BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:-}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
     volumes:
       - ../../scripts/backup.sh:/app/backup.sh:ro
       - ${KREDIT_BACKUP_DIR:-/opt/kredit/backups}:/backups
@@ -69,12 +71,13 @@ services:
     command:
       - >-
         psql "$${DATABASE_DIRECT_URL}" -X -v ON_ERROR_STOP=1 -f /config/roles.sql &&
-        psql "$${DATABASE_DIRECT_URL}" -X -v ON_ERROR_STOP=1
-        -v app_login_password="$${KREDIT_APP_DB_PASSWORD:?Set KREDIT_APP_DB_PASSWORD in .env.production}"
-        -v worker_login_password="$${KREDIT_WORKER_DB_PASSWORD:?Set KREDIT_WORKER_DB_PASSWORD in .env.production}"
-        -v backup_login_password="$${KREDIT_BACKUP_DB_PASSWORD:?Set KREDIT_BACKUP_DB_PASSWORD in .env.production}"
-        -v demote_owner=false
-        -f /config/development-logins.sql
+        {
+          printf "\\set app_login_password '%s'\n" "$$(printf '%s' "$${KREDIT_APP_DB_PASSWORD:?Set KREDIT_APP_DB_PASSWORD in .env.production}" | sed "s/'/''/g")";
+          printf "\\set worker_login_password '%s'\n" "$$(printf '%s' "$${KREDIT_WORKER_DB_PASSWORD:?Set KREDIT_WORKER_DB_PASSWORD in .env.production}" | sed "s/'/''/g")";
+          printf "\\set backup_login_password '%s'\n" "$$(printf '%s' "$${KREDIT_BACKUP_DB_PASSWORD:?Set KREDIT_BACKUP_DB_PASSWORD in .env.production}" | sed "s/'/''/g")";
+          printf "\\set demote_owner false\n";
+          cat /config/development-logins.sql;
+        } | psql "$${DATABASE_DIRECT_URL}" -X -v ON_ERROR_STOP=1 -f -
     environment:
       DATABASE_DIRECT_URL: postgres://kredit:${POSTGRES_ROOT_PASSWORD:?Set POSTGRES_ROOT_PASSWORD in .env.production}@postgres:5432/kredit?sslmode=verify-full&sslrootcert=/etc/postgresql/root.crt
       KREDIT_APP_DB_PASSWORD: ${KREDIT_APP_DB_PASSWORD:?Set KREDIT_APP_DB_PASSWORD in .env.production}

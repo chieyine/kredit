@@ -591,8 +591,14 @@ func (s *PostgresStore) hashTarget(kind, value string) []byte {
 	return mac.Sum(nil)
 }
 
+var buyerCipherPrefix = []byte("k1:buyers:")
+
+func (s *PostgresStore) cipherKey(domain string) [32]byte {
+	return sha256.Sum256(append([]byte(domain), s.key...))
+}
+
 func (s *PostgresStore) encrypt(value []byte) ([]byte, error) {
-	key := sha256.Sum256(s.key)
+	key := s.cipherKey("kredit/buyers/aes/v1:")
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
@@ -605,19 +611,29 @@ func (s *PostgresStore) encrypt(value []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return gcm.Seal(nonce, nonce, value, nil), nil
+	sealed := gcm.Seal(nonce, nonce, value, buyerCipherPrefix)
+	return append(append([]byte(nil), buyerCipherPrefix...), sealed...), nil
 }
 func (s *PostgresStore) decrypt(value []byte) ([]byte, error) {
-	key := sha256.Sum256(s.key)
+	var key [32]byte
+	var aad []byte
+	payload := value
+	if len(value) > len(buyerCipherPrefix) && hmac.Equal(value[:len(buyerCipherPrefix)], buyerCipherPrefix) {
+		key = s.cipherKey("kredit/buyers/aes/v1:")
+		aad = buyerCipherPrefix
+		payload = value[len(buyerCipherPrefix):]
+	} else {
+		key = sha256.Sum256(s.key)
+	}
 	block, err := aes.NewCipher(key[:])
 	if err != nil {
 		return nil, err
 	}
 	gcm, err := cipher.NewGCM(block)
-	if err != nil || len(value) < gcm.NonceSize() {
+	if err != nil || len(payload) < gcm.NonceSize() {
 		return nil, errors.New("invalid ciphertext")
 	}
-	return gcm.Open(nil, value[:gcm.NonceSize()], value[gcm.NonceSize():], nil)
+	return gcm.Open(nil, payload[:gcm.NonceSize()], payload[gcm.NonceSize():], aad)
 }
 
 func insertVerification(ctx context.Context, tx pgx.Tx, subjectID, subjectType string, session identity.VerificationSession, now time.Time) error {

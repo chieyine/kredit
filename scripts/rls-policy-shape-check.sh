@@ -61,7 +61,7 @@ JOIN pg_policies t ON t.schemaname = b.schemaname AND t.tablename = b.tablename
 WHERE b.schemaname IN ('app','ledger')
   AND b.permissive = 'PERMISSIVE' AND t.permissive = 'PERMISSIVE'
   AND (t.qual ILIKE '%current_organization_id%' OR t.qual ILIKE '%current_user_id%')
-  AND b.qual ILIKE '%current_user%kredit_app%'
+  AND (b.qual ILIKE '%current_user%kredit_app%' OR b.qual ILIKE '%current_user%kredit_worker%' OR b.qual = 'true')
   AND b.qual NOT ILIKE '%current_organization_id%'
   AND b.qual NOT ILIKE '%current_user_id%'
 ORDER BY 1" > "$actual"

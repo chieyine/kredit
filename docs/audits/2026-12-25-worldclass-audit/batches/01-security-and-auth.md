@@ -17,7 +17,7 @@
 
 ### 2. [HIGH] Unresolved A2-010: Field encryption in auth, buyers, and notifications still omits AAD and key versioning
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/auth/postgres.go` and `internal/buyers/postgres.go` add versioned `k1:` envelope + AAD with backward-compatible decrypt; `internal/notifications/store.go` remains)
 - **Shard**: `26_docs_historical_audits`
 - **File**: `KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md` (lines `247-260`)
 - **Category**: `Security & Crypto`
@@ -247,7 +247,7 @@
 
 ### 25. [HIGH] RLS policy-shape check misses `USING (true)`, `WITH CHECK`, `kredit_worker`, single-policy ORs, `INSERT`/`UPDATE` policies, and key tenant columns
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/rls-policy-shape-check.sh` Gate 1 now flags `kredit_worker` blanket policies and `USING (true)`)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/rls-policy-shape-check.sh` (lines `55-115`)
 - **Category**: `Tenant Isolation & RLS / Security Verification`

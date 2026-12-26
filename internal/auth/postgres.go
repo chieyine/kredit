@@ -680,6 +680,8 @@ func hmacDigest(key, value []byte) []byte {
 func hmacEqual(left, right []byte) bool  { return hmac.Equal(left, right) }
 func equalBytes(left, right []byte) bool { return hmac.Equal(left, right) }
 
+var authCipherPrefix = []byte("k1:auth:")
+
 func (s *PostgresStore) encrypt(plaintext []byte) ([]byte, error) {
 	block, err := aes.NewCipher(s.encryptionKey)
 	if err != nil {
@@ -693,20 +695,27 @@ func (s *PostgresStore) encrypt(plaintext []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	return gcm.Seal(nonce, nonce, plaintext, nil), nil
+	sealed := gcm.Seal(nonce, nonce, plaintext, authCipherPrefix)
+	return append(append([]byte(nil), authCipherPrefix...), sealed...), nil
 }
 
 func (s *PostgresStore) decrypt(ciphertext []byte) ([]byte, error) {
+	var aad []byte
+	data := ciphertext
+	if len(ciphertext) > len(authCipherPrefix) && hmac.Equal(ciphertext[:len(authCipherPrefix)], authCipherPrefix) {
+		aad = authCipherPrefix
+		data = ciphertext[len(authCipherPrefix):]
+	}
 	block, err := aes.NewCipher(s.encryptionKey)
 	if err != nil {
 		return nil, err
 	}
 	gcm, err := cipher.NewGCM(block)
-	if err != nil || len(ciphertext) < gcm.NonceSize() {
+	if err != nil || len(data) < gcm.NonceSize() {
 		return nil, errors.New("invalid ciphertext")
 	}
-	nonce, payload := ciphertext[:gcm.NonceSize()], ciphertext[gcm.NonceSize():]
-	return gcm.Open(nil, nonce, payload, nil)
+	nonce, payload := data[:gcm.NonceSize()], data[gcm.NonceSize():]
+	return gcm.Open(nil, nonce, payload, aad)
 }
 
 // base32NoPadding is kept local so the adapter never exposes raw key material

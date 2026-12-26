@@ -17,7 +17,7 @@
 
 ### 2. [HIGH] Production Compose `backup` service stores unencrypted, unpruned plaintext database dumps indefinitely
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/environments/docker-compose.prod.yml` forwards `BACKUP_AGE_RECIPIENT` and `BACKUP_RETENTION_DAYS` to `backup.sh`)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/docker-compose.prod.yml` (lines `51-64`)
 - **Category**: `Data Protection & Backup Reliability`
@@ -27,7 +27,7 @@
 
 ### 3. [HIGH] Production `role-init` exposes all DB login passwords in process argv and executes `development-logins.sql`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/environments/docker-compose.prod.yml` passes `role-init` DB passwords via `psql` stdin heredoc instead of command-line argv)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/docker-compose.prod.yml` (lines `66-88`)
 - **Category**: `Security & Secret Hygiene`
