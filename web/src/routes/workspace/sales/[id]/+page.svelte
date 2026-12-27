@@ -172,7 +172,7 @@
 	let paymentNotice = $state('');
 	let reversePaymentID = $state(''),
 		reverseReason = $state(''),
-		claimReviewReason = $state(''),
+		claimReviewReasons = $state<Record<string, string>>({}),
 		operationAmount = $state(''),
 		operationReason = $state('');
 	let draftPrincipal = $state(''),
@@ -496,12 +496,13 @@
 	}
 	function decidePaymentClaim(claim: PaymentClaim, decision: 'confirmed' | 'rejected') {
 		if (busy) return;
-		if (!claimReviewReason.trim()) {
+		const reason = (claimReviewReasons[claim.id] ?? '').trim();
+		if (!reason) {
 			error = 'Please say why you are accepting or rejecting this.';
 			return;
 		}
 		error = '';
-		review = { claim, decision, reason: claimReviewReason.trim() };
+		review = { claim, decision, reason };
 	}
 	async function confirmClaim() {
 		if (!review || busy) return;
@@ -520,7 +521,7 @@
 					? 'The transfer is confirmed in the payment record.'
 					: 'The transfer was marked not received.';
 			review = null;
-			claimReviewReason = '';
+			claimReviewReasons = { ...claimReviewReasons, [selected.claim.id]: '' };
 		}
 	}
 	async function changeMoney() {
@@ -558,7 +559,7 @@
 			paymentAmount = '';
 			paymentReference = '';
 			paymentPaidAt = '';
-			claimReviewReason = '';
+			claimReviewReasons = {};
 			void load(requestID, selectedOrg);
 		});
 		return () => reads.cancel();
@@ -758,7 +759,7 @@
 									{#if ['pending', 'expired'].includes(claim.state?.toLowerCase())}<label
 											>Why are you accepting or rejecting this?<input
 												disabled={busy || loading}
-												bind:value={claimReviewReason}
+												bind:value={claimReviewReasons[claim.id]}
 												placeholder="For example: Seen in our bank account"
 											/></label
 										>

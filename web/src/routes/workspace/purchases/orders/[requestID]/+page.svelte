@@ -327,6 +327,9 @@
 			},
 			() => {
 				message = `Problem reported. ${disputeEffectCopy(disputeEffect, amount, true)}`;
+				disputeAmount = '';
+				disputeReason = '';
+				disputeExplanation = '';
 			}
 		);
 	}

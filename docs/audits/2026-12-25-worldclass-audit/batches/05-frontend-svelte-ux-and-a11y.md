@@ -537,7 +537,7 @@
 
 ### 54. [LOW] Uncancelled organization fallback fetch and no retry button on seller dispute page
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/routes/workspace/disputes/[id]/+page.svelte` aborts fallback fetch on unmount and adds a Try again button)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/disputes/[id]/+page.svelte` (lines `12-23`)
 - **Category**: `Reliability / Concurrency`
@@ -557,7 +557,7 @@
 
 ### 56. [LOW] Buyer dispute form retains values after submission and draft schedule sum uses number instead of BigInt
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/routes/workspace/purchases/orders/[requestID]/+page.svelte` clears buyer dispute fields after submission)
 - **Shard**: `20_web_routes_workspace_2`
 - **File**: `web/src/routes/workspace/purchases/orders/[requestID]/+page.svelte` (lines `242-265`)
 - **Category**: `Frontend / UX / Financial Correctness`
@@ -567,7 +567,7 @@
 
 ### 57. [LOW] Shared claimReviewReason state across all pending payment claims in list
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/routes/workspace/sales/[id]/+page.svelte` scopes `claimReviewReasons` per `claim.id`)
 - **Shard**: `20_web_routes_workspace_2`
 - **File**: `web/src/routes/workspace/sales/[id]/+page.svelte` (lines `163, 761-776`)
 - **Category**: `Frontend / UX / Financial Operations`

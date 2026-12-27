@@ -8,18 +8,31 @@
 	const requested = $derived(page.url.searchParams.get('organization') ?? '');
 	let fallback = $state(''),
 		error = $state(''),
-		loading = $state(false);
+		loading = $state(false),
+		attempt = $state(0);
 	const organizationID = $derived(requested || fallback);
+	function retry() {
+		error = '';
+		attempt += 1;
+	}
 	$effect(() => {
+		void attempt;
 		if (requested || fallback) return;
+		const controller = new AbortController();
 		loading = true;
-		checkedJSON('/api/v1/organizations', rows('organizations', organization))
+		checkedJSON('/api/v1/organizations', rows('organizations', organization), { signal: controller.signal })
 			.then((items) => {
+				if (controller.signal.aborted) return;
 				fallback = items[0]?.id ?? '';
 				if (!fallback) error = 'Add your business first, then open this problem.';
 			})
-			.catch((cause) => (error = publicError(cause, 'your business')))
-			.finally(() => (loading = false));
+			.catch((cause) => {
+				if (!controller.signal.aborted) error = publicError(cause, 'your business');
+			})
+			.finally(() => {
+				if (!controller.signal.aborted) loading = false;
+			});
+		return () => controller.abort();
 	});
 </script>
 
@@ -35,6 +48,6 @@
 			endpoint={`/api/v1/organizations/${encodeURIComponent(organizationID)}/disputes/${encodeURIComponent(page.params.id ?? '')}`}
 			backHref={`/workspace/today?organization=${encodeURIComponent(organizationID)}`}
 		/>{:else if loading}<p role="status">Opening this problem…</p>{:else if error}<p class="error" role="alert">
-			{error}
+			{error} <button type="button" onclick={retry}>Try again</button>
 		</p>{/if}
 </main>
