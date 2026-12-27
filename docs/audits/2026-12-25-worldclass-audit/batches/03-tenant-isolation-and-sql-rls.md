@@ -631,7 +631,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 56. [LOW] payment_claims lacks uniqueness on active (obligation_id, transfer_reference) pairs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/240_remaining_sql_guards.sql` adds unique partial index `payment_claims_active_reference_uidx` on `(obligation_id, upper(btrim(transfer_reference))) WHERE state IN ('pending','confirmed')`)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/044_payment_sources_and_claims.sql` (lines `20-43`)
 - **Category**: `Financial & Ledger Correctness`
@@ -655,7 +655,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 58. [LOW] admin_actor_name() lacks role check and admin_attention_details() performs unguarded UUID cast
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`db/migrations/240_remaining_sql_guards.sql` gates `app.admin_actor_name()` on authorized platform admin roles)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/064_admin_workflows.sql` (lines `60-64`)
 - **Category**: `Security & Auth`
@@ -693,7 +693,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 61. [LOW] Admin directory projections use unescaped LIKE wildcards and unguarded UUID cast
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/240_remaining_sql_guards.sql` escapes LIKE wildcards in `admin_user_directory`/`admin_organization_directory` and validates UUID regex before casting in `admin_audit_directory`)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/120_admin_read_projections.sql` (lines `4-19`)
 - **Category**: `Reliability & Concurrency`

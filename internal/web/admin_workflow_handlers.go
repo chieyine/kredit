@@ -345,6 +345,9 @@ func (s *Server) adminHistory(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="admin-change-history.csv"`)
+		if len(rows) > 100 {
+			w.Header().Set("X-Truncated", "true")
+		}
 		cw := csv.NewWriter(w)
 		fields := []string{"id", "kind", "created_at", "state", "reason", "proposer", "approver", "before_values", "after_values", "events"}
 		_ = cw.Write(fields)
@@ -360,7 +363,8 @@ func (s *Server) adminHistory(w http.ResponseWriter, r *http.Request) {
 					b, _ := json.Marshal(value)
 					cell = string(b)
 				}
-				if strings.ContainsAny(strings.TrimLeft(cell, " \t\r\n")[:min(1, len(strings.TrimLeft(cell, " \t\r\n")))], "=+-@") {
+				trimmedCell := strings.TrimLeft(cell, " \t\r\n")
+				if len(trimmedCell) > 0 && strings.ContainsAny(trimmedCell[:1], "=+-@|%") {
 					cell = "'" + cell
 				}
 				cells = append(cells, cell)

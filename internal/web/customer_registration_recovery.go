@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"kredit/internal/access"
@@ -103,7 +104,15 @@ func (s *Server) resolveCustomerRegistration(w http.ResponseWriter, r *http.Requ
 		writeProblem(w, 403, "resolution_forbidden", "Your authority could not be verified.")
 		return
 	}
-	id, _ := pathID(r, "attemptID")
+	id, err := pathID(r, "attemptID")
+	if err != nil {
+		writeProblem(w, 400, "invalid_attempt_id", "A valid registration attempt ID is required.")
+		return
+	}
+	if _, err = uuid.Parse(id); err != nil {
+		writeProblem(w, 400, "invalid_attempt_id", "A valid registration attempt ID is required.")
+		return
+	}
 	var business, buyer, fingerprint, consent, state, existingRef, provider string
 	if err = tx.QueryRow(ctx, `SELECT business_id::text,user_id::text,identity_fingerprint,consent_version,state,COALESCE(provider_reference,''),provider FROM app.customer_registration_attempts WHERE id=$1 FOR UPDATE`, id).Scan(&business, &buyer, &fingerprint, &consent, &state, &existingRef, &provider); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

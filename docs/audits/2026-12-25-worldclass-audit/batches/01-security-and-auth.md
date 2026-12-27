@@ -987,7 +987,7 @@
 
 ### 99. [LOW] Missing platform audit events, missing UUID validation, and silent CSV truncation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/customer_registration_recovery.go` now validates `attemptID` as a UUID returning `400`; `internal/web/admin_workflow_handlers.go` sets `X-Truncated: true` when CSV exceeds 100 rows and neutralizes leading `|` and `%`)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/customer_registration_recovery.go` (lines `23-67,106-182`)
 - **Category**: `Security & Auth / Auditability`

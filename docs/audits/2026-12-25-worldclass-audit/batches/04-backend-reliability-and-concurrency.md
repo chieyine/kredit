@@ -927,7 +927,7 @@
 
 ### 93. [LOW] app.audit_events RLS policy permits reading organization_id IS NULL rows under any tenant context
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/240_remaining_sql_guards.sql` splits `audit_tenant_isolation` so SELECT on `organization_id IS NULL` rows requires an authorized platform role)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/audit/store.go` (lines `159-165,207`)
 - **Category**: `Tenant Isolation & RLS`
