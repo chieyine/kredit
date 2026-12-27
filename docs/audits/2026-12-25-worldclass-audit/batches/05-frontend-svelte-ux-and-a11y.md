@@ -367,7 +367,7 @@
 
 ### 37. [LOW] FeeInvoices lacks request cancellation, fetches empty URL on refresh, and drifts from formatKobo/types
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/components/FeeInvoices.svelte` aborts superseded/unmounted fetches and disables refresh on empty URL)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/FeeInvoices.svelte` (lines `4-5,46-55,112,128-130`)
 - **Category**: `Reliability & Concurrency / Financial & Ledger Correctness`

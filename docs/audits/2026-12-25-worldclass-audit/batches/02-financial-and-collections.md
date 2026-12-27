@@ -477,7 +477,7 @@
 
 ### 48. [LOW] Ledger validation omits ReferenceType/whitespace checks and VerifyChain depends on random UUID posting order
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/ledger/store.go` rejects empty or whitespace-only `EventType`, `ReferenceType`, `ReferenceID`, and `IdempotencyKey`)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/ledger/store.go` (lines `259-279, 299-316`)
 - **Category**: `Ledger Integrity & Determinism`

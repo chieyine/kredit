@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"kredit/internal/access"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -68,6 +69,9 @@ func validateImport(hash string, contacts []ImportContact) error {
 		fail := func() error {
 			return fmt.Errorf("row %d: review the reference, contact and required business details", n+1)
 		}
+		c.SourceReference = strings.TrimSpace(c.SourceReference)
+		c.TargetType = strings.ToLower(strings.TrimSpace(c.TargetType))
+		c.Target = strings.TrimSpace(c.Target)
 		if !importReference.MatchString(c.SourceReference) || refs[c.SourceReference] {
 			return fail()
 		}

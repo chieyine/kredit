@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -266,7 +267,7 @@ func CheckedAdd(left, right Money) (Money, error) {
 }
 
 func validateTransaction(transaction Transaction) error {
-	if transaction.EventType == "" || transaction.ReferenceID == "" || transaction.IdempotencyKey == "" || len(transaction.Postings) == 0 {
+	if strings.TrimSpace(transaction.EventType) == "" || strings.TrimSpace(transaction.ReferenceType) == "" || strings.TrimSpace(transaction.ReferenceID) == "" || strings.TrimSpace(transaction.IdempotencyKey) == "" || len(transaction.Postings) == 0 {
 		return errors.New("transaction metadata and postings are required")
 	}
 	var debits, credits Money

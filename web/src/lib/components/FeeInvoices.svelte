@@ -46,12 +46,17 @@
 	const amount = (value: number) =>
 		new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN' }).format(value / 100);
 	let generation = 0;
+	let activeController: AbortController | null = null;
 	async function load(source: string) {
+		if (!source) return;
+		activeController?.abort();
+		const controller = new AbortController();
+		activeController = controller;
 		const request = ++generation;
 		loading = true;
 		error = '';
 		try {
-			const data = await checkedJSON(source, record);
+			const data = await checkedJSON(source, record, { signal: controller.signal });
 			if (!Array.isArray(data.invoices)) throw new Error('Invalid invoices');
 			const loaded = data.invoices.map((value) => {
 				const r = record(value);
@@ -98,18 +103,20 @@
 		invoices = [];
 		if (url) void load(url);
 		else {
+			activeController?.abort();
 			loading = false;
 			error = 'Choose a business before loading fee bills.';
 		}
 		return () => {
 			generation++;
+			activeController?.abort();
 		};
 	});
 </script>
 
 <section aria-label="Kredit fee bills">
 	<h2>Fee bills</h2>
-	<button class="no-print" disabled={loading} onclick={() => load(url)}>Refresh bills</button>
+	<button class="no-print" disabled={loading || !url} onclick={() => load(url)}>Refresh bills</button>
 	{#if loading}<p role="status">Loading bills…</p>{:else if error}<p role="alert">
 			{error}
 		</p>{:else if !invoices.length}<p>

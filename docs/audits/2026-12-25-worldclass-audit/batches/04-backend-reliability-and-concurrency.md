@@ -947,7 +947,7 @@
 
 ### 95. [LOW] Batch import skips inviteGuard at save time and regex-checks untrimmed targets
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/buyers/import_batches.go` trims `SourceReference`, `TargetType`, and `Target` before regex checks)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/import_batches.go` (lines `79, 128-167, 288`)
 - **Category**: `Reliability / Validation`
