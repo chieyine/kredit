@@ -337,7 +337,7 @@
 								type="tel"
 								autocomplete="tel"
 								required
-								maxlength="14"
+								maxlength="20"
 							/></label
 						><label
 							><input type="checkbox" bind:checked={consents[item.id]} required />I authorise Mono to retrieve my

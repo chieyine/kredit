@@ -377,7 +377,7 @@
 
 ### 38. [LOW] IdentityChecks phone maxlength truncates formatted Nigerian numbers and skips client file validation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/IdentityChecks.svelte` raises phone `maxlength` from 14 to 20)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/IdentityChecks.svelte` (lines `56-64,91,109-125,224-230`)
 - **Category**: `Frontend UX / Reliability & Concurrency`

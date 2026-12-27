@@ -51,7 +51,10 @@ func (c *Connector) Banks(ctx context.Context) ([]Bank, error) {
 	if json.Unmarshal(raw, &out) != nil {
 		return nil, errors.New("bank list is invalid")
 	}
-	return out.Banks, ValidateBanks(out.Banks)
+	if err := ValidateBanks(out.Banks); err != nil {
+		return nil, err
+	}
+	return out.Banks, nil
 }
 func (c *Connector) ConnectionIdentity() string {
 	mac := hmac.New(sha256.New, []byte(c.token))
@@ -62,7 +65,10 @@ func (c *Connector) CreateDestination(ctx context.Context, in Input) (Destinatio
 	if err := ValidateInput(in); err != nil {
 		return Destination{}, err
 	}
-	body, _ := json.Marshal(in)
+	body, err := json.Marshal(in)
+	if err != nil {
+		return Destination{}, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint+"/v1/destinations", bytes.NewReader(body))
 	if err != nil {
 		return Destination{}, err

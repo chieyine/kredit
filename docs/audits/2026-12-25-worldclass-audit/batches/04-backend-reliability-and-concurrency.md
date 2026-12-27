@@ -1207,7 +1207,7 @@
 
 ### 121. [LOW] Monnify CreateDestination skips email format check and pre-flight account validation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: no change needed (`internal/providers/monnify/settlement.go` already calls `settlement.ValidateInput` and `settlement.ValidEmail`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/monnify/settlement.go` (lines `17-36`)
 - **Category**: `Reliability & Operations`
@@ -1247,7 +1247,7 @@
 
 ### 125. [LOW] Settlement connector returns invalid banks on error, weak whitespace validation, and overwrites created_at
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/settlement/connector.go` returns nil banks on `ValidateBanks` failure and propagates `json.Marshal` errors)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/settlement/connector.go` (lines `25-30, 51-54, 66`)
 - **Category**: `reliability`
