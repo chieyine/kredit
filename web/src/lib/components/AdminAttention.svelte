@@ -8,10 +8,7 @@
 		const href = text(item.href);
 		// Links come from the server but are rendered as navigation; only an
 		// admin-relative path is followed, never another origin or scheme.
-		if (
-			!(href === '/admin' || href.startsWith('/admin/') || href.startsWith('/admin?')) ||
-			href.startsWith('//')
-		)
+		if (!(href === '/admin' || href.startsWith('/admin/') || href.startsWith('/admin?')) || href.startsWith('//'))
 			throw new Error('Attention link could not be verified.');
 		if (!Number.isSafeInteger(item.count) || Number(item.count) < 0)
 			throw new Error('Attention count could not be verified.');
