@@ -52,3 +52,31 @@ func TestApprovalCapabilitiesCannotBeChangedThroughSharedSlices(t *testing.T) {
 		}
 	}
 }
+
+func TestApprovalMustCoverTheKindOfDebit(t *testing.T) {
+	mock := NewMockProvider("secret")
+	approval := ApprovalRecord{ProviderName: mock.Name(), WrittenReference: "approval", ApprovedBy: "reviewer", ApprovedAt: time.Now().Add(-time.Minute), PilotLimitKobo: 100}
+	for _, test := range []struct {
+		allowed []Capability
+		mandate string
+		ok      bool
+	}{
+		{[]Capability{CapabilityOneTime}, "", true},
+		{[]Capability{CapabilityOneTime}, "mandate", false},
+		{[]Capability{CapabilityRecurring}, "mandate", false},
+		{[]Capability{CapabilityRecurring, CapabilityVariable}, "mandate", true},
+		{[]Capability{CapabilityRecurring, CapabilityVariable}, "", false},
+		{[]Capability{CapabilityOneTime, "anything"}, "", false},
+	} {
+		approval.AllowedCapabilities = test.allowed
+		_, err := NewApprovedAdapter(mock, approval, true).Submit(t.Context(), Request{AmountKobo: 100, MandateReference: test.mandate})
+		if (err == nil) != test.ok {
+			t.Errorf("%v mandate=%q: %v", test.allowed, test.mandate, err)
+		}
+	}
+	failing := NewResilientProvider(mock, 1, time.Minute)
+	failing.failure(0, context.DeadlineExceeded)
+	if NewApprovedAdapter(failing, approval, true).Health().State != CircuitOpen {
+		t.Fatal("approval hid an open circuit")
+	}
+}

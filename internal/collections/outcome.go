@@ -17,6 +17,9 @@ var (
 	// that has not started the charge request may return it: every error after
 	// that point is ambiguous, because the bank may already have acted.
 	ErrNotSubmitted = errors.New("the debit was not sent to the provider")
+	// ErrNothingSent marks an operator's retry or cancellation that was refused
+	// before any provider was asked, so repeating it later is safe.
+	ErrNothingSent = errors.New("nothing was sent to the bank")
 	// ErrRecordMissing is a provider's own statement that it holds no such
 	// record, as opposed to a gateway or routing failure.
 	ErrRecordMissing = errors.New("provider has no matching record")
@@ -44,6 +47,13 @@ const (
 	// operator may act on the provider's statement that it was never received.
 	NotReceivedAfter = 24 * time.Hour
 )
+
+func nothingSent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrNothingSent, err)
+}
 
 // NotSubmitted wraps a failure that happened before the charge request.
 func NotSubmitted(err error) error {
@@ -120,11 +130,28 @@ func Decline(reasons ...string) (code string, retryable bool) {
 func (e *Engine) latestAttemptLocked(obligationID string) *Attempt {
 	var latest *Attempt
 	for _, attempt := range e.attempts {
-		if attempt.ObligationID == obligationID && (latest == nil || attempt.RequestedAt.After(latest.RequestedAt)) {
+		if attempt.ObligationID == obligationID && (latest == nil || attempt.RequestedAfter(*latest)) {
 			latest = attempt
 		}
 	}
 	return latest
+}
+
+// RequestedAfter orders attempts by when they were requested. Clocks repeat, so
+// a tie is settled by the attempt's own record and never by map order: a later
+// number, then one still unanswered, then the later answer, then the ID.
+func (a Attempt) RequestedAfter(b Attempt) bool {
+	switch {
+	case !a.RequestedAt.Equal(b.RequestedAt):
+		return a.RequestedAt.After(b.RequestedAt)
+	case a.AttemptNumber != b.AttemptNumber:
+		return a.AttemptNumber > b.AttemptNumber
+	case a.FinalAt.IsZero() != b.FinalAt.IsZero():
+		return a.FinalAt.IsZero()
+	case !a.FinalAt.Equal(b.FinalAt):
+		return a.FinalAt.After(b.FinalAt)
+	}
+	return a.ID > b.ID
 }
 
 // SeriesEnded reports that an attempt can no longer be retried. The debt it

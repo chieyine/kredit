@@ -156,6 +156,9 @@ func phase4NewFixture(t *testing.T) *phase4Fixture {
 	if err := admin.QueryRow(ctx, `INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES('Phase 4 fixture','limited_company','test','test') RETURNING id::text`).Scan(&f.organization); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := admin.Exec(ctx, `INSERT INTO app.memberships(organization_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'owner','active')`, f.organization, f.user); err != nil {
+		t.Fatal(err)
+	}
 	// Provider mandate lookup resolves the owner through app.businesses, not
 	// through metadata. Seed a real ownership relationship for lifecycle tests.
 	if err := admin.QueryRow(ctx, `INSERT INTO app.businesses(owner_user_id,legal_name,business_type,business_address,industry) VALUES($1::uuid,'Phase 4 buyer fixture','limited_company','test','test') RETURNING id::text`, f.user).Scan(&businessID); err != nil {

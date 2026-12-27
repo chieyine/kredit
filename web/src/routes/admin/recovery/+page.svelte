@@ -1,5 +1,14 @@
 <script lang="ts">
-	import { checkedJSON, optionalNumber, publicError, record, rows, text } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		joinPages,
+		optionalNumber,
+		pageOf,
+		pageQuery,
+		publicError,
+		record,
+		text
+	} from '$lib/api/reliable';
 	let error = $state('');
 	import { onMount } from 'svelte';
 	import { idempotencyKey } from '$lib/api/client';
@@ -21,16 +30,24 @@
 		decision = $state(''),
 		message = $state(''),
 		dialogOpen = $state(false),
-		loading = $state(true);
-	async function load() {
-		loading = true;
+		loading = $state(true),
+		loadingMore = $state(false),
+		next = $state('');
+	async function load(before = '') {
+		if (before) loadingMore = true;
+		else loading = true;
 		error = '';
 		try {
-			items = await checkedJSON('/api/v1/ops/account-recovery?state=PENDING_REVIEW', rows('requests', recoveryRequest));
+			const page = await checkedJSON(
+				`/api/v1/ops/account-recovery?state=PENDING_REVIEW${pageQuery(before, '&')}`,
+				pageOf('requests', recoveryRequest)
+			);
+			items = before ? joinPages(items, page.items) : page.items;
+			next = page.next;
 		} catch (cause) {
 			error = publicError(cause, 'recovery requests');
 		} finally {
-			loading = false;
+			loading = loadingMore = false;
 		}
 	}
 	function begin(item: RecoveryRequest, nextDecision: string) {
@@ -53,7 +70,7 @@
 		await load();
 		return true;
 	}
-	onMount(load);
+	onMount(() => void load());
 </script>
 
 <svelte:head><title>Account recovery review — Kredit</title></svelte:head>
@@ -66,7 +83,7 @@
 	</p>
 	{#if message}<p class="notice" role="status">{message}</p>{/if}{#if error}<section role="alert">
 			<p class="error">{error}</p>
-			<button type="button" onclick={load}>Try again</button>
+			<button type="button" onclick={() => load()}>Try again</button>
 		</section>{:else if loading}<p role="status">
 			Loading recovery requests…
 		</p>{:else}{#each items as item (item.id)}<article>
@@ -81,7 +98,9 @@
 			</article>{:else}<section class="empty-state">
 				<h2>Nothing waiting for review</h2>
 				<p>A request shows up here once independent proof has been collected.</p>
-			</section>{/each}{/if}
+			</section>{/each}{#if next}<button type="button" disabled={loadingMore} onclick={() => load(next)}
+				>{loadingMore ? 'Loading…' : 'Show older requests'}</button
+			>{/if}{/if}
 </main>
 {#if selected}<ProtectedActionDialog
 		bind:open={dialogOpen}

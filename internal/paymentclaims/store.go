@@ -74,9 +74,9 @@ type Service interface {
 	Confirm(context.Context, string, string, string, payments.Service) (Claim, error)
 	Create(context.Context, CreateInput) (Claim, error)
 	Get(context.Context, string) (Claim, error)
-	ListForObligation(context.Context, string) []Claim
-	ListForBuyer(context.Context, string) []Claim
-	ListForSupplier(context.Context, string) []Claim
+	ReadForObligation(context.Context, string) ([]Claim, error)
+	ReadForBuyer(context.Context, string) ([]Claim, error)
+	ReadForSupplier(context.Context, string) ([]Claim, error)
 	Decide(context.Context, string, string, string, string, string) (Claim, error)
 	ActiveHold(context.Context, string, time.Time) ledger.Money
 }
@@ -167,15 +167,15 @@ func (s *Store) Get(_ context.Context, id string) (Claim, error) {
 	return cloneClaim(*claim), nil
 }
 
-func (s *Store) ListForObligation(_ context.Context, obligationID string) []Claim {
-	return s.list(func(c *Claim) bool { return c.ObligationID == obligationID })
+func (s *Store) ReadForObligation(_ context.Context, obligationID string) ([]Claim, error) {
+	return s.list(func(c *Claim) bool { return c.ObligationID == obligationID }), nil
 }
 
-func (s *Store) ListForBuyer(_ context.Context, buyerUserID string) []Claim {
-	return s.list(func(c *Claim) bool { return c.BuyerUserID == buyerUserID })
+func (s *Store) ReadForBuyer(_ context.Context, buyerUserID string) ([]Claim, error) {
+	return s.list(func(c *Claim) bool { return c.BuyerUserID == buyerUserID }), nil
 }
-func (s *Store) ListForSupplier(_ context.Context, organizationID string) []Claim {
-	return s.list(func(c *Claim) bool { return c.SupplierOrganizationID == organizationID })
+func (s *Store) ReadForSupplier(_ context.Context, organizationID string) ([]Claim, error) {
+	return s.list(func(c *Claim) bool { return c.SupplierOrganizationID == organizationID }), nil
 }
 
 func (s *Store) list(include func(*Claim) bool) []Claim {

@@ -115,5 +115,5 @@ func (s *Store) financialSnapshotTx(ctx context.Context, tx pgx.Tx, org, buyer s
 	now := s.source.Now()
 	return NewStore(Source{Now: func() time.Time { return now }, SupplierViews: func(string) []credit.View { return views }, BuyerViews: func(string) []credit.View { return views }, Payments: func(id string) ([]payments.Payment, error) { return paymentMap[id], nil }, Schedule: func(id string) (schedules.Schedule, []schedules.Item, error) {
 		return scheduleMap[id], itemMap[id], nil
-	}, Disputes: func(id string) []disputes.Dispute { return disputeMap[id] }, FeeWaivers: func(context.Context, string) (map[string]ledger.Money, error) { return waiverMap, nil }}), nil
+	}, Disputes: func(id string) ([]disputes.Dispute, error) { return disputeMap[id], nil }, FeeWaivers: func(context.Context, string) (map[string]ledger.Money, error) { return waiverMap, nil }}), nil
 }

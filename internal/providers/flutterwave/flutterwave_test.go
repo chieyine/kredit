@@ -3,9 +3,11 @@ package flutterwave
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"kredit/internal/collections"
 	"kredit/internal/mandates"
 	"kredit/internal/providers/bankdebit"
+	"kredit/internal/settlement"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -121,5 +123,78 @@ func TestRefundEventsNameKreditsOwnDebit(t *testing.T) {
 		if err != nil || n.PaymentReference != want {
 			t.Errorf("%s: %+v %v", body, n, err)
 		}
+	}
+}
+
+func TestPermissionEventsFromOtherProductsAreIgnored(t *testing.T) {
+	c := setup(t, nil)
+	for narration, want := range map[string]string{"Kredit bank permission abc": "abc", "Another shop": ""} {
+		n, err := c.ParseNotice(http.Header{"Verif-Hash": []string{c.webhookSecret}}, []byte(`{"event":"account.tokenize","data":{"narration":"`+narration+`"}}`))
+		if err != nil || n.MandateReference != want || (want == "" && n.EventID != "") {
+			t.Errorf("%s: %+v %v", narration, n, err)
+		}
+	}
+}
+
+func TestDotReferenceNeverReachesAnotherEndpoint(t *testing.T) {
+	c := setup(t, func(_ http.ResponseWriter, r *http.Request) { t.Errorf("called %s", r.URL) })
+	c.store.(*storeFixture).v.Result.Reference = ".."
+	if _, err := c.GetMandate(t.Context(), "local"); err == nil {
+		t.Fatal("dot reference was looked up")
+	}
+	if _, err := c.CancelMandate(t.Context(), "local", "withdrawn"); err == nil {
+		t.Fatal("dot reference was cancelled")
+	}
+}
+
+type beginFixture struct{ storeFixture }
+
+func (s *beginFixture) Begin(context.Context, string, string, string, bankdebit.Details) (bankdebit.Enrollment, error) {
+	return s.v, nil
+}
+func (s *beginFixture) Confirm(context.Context, bankdebit.Enrollment, bankdebit.Result) error {
+	return nil
+}
+
+func TestPermissionNeverExceedsTheLongestAllowedPeriod(t *testing.T) {
+	required := time.Now().Add(maximumPermission - time.Hour)
+	c := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		end, err := time.Parse(time.RFC3339, body["end_date"].(string))
+		if err != nil || end.After(time.Now().Add(maximumPermission)) || end.Before(required.Truncate(time.Second)) {
+			t.Errorf("end date %v does not fit", body["end_date"])
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"reference":"vendor-ref","currency":"NGN","amount":1000,"mandate_consent":{"bank_name":"Bank","account_name":"Name","account_number":"0123456789","amount":50}}}`))
+	})
+	c.store = &beginFixture{storeFixture{v: bankdebit.Enrollment{Reference: "local", Input: mandates.AuthorizationInput{AmountCeiling: 100000, RequiredUntil: required}}}}
+	if _, err := c.CompleteEnrollment(t.Context(), "local", "buyer", bankdebit.Details{BankCode: "058"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSellerPayoutsUseTheFullBankListAndSeparateLookupFailures(t *testing.T) {
+	created := 0
+	c := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v3/banks/NG":
+			_, _ = w.Write([]byte(`{"status":"success","data":[{"id":1,"code":"090267","name":"Payout only bank"},{"id":2,"code":"","name":"Broken"}]}`))
+		case "/v3/accounts/resolve":
+			w.WriteHeader(400)
+		default:
+			created++
+		}
+	})
+	banks, err := c.ForSettlement().Banks(t.Context())
+	if err != nil || len(banks) != 1 || banks[0].Code != "090267" {
+		t.Fatalf("%+v %v", banks, err)
+	}
+	in := settlement.Input{Reference: "r", OrganizationID: "o", BankCode: "058", AccountNumber: "0123456789", BusinessName: "Seller", Phone: "08012345678", Email: "seller@example.test"}
+	if _, err := c.CreateDestination(t.Context(), in); !errors.Is(err, settlement.ErrNotCreated) || created != 0 {
+		t.Fatalf("a failed account lookup was called uncertain: %v", err)
+	}
+	in.Email = "not an email"
+	if _, err := c.CreateDestination(t.Context(), in); !errors.Is(err, settlement.ErrNotCreated) || created != 0 {
+		t.Fatalf("invalid email was sent: %v", err)
 	}
 }

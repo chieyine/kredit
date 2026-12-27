@@ -6,6 +6,7 @@ import (
 	"kredit/internal/corrections"
 	"kredit/internal/credit"
 	"kredit/internal/disputes"
+	"kredit/internal/ledger"
 	"kredit/internal/organizations"
 	"kredit/internal/paymentclaims"
 	"kredit/internal/payments"
@@ -70,28 +71,22 @@ func (r *Runtime) getPayment(ctx context.Context, id string) (payments.Payment, 
 	return r.Payments.Get(id)
 }
 func (r *Runtime) readDisputesForOrganization(ctx context.Context, id string) ([]disputes.Dispute, error) {
-	if source, ok := r.ScopedDisputes(ctx).(interface {
-		ReadForOrganization(id string) ([]disputes.Dispute, error)
-	}); ok {
-		return source.ReadForOrganization(id)
-	}
-	return r.ScopedDisputes(ctx).ListForOrganization(id), nil
+	return r.ScopedDisputes(ctx).ReadForOrganization(id)
 }
 func (r *Runtime) readDisputesForBuyer(ctx context.Context, id string) ([]disputes.Dispute, error) {
-	if source, ok := r.ScopedDisputes(ctx).(interface {
-		ReadForBuyer(id string) ([]disputes.Dispute, error)
-	}); ok {
-		return source.ReadForBuyer(id)
-	}
-	return r.ScopedDisputes(ctx).ListForBuyer(id), nil
+	return r.ScopedDisputes(ctx).ReadForBuyer(id)
 }
 func (r *Runtime) readDisputesForObligation(ctx context.Context, id string) ([]disputes.Dispute, error) {
-	if source, ok := r.ScopedDisputes(ctx).(interface {
-		ReadForObligation(id string) ([]disputes.Dispute, error)
+	return r.ScopedDisputes(ctx).ReadForObligation(id)
+}
+func (r *Runtime) readTradeLine(ctx context.Context, id string) (tradelines.TradeLine, bool, error) {
+	if source, ok := r.ScopedTradeLines(ctx).(interface {
+		ReadLine(id string) (tradelines.TradeLine, bool, error)
 	}); ok {
-		return source.ReadForObligation(id)
+		return source.ReadLine(id)
 	}
-	return r.ScopedDisputes(ctx).ListForObligation(id), nil
+	line, found := r.ScopedTradeLines(ctx).Get(id)
+	return line, found, nil
 }
 func (r *Runtime) readTradeLinesForSupplier(ctx context.Context, id string) ([]tradelines.TradeLine, error) {
 	if source, ok := r.ScopedTradeLines(ctx).(interface {
@@ -118,28 +113,13 @@ func (r *Runtime) readTradeLinesForBuyerOrganization(ctx context.Context, org st
 	return r.ScopedTradeLines(ctx).ListForBuyerOrganization(org), nil
 }
 func (r *Runtime) readPaymentClaimsForBuyer(ctx context.Context, id string) ([]paymentclaims.Claim, error) {
-	if source, ok := r.PaymentClaims.(interface {
-		ReadForBuyer(ctx context.Context, id string) ([]paymentclaims.Claim, error)
-	}); ok {
-		return source.ReadForBuyer(ctx, id)
-	}
-	return r.PaymentClaims.ListForBuyer(ctx, id), nil
+	return r.PaymentClaims.ReadForBuyer(ctx, id)
 }
 func (r *Runtime) readPaymentClaimsForSupplier(ctx context.Context, id string) ([]paymentclaims.Claim, error) {
-	if source, ok := r.PaymentClaims.(interface {
-		ReadForSupplier(ctx context.Context, id string) ([]paymentclaims.Claim, error)
-	}); ok {
-		return source.ReadForSupplier(ctx, id)
-	}
-	return r.PaymentClaims.ListForSupplier(ctx, id), nil
+	return r.PaymentClaims.ReadForSupplier(ctx, id)
 }
 func (r *Runtime) readPaymentClaimsForObligation(ctx context.Context, id string) ([]paymentclaims.Claim, error) {
-	if source, ok := r.PaymentClaims.(interface {
-		ReadForObligation(ctx context.Context, id string) ([]paymentclaims.Claim, error)
-	}); ok {
-		return source.ReadForObligation(ctx, id)
-	}
-	return r.PaymentClaims.ListForObligation(ctx, id), nil
+	return r.PaymentClaims.ReadForObligation(ctx, id)
 }
 func (r *Runtime) collectionEligibilityContext(ctx context.Context, id string, now time.Time) (collections.Eligibility, error) {
 	if source, ok := r.Collections.(interface {
@@ -203,4 +183,69 @@ func (r *Runtime) ScopedDisputes(ctx context.Context) disputes.Service {
 		return scoped.ForContext(ctx)
 	}
 	return r.Disputes
+}
+
+// The list pages read every sale's records in one query each. The in-memory
+// stores have no batch form and are read one by one.
+func readEach[T any](ids []string, read func(string) ([]T, error)) (map[string][]T, error) {
+	found := make(map[string][]T, len(ids))
+	for _, id := range ids {
+		rows, err := read(id)
+		if err != nil {
+			return nil, err
+		}
+		found[id] = rows
+	}
+	return found, nil
+}
+
+func obligationIDs(views []credit.View, include func(credit.Obligation) bool) []string {
+	ids := []string{}
+	for _, view := range views {
+		if view.Obligation != nil && include(*view.Obligation) {
+			ids = append(ids, view.Obligation.ID)
+		}
+	}
+	return ids
+}
+
+func anyObligation(credit.Obligation) bool    { return true }
+func owedObligation(o credit.Obligation) bool { return o.OutstandingKobo > 0 }
+
+func (r *Runtime) readPaymentsFor(ctx context.Context, ids []string) (map[string][]payments.Payment, error) {
+	if source, ok := r.Payments.(interface {
+		ReadManyContext(context.Context, []string) (map[string][]payments.Payment, error)
+	}); ok {
+		return source.ReadManyContext(ctx, ids)
+	}
+	return readEach(ids, func(id string) ([]payments.Payment, error) { return r.readPayments(ctx, id) })
+}
+
+func (r *Runtime) readCollectionAttemptsFor(ctx context.Context, ids []string) (map[string][]collections.Attempt, error) {
+	if source, ok := r.Collections.(interface {
+		ReadManyAttemptsContext(context.Context, []string) (map[string][]collections.Attempt, error)
+	}); ok {
+		return source.ReadManyAttemptsContext(ctx, ids)
+	}
+	return readEach(ids, func(id string) ([]collections.Attempt, error) { return r.readCollectionsAttemptsContext(ctx, id) })
+}
+
+func (r *Runtime) readPaymentJournals(ctx context.Context, organizationID string, ids []string) (map[string][]ledger.Transaction, error) {
+	source, ok := r.Ledger.(interface {
+		GetByReferencesContext(context.Context, string, string, []string) ([]ledger.Transaction, error)
+	})
+	if !ok {
+		return readEach(ids, func(id string) ([]ledger.Transaction, error) {
+			return r.Ledger.GetByReferenceContext(ctx, organizationID, "payment", id)
+		})
+	}
+	rows, err := source.GetByReferencesContext(ctx, organizationID, "payment", ids)
+	if err != nil {
+		return nil, err
+	}
+	found := map[string][]ledger.Transaction{}
+	for _, row := range rows {
+		found[row.ReferenceID] = append(found[row.ReferenceID], row)
+	}
+	return found, nil
 }

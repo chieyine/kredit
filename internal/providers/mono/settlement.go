@@ -28,7 +28,7 @@ func (c *Client) Banks(ctx context.Context) ([]settlement.Bank, error) {
 	for _, bank := range out.Data.Banks {
 		banks = append(banks, settlement.Bank{Code: bank.NIPCode, Name: bank.Name})
 	}
-	return banks, settlement.ValidateBanks(banks)
+	return settlement.UsableBanks(banks)
 }
 
 func (c *Client) ConnectionIdentity() string {

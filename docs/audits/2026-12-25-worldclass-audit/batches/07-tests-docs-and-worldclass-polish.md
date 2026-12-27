@@ -27,7 +27,7 @@
 
 ### 3. [MEDIUM] IMPLEMENTATION_STATUS.md still claims db/generated and sqlc are active despite ADR 0005 removal
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`IMPLEMENTATION_STATUS.md` no longer claims generated database code)
 - **Shard**: `25_docs_active`
 - **File**: `IMPLEMENTATION_STATUS.md` (lines `374-376`)
 - **Category**: `Docs & Runbook Contradictions`
@@ -37,7 +37,7 @@
 
 ### 4. [MEDIUM] Unresolved A2-009: credit.PostgresStore still embeds in-memory Store and NewRuntimeWithDB remains monolithic
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (Needs a separate refactor to take the in-memory store out of credit.PostgresStore and split NewRuntimeWithDB; nothing was changed for it here)
 - **Shard**: `26_docs_historical_audits`
 - **File**: `KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md` (lines `220-245`)
 - **Category**: `Architecture & Reliability`
@@ -47,7 +47,7 @@
 
 ### 5. [MEDIUM] 19.7 MB of historical audit artifacts committed, including 13.26 MB inventory.json with .git and node_modules paths
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`inventory.json` keeps only the project's own files (13 MB to 170 KB), and audit folders stay out of image builds)
 - **Shard**: `26_docs_historical_audits`
 - **File**: `docs/audits/2026-09-19-file-audit/inventory.json` (lines `1-12`)
 - **Category**: `Repo Hygiene & Build Context`
@@ -57,7 +57,7 @@
 
 ### 6. [MEDIUM] Multiple operational runbooks specify stale minimum migration versions contradicting persistence_contract.go (221)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Runbooks point to the production cutover runbook for the required migration, and it names the current one)
 - **Shard**: `25_docs_active`
 - **File**: `docs/redesign/deployment-handoff.md` (lines `9-9`)
 - **Category**: `Docs & Runbook Contradictions`
@@ -67,7 +67,7 @@
 
 ### 7. [MEDIUM] client_ip_test.go does not test the primary HMAC-signed proxy header path
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Signed address header cases are tested; internal/web/client_ip_test.go)
 - **Shard**: `04_internal_web_tests`
 - **File**: `internal/web/client_ip_test.go` (lines `1-79`)
 - **Category**: `Security & Auth / Rate-Limit Key Integrity`
@@ -77,7 +77,7 @@
 
 ### 8. [MEDIUM] Financial and admin-authority mutations omitted from idempotency route matrix and middleware enforcement
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (A test reads every changing route and requires a key or a listed exemption; internal/web/route_keys_test.go)
 - **Shard**: `04_internal_web_tests`
 - **File**: `internal/web/idempotency_middleware_test.go` (lines `58-77`)
 - **Category**: `Financial & Ledger Correctness / Idempotency Coverage`
@@ -87,7 +87,7 @@
 
 ### 9. [MEDIUM] Integration tests leak persistent database records and silently swallow FK cleanup failures
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (Website pages are restored and operator cleanup reports errors in internal/web/postgres_cleanup_test.go; ledger, audit and history rows cannot be deleted by design, so full isolation needs a database per test)
 - **Shard**: `04_internal_web_tests`
 - **File**: `internal/web/platform_settings_handlers_test.go` (lines `69-76, 173-174, 265-296`)
 - **Category**: `Reliability & Test Isolation`
@@ -97,7 +97,7 @@
 
 ### 10. [MEDIUM] Visual and accessibility audit loop skips `.account-gate` check on seller workspace routes
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/tests/audit-product-journeys.spec.ts waits for the account gate and page heading on every route, seller pages included)
 - **Shard**: `21_web_tests_and_support`
 - **File**: `web/tests/audit-product-journeys.spec.ts` (lines `317-320`)
 - **Category**: `Test Correctness & Accessibility Auditing`
@@ -107,7 +107,7 @@
 
 ### 11. [MEDIUM] Unauthenticated `page.goto` tests for private-page `noindex` and `no-store` only test `/signin` after redirect
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/tests/health.spec.ts and product-quality.spec.ts check the redirect itself and then the signed-in private page)
 - **Shard**: `21_web_tests_and_support`
 - **File**: `web/tests/health.spec.ts` (lines `47-50`)
 - **Category**: `Test Correctness & Security Headers`
@@ -117,7 +117,7 @@
 
 ### 12. [MEDIUM] Hardcoded screenshot paths write artifacts into `../.tmp/redesign-flow/` outside Playwright output directory
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/tests/unified-network.spec.ts writes screenshots to the Playwright output folder)
 - **Shard**: `21_web_tests_and_support`
 - **File**: `web/tests/unified-network.spec.ts` (lines `53-89`)
 - **Category**: `CI & Test Hygiene`

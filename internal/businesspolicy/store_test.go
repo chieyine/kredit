@@ -230,8 +230,13 @@ func TestPolicyCapsApplyAtDatabaseWriteBoundary(t *testing.T) {
 	}
 	blocked(`INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES('Over count','limited_company','test','retail')`, "business count limit")
 	blocked(`INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES('Wrong industry','limited_company','test','other')`, "industry is outside")
-	blocked(`INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,$3::uuid,50001,'goods',current_date+1,now()+interval '2 days','DRAFT',$2::uuid)`, "principal exceeds", org, a, uuid.NewString())
-	buyer := uuid.NewString()
+	buyer, committedBuyer := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{buyer, committedBuyer} {
+		if _, err = tx.Exec(ctx, `INSERT INTO app.businesses(id,owner_user_id,legal_name,business_type,business_address,industry) VALUES($1::uuid,$2::uuid,'Fixture buyer','limited_company','test','retail')`, id, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	blocked(`INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,$3::uuid,50001,'goods',current_date+1,now()+interval '2 days','DRAFT',$2::uuid)`, "principal exceeds", org, a, buyer)
 	for i, amount := range []int64{40000, 20000} {
 		var request, agreement, journal string
 		if err = tx.QueryRow(ctx, `INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,$3::uuid,$4,'goods',current_date+1,now()+interval '2 days','ACTIVE',$2::uuid) RETURNING id::text`, org, a, buyer, amount).Scan(&request); err != nil {
@@ -253,7 +258,6 @@ func TestPolicyCapsApplyAtDatabaseWriteBoundary(t *testing.T) {
 		}
 	}
 	// A previously released sale must still be recognized after limits tighten.
-	committedBuyer := uuid.NewString()
 	var request, agreement, journal string
 	if err = tx.QueryRow(ctx, `INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,$3::uuid,40000,'released goods',current_date+1,now()+interval '2 days','RECEIPT_CONFIRMATION_PENDING',$2::uuid) RETURNING id::text`, org, a, committedBuyer).Scan(&request); err != nil {
 		t.Fatal(err)

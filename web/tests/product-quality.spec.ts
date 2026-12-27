@@ -100,14 +100,32 @@ test('responsive public pages avoid horizontal overflow and serious accessibilit
 
 test('index boundaries, error recovery, sitemap and install assets are safe and complete', async ({
 	page,
-	request
+	context,
+	request,
+	baseURL
 }) => {
-	// Account areas are never indexable, whatever else is true.
-	for (const path of ['/workspace/today', '/workspace/purchases', '/admin', '/recover']) {
+	// Account areas are never indexable, whatever else is true: neither the
+	// redirect a signed-out visitor gets nor the page itself.
+	const accountPages = ['/workspace/today', '/workspace/purchases', '/admin'];
+	for (const path of accountPages) {
+		const signedOut = await request.get(path, { maxRedirects: 0 });
+		expect(signedOut.status(), path).toBe(303);
+		expect(signedOut.headers()['cache-control'], path).toContain('no-store');
+	}
+	await context.addCookies([{ name: 'kredit_session', value: 'synthetic-index-session', url: baseURL! }]);
+	await page.route('**/api/v1/**', (route) =>
+		route.request().url().endsWith('/api/v1/me')
+			? route.fulfill({ json: { user: { id: 'index-user' } } })
+			: route.fulfill({ status: 503, json: {} })
+	);
+	for (const path of [...accountPages, '/recover']) {
 		const response = await page.goto(path);
+		expect(new URL(page.url()).pathname, path).toBe(path);
 		await expect(page.locator('meta[name="robots"]'), path).toHaveAttribute('content', 'noindex,nofollow');
 		expect(response?.headers()['cache-control'], path).toContain('no-store');
 	}
+	await context.clearCookies();
+	await page.unrouteAll();
 
 	// The legal documents are different: they become public once the published
 	// versions are approved and in effect, because people and regulators have to

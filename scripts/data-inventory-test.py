@@ -45,11 +45,11 @@ class InventoryTests(unittest.TestCase):
         retired = inventory.read_retired(RETIRED)
         self.assertEqual(len(original), 1424)
         self.assertEqual(len(retired), 19)
-        self.assertEqual(len(rows), 1503)
+        self.assertEqual(len(rows), 1513)
         for row in original:
             if inventory.key_of(row) not in retired:
                 self.assertEqual(row, lookup[inventory.key_of(row)])
-        self.assertEqual(sum(row['classification'] == 'restricted_pending_review' for row in rows), 98)
+        self.assertEqual(sum(row['classification'] == 'restricted_pending_review' for row in rows), 108)
         self.assertEqual(rows, self.rendered())
 
     def test_retired_fields_must_name_their_migration_and_exist(self):

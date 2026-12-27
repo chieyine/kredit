@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { adminGet, adminPost } from '$lib/admin-client';
+	import { publicError } from '$lib/api/reliable';
 	let code = $state(''),
 		busy = $state(false),
 		message = $state('');
@@ -18,7 +19,7 @@
 			code = '';
 			message = 'Identity confirmed. You can now submit your decision.';
 		} catch (e) {
-			message = String(e);
+			message = publicError(e, 'We could not confirm your identity. Try again.');
 		} finally {
 			busy = false;
 		}

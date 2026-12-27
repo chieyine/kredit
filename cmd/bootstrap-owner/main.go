@@ -97,14 +97,14 @@ func run(databaseURL, identifier, reason string) error {
 	}
 	if _, err = tx.Exec(ctx, `
 		INSERT INTO app.audit_events(actor_user_id, action, resource_type, resource_id, outcome, severity, metadata)
-		VALUES($1::uuid, 'platform_owner.bootstrapped', 'user', $1::uuid, 'success', 'high', jsonb_build_object('identifier', $2::text, 'reason', $3::text))
-	`, userID, normID, reason); err != nil {
+		VALUES($1::uuid, 'platform_owner.bootstrapped', 'user', $1::uuid, 'success', 'high', jsonb_build_object('reason', $2::text))
+	`, userID, reason); err != nil {
 		return fmt.Errorf("owner audit could not be recorded: %w", err)
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return fmt.Errorf("failed to commit owner bootstrap: %w", err)
 	}
-	fmt.Printf("Successfully bootstrapped platform owner %s (%s) in solo_owner mode.\n", userID, normID)
+	fmt.Printf("Successfully bootstrapped platform owner %s in solo_owner mode.\n", userID)
 	return nil
 }
 

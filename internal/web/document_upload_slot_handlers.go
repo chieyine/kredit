@@ -71,6 +71,10 @@ func (s *Server) createDocumentUploadSlot(w http.ResponseWriter, r *http.Request
 		writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if err := generalDocumentError(input.Purpose, input.RetentionClass); err != nil {
+		writeProblem(w, http.StatusUnprocessableEntity, "document_upload_invalid", err.Error())
+		return
+	}
 	doc, url, err := s.runtime.Documents.CreateUpload(r.Context(), organizationID, user.ID, input.Purpose, input.FileName, input.ContentType, input.RetentionClass, input.SizeBytes, 10*time.Minute)
 	if err != nil {
 		writeProblem(w, http.StatusUnprocessableEntity, "document_upload_invalid", err.Error())

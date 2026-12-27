@@ -39,6 +39,10 @@ func TestPostgresTradeLineActivationCommitsAsOneFinancialTransaction(t *testing.
 	if err := pool.QueryRow(ctx, `INSERT INTO app.businesses(owner_user_id,legal_name,business_type,business_address,industry,status) VALUES($1::uuid,'Atomic Buyer','limited_company','test','test','verified') RETURNING id::text`, userID).Scan(&businessID); err != nil {
 		t.Fatal(err)
 	}
+	var personID string
+	if err := pool.QueryRow(ctx, `INSERT INTO app.persons(user_id,full_name) VALUES($1::uuid,'Atomic Person') RETURNING id::text`, userID).Scan(&personID); err != nil {
+		t.Fatal(err)
+	}
 	if err := pool.QueryRow(ctx, `INSERT INTO app.payment_mandates(buyer_subject_type,buyer_subject_id,provider,provider_mandate_id,mandate_type,amount_ceiling_kobo,state,accepted_disclosure_version) VALUES('business',$1::uuid,'mock','atomic-'||$1,'recurring',500000,'active','v1') RETURNING id::text`, businessID).Scan(&mandateID); err != nil {
 		t.Fatal(err)
 	}
@@ -68,6 +72,7 @@ func TestPostgresTradeLineActivationCommitsAsOneFinancialTransaction(t *testing.
 		}
 		_, _ = pool.Exec(ctx, `DELETE FROM app.payment_mandates WHERE id=$1::uuid`, mandateID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.businesses WHERE id=$1::uuid`, businessID)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.persons WHERE id=$1::uuid`, personID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.organizations WHERE id=$1::uuid`, organizationID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.users WHERE id=$1::uuid`, userID)
 	}()

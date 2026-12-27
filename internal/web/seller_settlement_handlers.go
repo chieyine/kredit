@@ -4,6 +4,8 @@ import (
 	"kredit/internal/access"
 	"kredit/internal/settlement"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 func (s *Server) sellerSettlements(w http.ResponseWriter, r *http.Request) {
@@ -26,12 +28,17 @@ func (s *Server) sellerSettlements(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 503, "settlements_unavailable", "Settlement records are unavailable.")
 		return
 	}
-	items, err := settlement.NewReceiptStore(s.runtime.Database.Raw()).List(r.Context(), actor, org)
+	before := r.URL.Query().Get("before")
+	if before != "" && uuid.Validate(before) != nil {
+		writeProblem(w, 400, "invalid_page", "Refresh the settlement list.")
+		return
+	}
+	items, next, err := settlement.NewReceiptStore(s.runtime.Database.Raw()).List(r.Context(), actor, org, before)
 	if err != nil {
 		writeProblem(w, 503, "settlements_unavailable", "Settlement records could not be loaded.")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"settlements": items})
+	writeJSON(w, 200, map[string]any{"settlements": items, "next_before": next})
 }
 func (s *Server) recordSellerSettlement(w http.ResponseWriter, r *http.Request) {
 	session, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionPlatformOwner)

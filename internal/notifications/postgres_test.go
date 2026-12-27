@@ -96,9 +96,14 @@ func TestPostgresNotificationIsDurableAndDeduplicatedBeforeProviderSend(t *testi
 	if len(provider.Messages()) != 1 {
 		t.Fatal("changed replay contacted the provider")
 	}
-	loaded := restarted.ListDeliveries(userID)
-	if len(loaded) != 1 || loaded[0].ProviderMessageID == "" {
-		t.Fatalf("restart-safe list failed: %+v", loaded)
+	loaded, err := restarted.ListDeliveries(ctx, userID)
+	if err != nil || len(loaded) != 1 || loaded[0].ProviderMessageID == "" {
+		t.Fatalf("restart-safe list failed: %+v %v", loaded, err)
+	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := restarted.ListDeliveries(stopped, userID); err == nil {
+		t.Fatal("a failed read looked like an empty inbox")
 	}
 	var plaintext bool
 	if err := pool.QueryRow(ctx, `SELECT position($2::bytea in destination_ciphertext)>0 FROM app.notifications WHERE event_reference=$1`, eventID, []byte(email)).Scan(&plaintext); err != nil {

@@ -11,7 +11,7 @@ import (
 )
 
 type authorizationRecovery interface {
-	ListAuthorizationAttempts(context.Context, string) ([]mandates.AuthorizationAttempt, error)
+	ListAuthorizationAttempts(context.Context, string, mandates.AttemptCursor) ([]mandates.AuthorizationAttempt, error)
 	ResolveAuthorizationAttempt(context.Context, string, string, string, string, string) error
 }
 
@@ -25,20 +25,27 @@ func (s *Server) listMandateAuthorizations(w http.ResponseWriter, r *http.Reques
 		writeProblem(w, 503, "recovery_unavailable", "Authorization recovery is unavailable.")
 		return
 	}
-	items, err := store.ListAuthorizationAttempts(r.Context(), user.ID)
+	after, err := mandates.ParseAttemptCursor(r.URL.Query().Get("after"))
+	if err != nil {
+		writeProblem(w, 400, "invalid_request", "The list position is invalid. Reload the list.")
+		return
+	}
+	items, err := store.ListAuthorizationAttempts(r.Context(), user.ID, after)
 	if err != nil {
 		writeProblem(w, 503, "recovery_unavailable", "Authorization requests could not be loaded.")
 		return
 	}
+	var native []mandates.AuthorizationAttempt
 	if s.runtime.BankEnrollments != nil {
-		native, err := s.runtime.BankEnrollments.Pending(r.Context(), user.ID)
+		native, err = s.runtime.BankEnrollments.Pending(r.Context(), user.ID, after)
 		if err != nil {
 			writeProblem(w, 503, "recovery_unavailable", "Bank authorization recovery could not be loaded.")
 			return
 		}
-		items = append(items, native...)
 	}
-	writeJSON(w, 200, map[string]any{"registrations": items})
+	items, next := mandates.MergeAttempts(items, native)
+	s.auditPlatformRead(r, user.ID, "operations.mandate_authorizations_viewed", "mandate_authorization", "")
+	writeJSON(w, 200, map[string]any{"registrations": items, "next": next})
 }
 func (s *Server) resolveMandateAuthorization(w http.ResponseWriter, r *http.Request) {
 	session, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionProviderOperations)
@@ -81,5 +88,6 @@ func (s *Server) resolveMandateAuthorization(w http.ResponseWriter, r *http.Requ
 		writeProblem(w, 409, "recovery_unconfirmed", err.Error())
 		return
 	}
+	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, Action: "mandate_authorization.recovered", ResourceType: "mandate_authorization", ResourceID: r.PathValue("attemptID"), Outcome: "success", RequestID: requestIDFromContext(r.Context()), Metadata: map[string]string{"action": input.Action}})
 	writeJSON(w, 200, map[string]bool{"resolved": true})
 }

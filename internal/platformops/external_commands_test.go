@@ -2,6 +2,7 @@ package platformops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -41,8 +42,28 @@ func TestExternalIntentIsDurableAndClaimedOnce(t *testing.T) {
 	if err = pool.QueryRow(ctx, `INSERT INTO app.collection_attempts(reservation_id,obligation_id,provider,external_reference,requested_amount_kobo,state) VALUES($1::uuid,$2::uuid,'isolated-fixture',$3,1,'FAILED') RETURNING id::text`, reservation, obligation, key).Scan(&attempt); err != nil {
 		t.Fatal(err)
 	}
-	store := NewStore(pool)
+	if _, err = pool.Exec(ctx, `INSERT INTO app.collection_attempt_index(attempt_id,external_reference,obligation_id) VALUES($1::uuid,$2,$3::uuid)`, attempt, key, obligation); err != nil {
+		t.Fatal(err)
+	}
+	var supplier string
+	if err = pool.QueryRow(ctx, `SELECT supplier_organization_id::text FROM app.obligations WHERE id=$1::uuid`, obligation).Scan(&supplier); err != nil {
+		t.Fatal(err)
+	}
+	// The application's own role: the operator belongs to neither business.
+	config := pool.Config().Copy()
+	config.ConnConfig.RuntimeParams["role"] = "kredit_app"
+	appPool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appPool.Close()
+	store := NewStore(appPool)
 	in := CommandInput{Type: "retry_collection", TargetType: "collection", TargetID: attempt, Reason: "Isolated retry safety fixture", ExpectedVersion: 1, IdempotencyKey: key}
+	misdirected := in
+	misdirected.OrganizationID = "00000000-0000-7000-8000-000000000009"
+	if _, won, err := store.BeginExternalCommand(ctx, actor, misdirected); err == nil || won {
+		t.Fatal("a command was recorded against a business that does not own the debit")
+	}
 	var claimed atomic.Int32
 	var wg sync.WaitGroup
 	for range 2 {
@@ -76,7 +97,7 @@ func TestExternalIntentIsDurableAndClaimedOnce(t *testing.T) {
 	}
 	in.ExternalResult = map[string]any{"id": attempt, "state": "FAILED"}
 	completed, err := store.FinishExternalCommand(ctx, actor, in)
-	if err != nil || completed.State != "APPLIED" || completed.ID != saved.ID {
+	if err != nil || completed.State != "APPLIED" || completed.ID != saved.ID || completed.OrganizationID != supplier {
 		t.Fatalf("result was not attached to original intent: %+v %v", completed, err)
 	}
 	if _, err = store.FinishExternalCommand(ctx, actor, in); err != nil {
@@ -85,6 +106,51 @@ func TestExternalIntentIsDurableAndClaimedOnce(t *testing.T) {
 	var outcomes int
 	if err = pool.QueryRow(ctx, `SELECT count(*) FROM app.operations_command_events WHERE command_id=$1::uuid AND state='APPLIED'`, saved.ID).Scan(&outcomes); err != nil || outcomes != 1 {
 		t.Fatalf("duplicate terminal outcomes: %d %v", outcomes, err)
+	}
+	// Proof that nothing was sent frees the debit at once.
+	refused := in
+	refused.IdempotencyKey, refused.ExternalResult = key+"-refused", nil
+	if _, won, err := store.BeginExternalCommand(ctx, actor, refused); err != nil || !won {
+		t.Fatalf("claim: %v", err)
+	}
+	if rejected, err := store.RejectExternalCommand(ctx, actor, refused, "retry is not yet eligible"); err != nil || rejected.State != "REJECTED" {
+		t.Fatalf("refusal was not recorded: %+v %v", rejected, err)
+	}
+	if _, err := store.FinishExternalCommand(ctx, actor, in); err != nil {
+		t.Fatal(err)
+	}
+	refused.ExternalResult = map[string]any{"state": "SUBMITTED"}
+	if _, err := store.FinishExternalCommand(ctx, actor, refused); err == nil {
+		t.Fatal("a refused command later reported a result")
+	}
+	// Without a result, a command blocks the next one only for five minutes.
+	unanswered := in
+	unanswered.IdempotencyKey, unanswered.ExternalResult = key+"-unanswered", nil
+	if _, won, err := store.BeginExternalCommand(ctx, actor, unanswered); err != nil || !won {
+		t.Fatalf("a refused command still blocks: %v", err)
+	}
+	if _, won, err := store.BeginExternalCommand(ctx, actor, other); !errors.Is(err, ErrOperationUnfinished) || won {
+		t.Fatalf("two operations at once: %v", err)
+	}
+	// History is immutable, so its age is changed with the triggers off.
+	aging, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = aging.Rollback(ctx) }()
+	if _, err = aging.Exec(ctx, `SET LOCAL session_replication_role=replica`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = aging.Exec(ctx, `UPDATE app.operations_commands SET created_at=now()-interval '6 minutes' WHERE target_id=$1`, attempt); err != nil {
+		t.Fatal(err)
+	}
+	if err = aging.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recovery := in
+	recovery.IdempotencyKey, recovery.ExternalResult = key+"-recovery", nil
+	if _, won, err := store.BeginExternalCommand(ctx, actor, recovery); err != nil || !won {
+		t.Fatalf("an unanswered operation can never be recovered: %v", err)
 	}
 	if _, err = pool.Exec(ctx, `UPDATE app.platform_role_assignments SET revoked_at=now() WHERE user_id=$1::uuid`, actor); err != nil {
 		t.Fatal(err)

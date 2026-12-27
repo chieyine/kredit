@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"kredit/internal/access"
-	"kredit/internal/buyers"
 	"kredit/internal/db"
 	"kredit/internal/disputes"
 	"kredit/internal/ledger"
@@ -28,15 +27,15 @@ func (s *Server) listOrganizationPayments(w http.ResponseWriter, r *http.Request
 	if financialReadError(w, err) {
 		return
 	}
+	salePayments, err := s.runtime.readPaymentsFor(r.Context(), obligationIDs(sales, anyObligation))
+	if financialReadError(w, err) {
+		return
+	}
 	for _, view := range sales {
 		if view.Obligation == nil {
 			continue
 		}
-		salePayments, err := s.runtime.readPayments(r.Context(), view.Obligation.ID)
-		if financialReadError(w, err) {
-			return
-		}
-		for _, payment := range salePayments {
+		for _, payment := range salePayments[view.Obligation.ID] {
 			items = append(items, map[string]any{
 				"id": view.Request.ID, "payment_id": payment.ID, "reference": payment.ProviderReference,
 				"buyer_legal_name": view.Request.BuyerLegalName, "description": view.Request.GoodsDescription,
@@ -60,15 +59,15 @@ func (s *Server) listOrganizationCollections(w http.ResponseWriter, r *http.Requ
 	if financialReadError(w, err) {
 		return
 	}
+	attempts, err := s.runtime.readCollectionAttemptsFor(r.Context(), obligationIDs(sales, anyObligation))
+	if financialReadError(w, err) {
+		return
+	}
 	for _, view := range sales {
 		if view.Obligation == nil {
 			continue
 		}
-		attempts, err := s.runtime.readCollectionsAttemptsContext(r.Context(), view.Obligation.ID)
-		if financialReadError(w, err) {
-			return
-		}
-		for _, attempt := range attempts {
+		for _, attempt := range attempts[view.Obligation.ID] {
 			items = append(items, map[string]any{
 				"id": view.Request.ID, "attempt_id": attempt.ID, "buyer_legal_name": view.Request.BuyerLegalName,
 				"description": view.Request.GoodsDescription, "amount_kobo": attempt.RequestedAmountKobo,
@@ -90,15 +89,15 @@ func (s *Server) listOrganizationOverdue(w http.ResponseWriter, r *http.Request)
 	if financialReadError(w, readErr) {
 		return
 	}
+	scheduleItems, err := s.runtime.Schedules.ForContext(r.Context()).ItemsForObligations(obligationIDs(financialRows, owedObligation))
+	if financialReadError(w, err) {
+		return
+	}
 	for _, view := range financialRows {
 		if view.Obligation == nil || view.Obligation.OutstandingKobo <= 0 {
 			continue
 		}
-		_, scheduleItems, err := s.runtime.Schedules.ForContext(r.Context()).GetForObligation(view.Obligation.ID)
-		if financialReadError(w, err) {
-			return
-		}
-		overdue, err := dueNow(scheduleItems, now)
+		overdue, err := dueNow(scheduleItems[view.Obligation.ID], now)
 		if financialReadError(w, err) {
 			return
 		}
@@ -128,7 +127,7 @@ func dueNow(items []schedules.Item, now time.Time) (ledger.Money, error) {
 
 func (s *Server) listOrganizationCustomers(w http.ResponseWriter, r *http.Request) {
 	organizationID, _ := pathID(r, "organizationID")
-	_, _, membership, ok := s.requireOrganizationAccess(w, r, organizationID, access.PermissionReadOrganization)
+	_, user, membership, ok := s.requireOrganizationAccess(w, r, organizationID, access.PermissionReadOrganization)
 	if !ok {
 		return
 	}
@@ -147,17 +146,9 @@ func (s *Server) listOrganizationCustomers(w http.ResponseWriter, r *http.Reques
 		overdue      ledger.Money
 	}
 	customers := map[string]*customerSummary{}
-	var buyerRows []buyers.Customer
-	if source, ok := s.runtime.Buyers.(interface {
-		ReadCustomers(string) ([]buyers.Customer, error)
-	}); ok {
-		var err error
-		buyerRows, err = source.ReadCustomers(organizationID)
-		if financialReadError(w, err) {
-			return
-		}
-	} else {
-		buyerRows = s.runtime.Buyers.ListCustomers(organizationID)
+	buyerRows, err := s.runtime.Buyers.ReadCustomers(r.Context(), user.ID, organizationID)
+	if financialReadError(w, err) {
+		return
 	}
 	for _, customer := range buyerRows {
 		customers[customer.BuyerUserID+"\x00"+customer.BuyerBusinessID] = &customerSummary{fields: map[string]any{"id": customer.BuyerUserID, "buyer_user_id": customer.BuyerUserID, "buyer_business_id": customer.BuyerBusinessID, "legal_name": customer.LegalName, "trading_name": customer.TradingName, "industry": customer.Industry, "state": customer.Status}}

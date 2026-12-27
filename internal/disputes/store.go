@@ -93,6 +93,9 @@ type Store struct {
 	newID     func() string
 }
 
+// ErrClosed refuses evidence for a dispute that has already ended.
+var ErrClosed = errors.New("this dispute is closed")
+
 type Service interface {
 	Open(OpenInput) (Dispute, error)
 	AddEvidence(string, string, string, string) (Evidence, error)
@@ -100,9 +103,9 @@ type Service interface {
 	Decide(DecideInput) (Dispute, Decision, error)
 	BlockedAmount(string) (ledger.Money, error)
 	Get(string) (Dispute, []Evidence, []Decision, error)
-	ListForOrganization(string) []Dispute
-	ListForObligation(string) []Dispute
-	ListForBuyer(string) []Dispute
+	ReadForOrganization(string) ([]Dispute, error)
+	ReadForObligation(string) ([]Dispute, error)
+	ReadForBuyer(string) ([]Dispute, error)
 }
 
 var _ Service = (*Store)(nil)
@@ -146,7 +149,7 @@ func (s *Store) AddEvidence(disputeID, submittedBy, documentID, statement string
 		return Evidence{}, errors.New("dispute not found")
 	}
 	if s.disputes[disputeID].State == StateResolved || s.disputes[disputeID].State == StateWithdrawn {
-		return Evidence{}, errors.New("dispute is closed")
+		return Evidence{}, ErrClosed
 	}
 	evidence := &Evidence{ID: s.newID(), DisputeID: disputeID, SubmittedBy: submittedBy, DocumentID: strings.TrimSpace(documentID), Statement: strings.TrimSpace(statement), SubmittedAt: s.now()}
 	s.evidence[disputeID] = append(s.evidence[disputeID], evidence)
@@ -249,7 +252,7 @@ func (s *Store) Get(id string) (Dispute, []Evidence, []Decision, error) {
 	}
 	return cloneDispute(*d), e, decisions, nil
 }
-func (s *Store) ListForOrganization(orgID string) []Dispute {
+func (s *Store) ReadForOrganization(orgID string) ([]Dispute, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []Dispute{}
@@ -258,10 +261,10 @@ func (s *Store) ListForOrganization(orgID string) []Dispute {
 			out = append(out, cloneDispute(*d))
 		}
 	}
-	return out
+	return out, nil
 }
 
-func (s *Store) ListForObligation(obligationID string) []Dispute {
+func (s *Store) ReadForObligation(obligationID string) ([]Dispute, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []Dispute{}
@@ -270,10 +273,10 @@ func (s *Store) ListForObligation(obligationID string) []Dispute {
 			out = append(out, cloneDispute(*d))
 		}
 	}
-	return out
+	return out, nil
 }
 
-func (s *Store) ListForBuyer(buyerUserID string) []Dispute {
+func (s *Store) ReadForBuyer(buyerUserID string) ([]Dispute, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []Dispute{}
@@ -282,7 +285,7 @@ func (s *Store) ListForBuyer(buyerUserID string) []Dispute {
 			out = append(out, cloneDispute(*d))
 		}
 	}
-	return out
+	return out, nil
 }
 func cloneDispute(v Dispute) Dispute    { return v }
 func cloneEvidence(v Evidence) Evidence { return v }

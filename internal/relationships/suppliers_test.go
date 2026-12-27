@@ -21,7 +21,7 @@ func TestBuyerSupplierDirectoryIncludesUnactivatedLimitsAndHistoricalConsent(t *
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	buyer, other, supplier, line := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	buyer, other, supplier, line, business := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	for _, id := range []string{buyer, other} {
 		if _, err = pool.Exec(ctx, `INSERT INTO app.users(id,normalized_email) VALUES($1::uuid,$2)`, id, id+"@directory.test"); err != nil {
 			t.Fatal(err)
@@ -30,7 +30,10 @@ func TestBuyerSupplierDirectoryIncludesUnactivatedLimitsAndHistoricalConsent(t *
 	if _, err = pool.Exec(ctx, `INSERT INTO app.organizations(id,legal_name,business_type,business_address,industry) VALUES($1::uuid,'Directory supplier','limited_company','Test address','retail')`, supplier); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = pool.Exec(ctx, `INSERT INTO app.trade_lines(id,supplier_organization_id,buyer_user_id,buyer_business_id,approved_limit_kobo,available_limit_kobo,cadence,default_grace_hours,start_at,end_at,state,terms_version) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,1000,1000,'friday',24,now(),now()+interval '30 days','PENDING_MANDATE','fixture-v1')`, line, supplier, buyer, uuid.NewString()); err != nil {
+	if _, err = pool.Exec(ctx, `INSERT INTO app.businesses(id,owner_user_id,legal_name,business_type,business_address,industry) VALUES($1::uuid,$2::uuid,'Fixture buyer','limited_company','test','retail')`, business, buyer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO app.trade_lines(id,supplier_organization_id,buyer_user_id,buyer_business_id,approved_limit_kobo,available_limit_kobo,cadence,default_grace_hours,start_at,end_at,state,terms_version) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,1000,1000,'friday',24,now(),now()+interval '30 days','PENDING_MANDATE','fixture-v1')`, line, supplier, buyer, business); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))

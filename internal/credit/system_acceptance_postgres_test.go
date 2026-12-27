@@ -43,6 +43,9 @@ func TestSystemAcceptanceUsesSeparateEvidenceOnColdWorkers(t *testing.T) {
 	if _, err = pool.Exec(ctx, `INSERT INTO app.organizations(id,legal_name,business_type,business_address,industry) VALUES($1,'System evidence fixture','limited_company','Lagos','retail')`, org); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, `INSERT INTO app.businesses(id,owner_user_id,legal_name,business_type,business_address,industry) VALUES($1::uuid,$2::uuid,'Fixture buyer','limited_company','test','retail')`, business, buyer); err != nil {
+		t.Fatal(err)
+	}
 	memory := NewStore(mandates.NewMockProvider(), ledger.NewStore())
 	memory.now = func() time.Time { return time.Now().UTC().Add(-6 * 24 * time.Hour) }
 	fixtureIDs := map[string]bool{}
@@ -77,6 +80,9 @@ func TestSystemAcceptanceUsesSeparateEvidenceOnColdWorkers(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err = tx.Exec(ctx, `INSERT INTO app.payment_mandates(id,buyer_subject_type,buyer_subject_id,supplier_organization_id,provider,provider_mandate_id,mandate_type,amount_ceiling_kobo,state,accepted_disclosure_version) VALUES($1::uuid,'business',$2::uuid,$3::uuid,'fixture',$4,'account_debit',1000,'active','v1')`, v.Mandate.ID, business, org, v.Mandate.ID); err != nil {
+			t.Fatal(err)
+		}
 		if err = syncNormalizedCredit(ctx, tx, v); err != nil {
 			t.Fatal(err)
 		}

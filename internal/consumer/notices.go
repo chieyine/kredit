@@ -76,36 +76,62 @@ func notice(ctx context.Context, tx pgx.Tx, s Sale, eventID, action string) erro
 	return nil
 }
 
-// EnqueueReminders uses the same durable notification queue as other sales.
+// reminderPage bounds how many purchases are read at once.
+const reminderPage = 200
+
+// EnqueueReminders uses the same durable notification queue as other sales. One
+// purchase that cannot be read is reported and does not hold back the others.
 func (s *Store) EnqueueReminders(ctx context.Context) error {
 	if s == nil || s.Pool == nil {
 		return errors.New("consumer notification storage is unavailable")
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT sale_id::text,organization_id::text,buyer_user_id::text FROM app.consumer_reminder_work()`)
-	if err != nil {
-		return err
+	var failed []error
+	count, after := 0, ""
+	for {
+		worklist, err := s.reminderWork(ctx, after)
+		if err != nil {
+			return errors.Join(append(failed, err)...)
+		}
+		for _, w := range worklist {
+			after = w.id
+			if err = s.enqueueDue(ctx, w.id, w.org, w.buyer); err == nil {
+				continue
+			}
+			if ctx.Err() != nil {
+				return errors.Join(append(failed, ctx.Err())...)
+			}
+			// Name the first few; an outage must not build an endless message.
+			if count++; count <= 20 {
+				failed = append(failed, fmt.Errorf("purchase %s: %w", w.id, err))
+			}
+		}
+		if len(worklist) < reminderPage {
+			break
+		}
 	}
-	type work struct{ id, org, buyer string }
-	worklist := []work{}
+	if count > len(failed) {
+		failed = append(failed, fmt.Errorf("%d purchase reminders failed in total", count))
+	}
+	return errors.Join(failed...)
+}
+
+type reminderSale struct{ id, org, buyer string }
+
+func (s *Store) reminderWork(ctx context.Context, after string) ([]reminderSale, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT sale_id::text,organization_id::text,buyer_user_id::text FROM app.consumer_reminder_work(NULLIF($1,'')::uuid,$2)`, after, reminderPage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	worklist := []reminderSale{}
 	for rows.Next() {
-		var w work
+		var w reminderSale
 		if err = rows.Scan(&w.id, &w.org, &w.buyer); err != nil {
-			rows.Close()
-			return err
+			return nil, err
 		}
 		worklist = append(worklist, w)
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, w := range worklist {
-		if err = s.enqueueDue(ctx, w.id, w.org, w.buyer); err != nil {
-			return err
-		}
-	}
-	return nil
+	return worklist, rows.Err()
 }
 func (s *Store) enqueueDue(ctx context.Context, id, org, buyer string) error {
 	tx, e := s.begin(ctx, buyer, org)

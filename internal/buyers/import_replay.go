@@ -6,12 +6,21 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 func invitationFingerprint(input CreateInvitationInput) []byte {
+	input.SourceReference = strings.TrimSpace(input.SourceReference)
+	input.TargetType = strings.ToLower(strings.TrimSpace(input.TargetType))
+	input.Target = normalizeTarget(input.Target)
+	input.LegalName = strings.TrimSpace(input.LegalName)
+	input.TradingName = strings.TrimSpace(input.TradingName)
+	input.BusinessType = strings.TrimSpace(input.BusinessType)
+	input.BusinessAddress = strings.TrimSpace(input.BusinessAddress)
+	input.Industry = strings.TrimSpace(input.Industry)
 	encoded, _ := json.Marshal(input)
 	digest := sha256.Sum256(encoded)
 	return digest[:]

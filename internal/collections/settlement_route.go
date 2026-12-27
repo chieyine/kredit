@@ -38,4 +38,6 @@ func freezeSettlementRoute(ctx context.Context, tx pgx.Tx, obligation string) (*
 	return route, nil
 }
 
-type settlementRouteLoader func(context.Context, string, ledger.Money) (*SettlementRoute, error)
+// A settlementRouteLoader takes the obligation, the provider that will debit it
+// and the amount.
+type settlementRouteLoader func(context.Context, string, string, ledger.Money) (*SettlementRoute, error)

@@ -1,10 +1,14 @@
 <script lang="ts">
 	import { buyerEndpoint } from '$lib/buyer-navigation';
 	import VerifyIdentity from '$lib/components/VerifyIdentity.svelte';
-	import { onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
+	import { productLabel } from '$lib/product-language';
+	import { workspaceHref } from '$lib/workspace-navigation';
 	import { checkedJSON, LatestRequest, publicError, record, rows, text, errorText } from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
-	import { kobo } from '$lib/records';
+	import { kobo, saleView } from '$lib/records';
 	import { localTime } from '$lib/admin-client';
 	import { exactKobo, formatKobo } from '$lib/money';
 	type ProposedDay = { item_id: string; due_at: string; old_due_at: string; unpaid_kobo: bigint };
@@ -16,6 +20,11 @@
 		expires_at: string;
 		dates: ProposedDay[];
 	};
+	type Sale = { supplier: string; goods: string };
+	const account = getContext<AccountContext>(ACCOUNT_CONTEXT);
+	/** Each sale by its obligation, or null when it could not be read. */
+	let sales: Record<string, Sale | null> = $state({});
+	const expired = (change: DateChange) => Date.parse(change.expires_at) <= Date.now();
 	let changes: DateChange[] = $state([]),
 		busy = $state(false),
 		loading = $state(true),
@@ -75,6 +84,7 @@
 		const read = reads.begin();
 		loading = true;
 		error = '';
+		message = '';
 		changes = [];
 		consents = {};
 		try {
@@ -86,6 +96,7 @@
 			if (read.current()) {
 				changes = result.slice(0, 100);
 				more = result.length > 100;
+				void loadSales(read.signal, changes);
 			}
 		} catch (cause) {
 			if (read.current()) error = publicError(cause, 'your proposed payment dates');
@@ -93,14 +104,44 @@
 			if (read.current()) loading = false;
 		}
 	}
+	// Nobody should agree to new dates without seeing whose sale and which goods
+	// they are for. The list carries only the obligation, so read each sale.
+	async function loadSales(signal: AbortSignal, list: DateChange[]) {
+		sales = {};
+		const waiting = [...new Set(list.filter((c) => c.state === 'awaiting_buyer').map((c) => c.obligation_id))];
+		for (let at = 0; at < waiting.length && !signal.aborted; at += 5)
+			await Promise.all(
+				waiting.slice(at, at + 5).map(async (id) => {
+					let sale: Sale | null = null;
+					try {
+						const { request } = await checkedJSON(
+							`/api/v1/buyer/obligations/${encodeURIComponent(id)}`,
+							(value) => saleView(record(value).view),
+							{ signal }
+						);
+						const supplier = request.supplier_trading_name || request.supplier_legal_name;
+						if (supplier && request.goods_description) sale = { supplier, goods: request.goods_description };
+					} catch {
+						/* Shown as unavailable; accepting stays off until it can be read. */
+					}
+					if (!signal.aborted) sales[id] = sale;
+				})
+			);
+	}
 	async function decide(change: DateChange, action: 'accept' | 'reject') {
-		if (busy || loading || change.state !== 'awaiting_buyer' || (action === 'accept' && !consents[change.id])) return;
+		if (busy || loading || change.state !== 'awaiting_buyer') return;
+		if (action === 'accept' && (!consents[change.id] || !sales[change.obligation_id])) return;
+		if (expired(change)) {
+			error = 'This request has expired. Your old payment days still stand.';
+			return;
+		}
 		busy = true;
 		error = '';
 		message = '';
 		const path = `/api/v1/buyer/amendments/${encodeURIComponent(change.id)}/decision`;
 		try {
-			if (!intents.has(path)) intents.set(path, new MutationIntent('buyer-payment-date-decision', path));
+			if (!intents.has(path))
+				intents.set(path, new MutationIntent(`buyer-payment-date-decision:${account.userID}`, path));
 			await intents.get(path)!.run(
 				{
 					action,
@@ -112,11 +153,11 @@
 					return true;
 				}
 			);
+			await load();
 			message =
 				action === 'accept'
 					? 'Your acceptance was confirmed. The new payment days now apply.'
 					: 'Your rejection was confirmed. The old payment days still stand.';
-			await load();
 		} catch (cause) {
 			error = errorText(cause, 'We could not confirm your decision.');
 		} finally {
@@ -140,7 +181,19 @@
 	{#if error}<p role="alert">{error}</p>{/if}{#if message}<p role="status">
 			{message}
 		</p>{/if}{#each changes as c (c.id)}<article>
-			<h2>{c.state.replaceAll('_', ' ')}</h2>
+			<h2>
+				{c.state === 'awaiting_buyer' ? (expired(c) ? 'Expired' : 'Waiting for your answer') : productLabel(c.state)}
+			</h2>
+			{#if c.state === 'awaiting_buyer'}<p>
+					{#if sales[c.obligation_id]}{@const sale = sales[c.obligation_id]}<strong>{sale?.supplier}</strong> · {sale?.goods}{:else if sales[c.obligation_id] === null}We
+						could not show which sale this is for, so you cannot accept yet. Reload the page or open the sale.{:else}Opening
+						the sale…{/if}
+				</p>{/if}
+			<p>
+				<a href={workspaceHref(`/workspace/purchases/obligations/${encodeURIComponent(c.obligation_id)}`, page.url)}
+					>Open this sale</a
+				>
+			</p>
 			<p>{c.reason}</p>
 			<p>Reference: {c.obligation_id} · Expires {localTime(c.expires_at)}</p>
 			<table>
@@ -150,11 +203,15 @@
 						>{/each}</tbody
 				>
 			</table>
-			{#if c.state === 'awaiting_buyer'}<label
-					><input type="checkbox" bind:checked={consents[c.id]} disabled={busy || loading} /> I have read these exact dates
-					and I agree to them.</label
-				><button disabled={busy || loading || !consents[c.id]} onclick={() => decide(c, 'accept')}
-					>Yes, I accept these dates</button
+			{#if c.state === 'awaiting_buyer' && expired(c)}<p>
+					This request has expired. Your old payment days still stand.
+				</p>
+			{:else if c.state === 'awaiting_buyer'}<label
+					><input type="checkbox" bind:checked={consents[c.id]} disabled={busy || loading || !sales[c.obligation_id]} /> I
+					have read these exact dates and I agree to them.</label
+				><button
+					disabled={busy || loading || !consents[c.id] || !sales[c.obligation_id]}
+					onclick={() => decide(c, 'accept')}>Yes, I accept these dates</button
 				><button disabled={busy || loading} onclick={() => decide(c, 'reject')}>No, keep my old dates</button>{/if}
 		</article>{:else}<p>
 			{loading

@@ -187,7 +187,7 @@
 
 ### 19. [MEDIUM] Encrypted R2 backup skips pg_restore integrity check before recording success and pruning
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (cmd/backup-r2/main.go passes the dump through pg_restore while it is made, and nothing is uploaded, recorded or pruned if that check fails)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/backup-r2/main.go` (lines `76-86, 118-129`)
 - **Category**: `Reliability / Backup Integrity`
@@ -197,7 +197,7 @@
 
 ### 20. [MEDIUM] configcheck --stored omits schema, worker DB, policy, and provider checks and accepts positional typos or dev APP_ENV
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (cmd/configcheck/main.go refuses stray arguments and non-production settings and checks both databases, saved policy and providers)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/configcheck/main.go` (lines `19-61`)
 - **Category**: `Release Gates / Configuration Validation`
@@ -207,7 +207,7 @@
 
 ### 21. [MEDIUM] migrate lacks timeouts, signal handling, and goose locking, and checks DB options only after goose.Up
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (cmd/migrate/main.go checks options before migrating, stops on signals, and has a time limit, a lock wait limit and a single-runner lock)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/migrate/main.go` (lines `63-119`)
 - **Category**: `Reliability / Migrations`
@@ -217,7 +217,7 @@
 
 ### 22. [MEDIUM] reconcile's 10-minute timeout is defeated by OpenAsRole's default 30-second statement_timeout
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/ledger/reconcile.go sets the database time limit from the command's own deadline, and cmd/reconcile/main.go stops on signals)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/reconcile/main.go` (lines `29-58`)
 - **Category**: `Reliability / Financial Operations`
@@ -227,7 +227,7 @@
 
 ### 23. [MEDIUM] Outbox reconciliation enqueueing triggers unbounded full-table ledger scans under bursts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (cmd/worker/main.go queues one shared ledger check instead of one for each event)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/worker/main.go` (lines `167-172`)
 - **Category**: `Reliability / Database Performance`
@@ -237,7 +237,7 @@
 
 ### 24. [MEDIUM] Outbox batch of 100 sequential events in a 30s budget strands claimed rows for 10 minutes on timeout
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/outbox/dispatcher.go uses small batches with a time limit for each event and returns events it did not reach)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/worker/main.go` (lines `188-190`)
 - **Category**: `Reliability / Concurrency`
@@ -247,7 +247,7 @@
 
 ### 25. [MEDIUM] Global exclusive advisory lock serializes read-only platform operations
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Read-only operator pages share the authority lock instead of waiting for each other; internal/access/authority.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/access/authority.go` (lines `12-21`)
 - **Category**: `Concurrency & Scalability`
@@ -257,7 +257,7 @@
 
 ### 26. [MEDIUM] Exported ListForOrganization and ListForUser methods panic on database errors
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (The panicking list methods were removed; internal/audit/store.go and internal/organizations/store.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/audit/store.go` (lines `181-189`)
 - **Category**: `Reliability & Error Handling`
@@ -267,7 +267,7 @@
 
 ### 27. [MEDIUM] Silent audit event loss in Append, mid-rune UTF-8 truncation, and incomplete sensitive-metadata blocklist
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (Text cutting, private metadata, reader identity, retry with full logging and fail-closed export downloads are in internal/audit/store.go; other events saved after a commit still need an outbox to be guaranteed)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/audit/store.go` (lines `88-114,131-139,190-209`)
 - **Category**: `Audit Integrity & Data Protection`
@@ -277,7 +277,7 @@
 
 ### 28. [MEDIUM] Missing active-user checks, swallowed wrong-attempt commit error, and RLS-blind uniqueness check in VerifyAndAttachIdentifier and organization Create
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Active-user locks, commit errors and duplicate contacts are handled and the replaced contact is warned; internal/auth/postgres.go and internal/web/onboarding_handlers.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/auth/postgres.go` (lines `43-98`)
 - **Category**: `Access Control & Error Handling`
@@ -287,7 +287,7 @@
 
 ### 29. [MEDIUM] Fee debit reversal omits invoice advisory lock and provider verification, allowing refund race
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/billing/bank.go reversal takes the invoice locks in receipt order and records the provider's answer; agreement is not required because no provider has a confirmed reversal status)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/bank.go` (lines `228-257`)
 - **Category**: `Financial Correctness & Concurrency`
@@ -297,7 +297,7 @@
 
 ### 30. [MEDIUM] Fee connector sends JSON body on HTTP GET requests and uses loose case-sensitive Content-Type matching
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/billing/connector.go sends no body on GET and parses the content type properly)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/connector.go` (lines `41-58, 86, 108-127`)
 - **Category**: `Reliability & Interoperability`
@@ -307,7 +307,7 @@
 
 ### 31. [MEDIUM] InvitationPipeline lacks in-transaction membership verification and in-memory parity
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/buyers/invitation_pipeline.go checks the inviter's authority inside the transaction, and the development store records the same source and business)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/invitation_pipeline.go` (lines `22-79`)
 - **Category**: `Tenant Isolation / Reliability`
@@ -317,7 +317,7 @@
 
 ### 32. [MEDIUM] ListCustomers swallows DB errors and customer directory queries omit actor membership checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/buyers/postgres.go has one customer read that takes the actor, checks their authority and returns errors; the version that hid errors is gone)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `360-385, 645-672`)
 - **Category**: `Reliability / Tenant Isolation`
@@ -327,7 +327,7 @@
 
 ### 33. [MEDIUM] ResolveVerificationAttempt scans nullable started_at as non-pointer and omits audit_events logging
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/buyers/verification_recovery.go accepts an attempt with no start time and writes its audit record in the same transaction)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/verification_recovery.go` (lines `19-120`)
 - **Category**: `Reliability / Auditability`
@@ -337,7 +337,7 @@
 
 ### 34. [MEDIUM] latestAttemptLocked breaks RequestedAt ties via randomized Go map iteration order
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/collections/outcome.go gives attempts with equal times one fixed order)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/outcome.go` (lines `108-116`)
 - **Category**: `Reliability & Determinism / Financial Correctness`
@@ -347,7 +347,7 @@
 
 ### 35. [MEDIUM] Reconcile, ResolveNotReceived, and Cancel hold DB transactions and locks during outbound HTTP calls
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/collections/postgres.go calls the provider with no transaction open for reconcile, not-received and cancel, then saves the answer under lock)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/postgres.go` (lines `152, 191-238, 317-435`)
 - **Category**: `Reliability & Concurrency / Transaction Boundaries`
@@ -357,7 +357,7 @@
 
 ### 36. [MEDIUM] Unlinked payment matching an open claim reference silences consumer due reminders forever
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/consumer/actions.go links a payment to the customer's open report with the same reference, or refuses it when the amount or time differ)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/actions.go` (lines `90-100`)
 - **Category**: `Financial & Ledger Correctness / Reliability`
@@ -367,7 +367,7 @@
 
 ### 37. [MEDIUM] EnqueueReminders performs an unbounded scan and halts on the first failing sale
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/consumer/notices.go reads reminders 200 at a time through a paged function in migration 236 and continues past a purchase that fails)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/notices.go` (lines `80-106`)
 - **Category**: `Reliability / Concurrency`
@@ -377,7 +377,7 @@
 
 ### 38. [MEDIUM] Consumer List omits Role, Act locks platform authority twice, and consumer_events errors are masked
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/consumer/store.go sets the role on listed purchases, locks platform authority once and reports only a real duplicate as a duplicate; other database errors are logged, not shown)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/store.go` (lines `257-296, 308-322, 363-366`)
 - **Category**: `Reliability / Code Correctness`
@@ -387,7 +387,7 @@
 
 ### 39. [MEDIUM] Consumer Summaries is unbounded, all-or-nothing on row errors, and exposes raw customer Target
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (internal/consumer/summary.go now takes its role rule from the access package; still open: the endpoint promises complete totals and never partial ones, so paging it needs a separate totals endpoint; the contact stays because pages group purchases by it)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/summary.go` (lines `12-18, 46-86`)
 - **Category**: `Performance / Privacy / Reliability`
@@ -397,7 +397,7 @@
 
 ### 40. [MEDIUM] mutateAs depends on an evictable 512-entry process-local cache for tenant routing
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (A change to a sale now finds its supplier through row security in PostgreSQL instead of the process cache; internal/credit/postgres.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/postgres.go` (lines `144-188, 719-747`)
 - **Category**: `Reliability & Concurrency`
@@ -407,7 +407,7 @@
 
 ### 41. [MEDIUM] AuthorizeMandate calls external provider before version lock and skips expiry/ceiling checks on existing mandates
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (An expired or too small mandate is no longer reused; the saved intent before the provider call already existed in internal/mandates (PostgresProvider), so only internal/credit/store.go changed)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/store.go` (lines `482-506`)
 - **Category**: `Reliability & External Side Effects`
@@ -417,7 +417,7 @@
 
 ### 42. [MEDIUM] Disputes list helper swallows DB errors, causing reports to falsely show zero disputes
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/disputes/postgres.go no longer has the helper that hid errors, and internal/reports/store.go fails the report when disputes cannot be read)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/disputes/postgres.go` (lines `284-301`)
 - **Category**: `reliability`
@@ -427,7 +427,7 @@
 
 ### 43. [MEDIUM] Empty-name auto-verification bypass and inconsistent name matching in NativeLookup.Act
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Empty names never match and one name comparison is used everywhere; internal/identity/native_actions.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/identity/native_actions.go` (lines `130-137,155-162,224`)
 - **Category**: `Identity Verification Logic`
@@ -437,7 +437,7 @@
 
 ### 44. [MEDIUM] CAC prefix stripping collides across separate Nigerian legal entity registries (RC, BN, IT)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (RC, BN and IT numbers from different registers no longer match; internal/identity/native_actions.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/identity/native_actions.go` (lines `150-168,225-231`)
 - **Category**: `Identity Verification Logic`
@@ -447,7 +447,7 @@
 
 ### 45. [MEDIUM] Unconditional schedule updates cause MVCC bloat and unbounded full-ledger reconciliation storms on outbox events
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/jobs/client.go saves the repayment schedule only when its state changes and shares one ledger check across a burst)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/jobs/client.go` (lines `217-225, 356-378`)
 - **Category**: `Reliability & Scalability`
@@ -457,7 +457,7 @@
 
 ### 46. [MEDIUM] Head-of-line poison-pill starvation in ExpireDrawdownReservations, IssueDue, and referrals.Refresh
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/jobs/client.go, internal/billing/invoices.go and internal/referrals/rewards.go continue past a failing record and report every failure)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/jobs/client.go` (lines `278-284`)
 - **Category**: `Reliability & Availability`
@@ -467,7 +467,7 @@
 
 ### 47. [MEDIUM] ledger.Reconcile uses unbounded array_agg and scans numeric sums into int64
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/ledger/reconcile.go adds totals without overflow and lists at most 100 unbalanced entries plus the full count)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/ledger/reconcile.go` (lines `15-17, 36-47`)
 - **Category**: `Reliability & Scale`
@@ -477,7 +477,7 @@
 
 ### 48. [MEDIUM] saveAuthorization uses cancellable ctx after remote call and leaves buyer as current_user_id during ops resolution
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/mandates/provider.go saves a created permission even if the caller has left and checks the encoding error; the reviewer identity was already restored)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/mandates/provider.go` (lines `179-252`)
 - **Category**: `Reliability / Auditability`
@@ -487,7 +487,7 @@
 
 ### 49. [MEDIUM] Mandate recovery omits nil-pool guards, audit_events logging, and non-cancellable commit context
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/mandates/recovery.go guards a missing database, trims the reason and writes an audit event in the same transaction for both outcomes)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/mandates/recovery.go` (lines `19-110`)
 - **Category**: `Reliability / Auditability`
@@ -497,7 +497,7 @@
 
 ### 50. [MEDIUM] ListDeliveries swallows database errors and masks outages as an empty inbox
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/notifications/store.go returns database errors and the notification list answers 503 instead of an empty inbox)
 - **Shard**: `13_internal_comms_docs_misc`
 - **File**: `internal/notifications/store.go` (lines `548-575`)
 - **Category**: `Reliability & Error Handling`
@@ -507,7 +507,7 @@
 
 ### 51. [MEDIUM] Prometheus exporter can emit duplicate metric families when dotted and underscored names collide
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/observability/store.go gives dotted and underscored names one metric, so no family is exported twice)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/observability/store.go` (lines `74-142`)
 - **Category**: `observability`
@@ -517,7 +517,7 @@
 
 ### 52. [MEDIUM] Onboarding Reconcile swallows all errors and DB reconciliation overwrites rejected state with expired
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/onboarding/postgres.go returns reconciliation errors, and migration 236 keeps a refused business refused when its bank check expires)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/onboarding/postgres.go` (lines `265-295`)
 - **Category**: `Reliability / State Machine`
@@ -527,7 +527,7 @@
 
 ### 53. [MEDIUM] Onboarding decision helpers allow unversioned/non-expiring approvals and omit billing rejection state
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/onboarding/store.go requires a reference, a version and, for approvals, a future expiry, and counts a billing refusal as refused)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/onboarding/store.go` (lines `252-304, 379-396, 418-436`)
 - **Category**: `Reliability / State Machine`
@@ -537,7 +537,7 @@
 
 ### 54. [MEDIUM] ProposeChange locks active obligation before idempotency check and skips microsecond truncation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/operations/approvals.go answers a retry before locking the active sale and compares times to the microsecond)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/operations/approvals.go` (lines `173-187`)
 - **Category**: `reliability_concurrency`
@@ -547,7 +547,7 @@
 
 ### 55. [MEDIUM] operations/postgres.go drops caller context, omits ActionType on replay, and leaves ListForOrganization unbounded
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/operations/postgres.go keeps the caller's context for write-offs, compares the action type on a retry and lists 200 actions per page)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/operations/postgres.go` (lines `57-62`)
 - **Category**: `reliability_concurrency`
@@ -557,7 +557,7 @@
 
 ### 56. [MEDIUM] app.outbox_events lacks RLS while granting kredit_app broad cross-tenant SELECT/UPDATE
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/245_outbox_append_only_for_api.sql lets the API add events but not read their contents or change them)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/outbox/store.go` (lines `52-60`)
 - **Category**: `Tenant Isolation & Defense-in-Depth`
@@ -567,7 +567,7 @@
 
 ### 57. [MEDIUM] Outbox Claim uses N+1 updates, bypasses backoff on lease expiry, and DispatchOnce strands rows on cancellation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/outbox/store.go claims a batch in one statement, delays events that keep outliving their lease, and saves results after cancellation)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/outbox/store.go` (lines `86-135`)
 - **Category**: `Reliability & Performance`
@@ -577,7 +577,7 @@
 
 ### 58. [MEDIUM] PaymentClaims ListFor* methods panic on any database or context error
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/paymentclaims/postgres.go replaces the reads that panicked with reads that return errors)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/paymentclaims/postgres.go` (lines `155-172`)
 - **Category**: `reliability`
@@ -587,7 +587,7 @@
 
 ### 59. [MEDIUM] ReverseContext overwrites paid/invoiced collection fees to refunded without refund evidence
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Reversing a payment whose fee was billed or paid now leaves a credit balance on the bill with an audit event, and the settlement state check ignores case; internal/billing/splits.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/postgres.go` (lines `358, 434-444`)
 - **Category**: `Financial & Ledger Correctness`
@@ -597,7 +597,7 @@
 
 ### 60. [MEDIUM] retry_job and retry_webhook requeue discarded River jobs without raising max_attempts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/platformops/controls.go raises max_attempts when it requeues a discarded job)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/controls.go` (lines `326-344`)
 - **Category**: `reliability_concurrency`
@@ -607,7 +607,7 @@
 
 ### 61. [MEDIUM] Resolving one financial review acquires SHARE table locks on 11 core financial tables
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/platformops/financial_review.go resolves a review without locking the money tables; a later difference reopens it at the next refresh)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/financial_review.go` (lines `111-125`)
 - **Category**: `reliability_concurrency`
@@ -617,7 +617,7 @@
 
 ### 62. [MEDIUM] RefreshFinancialReviews retains stale owner_id on reopen and queries discrepancies twice
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/platformops/financial_review.go clears the owner on reopening and reads the differences once)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/financial_review.go` (lines `16-57`)
 - **Category**: `reliability_concurrency`
@@ -627,7 +627,7 @@
 
 ### 63. [MEDIUM] bankdebit recovery methods panic on nil or uninitialized Store and lack absent-storage test coverage
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/bankdebit/recovery.go returns unavailable instead of crashing when storage is absent)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/recovery.go` (lines `14-15, 43-44, 72-77`)
 - **Category**: `Reliability & Concurrency`
@@ -637,7 +637,7 @@
 
 ### 64. [MEDIUM] bankdebit Store.Pending truncates stuck enrollments at 100 rows without pagination or COALESCE
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/bankdebit/recovery.go and internal/mandates/recovery.go page through interrupted requests with a cursor and tolerate a missing business id)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/recovery.go` (lines `26-38`)
 - **Category**: `Reliability & Operations`
@@ -647,7 +647,7 @@
 
 ### 65. [MEDIUM] Hardcoded 23-bank Flutterwave direct-debit list is reused for seller settlement payouts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/flutterwave/settlement.go loads the payout bank list from Flutterwave; the direct-debit list in banks.go stays a documented fixed list)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/flutterwave/banks.go` (lines `8-14`)
 - **Category**: `Reliability & Domain Separation`
@@ -657,7 +657,7 @@
 
 ### 66. [MEDIUM] ValidateCustomerInput omits email/phone format and field-length bounds, causing preventable PENDING registration lockouts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/mono/customer.go checks email, phone and lengths in letters before the registration is saved)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/customer.go` (lines `47-57`)
 - **Category**: `Reliability & Input Validation`
@@ -667,7 +667,7 @@
 
 ### 67. [MEDIUM] Mono CancelMandate rejects "successful" envelope status unlike every other Mono method
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/mono/mono.go CancelMandate accepts both success words)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/mono.go` (lines `214-226`)
 - **Category**: `Reliability & API Contract`
@@ -677,7 +677,7 @@
 
 ### 68. [MEDIUM] Mono Banks fails the entire directory if any provider entry lacks a valid unique nip_code
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/settlement/provider.go UsableBanks drops unusable or repeated bank rows; Mono uses it in internal/providers/mono/settlement.go)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/settlement.go` (lines `14-32`)
 - **Category**: `Reliability & Availability`
@@ -687,7 +687,7 @@
 
 ### 69. [MEDIUM] Paystack Banks hardcodes perPage=100 without pagination, silently dropping Nigerian banks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/paystack/settlement.go follows every page of the bank list and refuses an endless one)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/paystack/settlement.go` (lines `13-19`)
 - **Category**: `Reliability & Completeness`
@@ -697,7 +697,7 @@
 
 ### 70. [MEDIUM] Settlement CreateDestination omits email validation and misclassifies pre-creation resolve errors as unknown
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/paystack and flutterwave settlement.go check email first, report lookup failures as not created, and Paystack compares names ignoring case and spacing)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/paystack/settlement.go` (lines `25-58`)
 - **Category**: `Reliability & Error Classification`
@@ -707,7 +707,7 @@
 
 ### 71. [MEDIUM] Schedule evaluatePostgres swallows all DB errors and mixes DB now() with caller timestamp
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Schedule evaluation returns its errors and uses the caller's time throughout; internal/schedules/store.go)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/schedules/store.go` (lines `801-822`)
 - **Category**: `reliability`
@@ -717,7 +717,7 @@
 
 ### 72. [MEDIUM] Settlement readPayout queries inside open rows lifecycle, ignores overflow, and clamps over-payouts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/settlement/receipts.go reads a payout in one statement with overflow checks and reports an overpayment instead of hiding it)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/settlement/receipts.go` (lines `102-121`)
 - **Category**: `reliability`
@@ -727,7 +727,7 @@
 
 ### 73. [MEDIUM] support.Store omits tenant/RLS context and organization scoping on case mutations and reads
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Support cases are read and changed with the tenant and organization set; internal/support/store.go)
 - **Shard**: `13_internal_comms_docs_misc`
 - **File**: `internal/support/store.go` (lines `76-283`)
 - **Category**: `Tenant Isolation & Reliability`
@@ -737,7 +737,7 @@
 
 ### 74. [MEDIUM] Data race in tradelines PostgresStore.ForContext reading transactionalActivationHandler
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (ForContext holds the read lock while copying the activation handler; internal/tradelines/postgres.go)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/tradelines/postgres.go` (lines `40-44, 604-606`)
 - **Category**: `concurrency`
@@ -747,7 +747,7 @@
 
 ### 75. [MEDIUM] Trade-line mutations rewrite all historical drawdowns/reservations/outbox rows and mutate org context mid-tx
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Only changed drawdowns and reservations are written and announced, and the business identity is restored right after the dispute audit row; internal/tradelines/postgres.go)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/tradelines/postgres.go` (lines `439-538`)
 - **Category**: `concurrency`
@@ -757,7 +757,7 @@
 
 ### 76. [MEDIUM] Trade-lines PostgresStore masks DB outages as not-found, empty lists, or buyer mismatch
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Database failures are returned as errors instead of missing lines, empty lists or buyer mismatch, and the web answers 503; internal/tradelines/postgres.go)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/tradelines/postgres.go` (lines `90-122, 155-158, 213-216, 320-325`)
 - **Category**: `reliability`
@@ -767,7 +767,7 @@
 
 ### 77. [MEDIUM] Privacy export leaks unfiltered support_case_events.note and leaves app.current_user_id set to the requester
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Staff notes are withheld from the export and the reviewer identity is restored afterwards; internal/usercontrol/export.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/usercontrol/export.go` (lines `55`)
 - **Category**: `Privacy & Tenant Context Hygiene`
@@ -777,7 +777,7 @@
 
 ### 78. [MEDIUM] Unbounded SQL list queries, pre-cap full-table jsonb_agg in privacy export, and unbounded in-memory maps/slices
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Every named list is bounded and has older pages, and the export stops at its size limit; `internal/usercontrol/store.go`)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/usercontrol/export.go` (lines `59-70`)
 - **Category**: `Reliability & Resource Exhaustion`
@@ -787,7 +787,7 @@
 
 ### 79. [MEDIUM] TOCTOU race allows attaching evidence to resolved or withdrawn disputes
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/disputes/postgres.go holds the dispute row while adding evidence and refuses evidence on a closed dispute)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/credit_dispute_handlers.go` (lines `105-118,164-176`)
 - **Category**: `Reliability & Concurrency`
@@ -797,7 +797,7 @@
 
 ### 80. [MEDIUM] Unbounded N+1 query loops across dashboard, due worklist, reconciliation, and error-swallowing notifications
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (The per-sale query loops are now single batched reads (internal/web/financial_reads.go); still open: cursor pagination, which changes the API and pages, and ListDeliveries errors and limit, which belong to the notifications batch)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/dashboard_handlers.go` (lines `19-109`)
 - **Category**: `Reliability & Performance`
@@ -807,7 +807,7 @@
 
 ### 81. [MEDIUM] Missing audit logs for mandate/verification recovery mutations, correction review start, and privileged read queues
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Recovery decisions, correction review starts and five staff queues are audited, on top of the existing transactional database trigger; internal/web/mandate_recovery_handlers.go)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/mandate_recovery_handlers.go` (lines `18-42, 75-84`)
 - **Category**: `Auditability & Compliance`
@@ -817,7 +817,7 @@
 
 ### 82. [MEDIUM] metaWebhook returns retryable 503 on permanent ErrInvalidDeliveryReceipt and defers cancel() inside nested loop
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Voice notes now run in a background job after the webhook has answered, and a bad status no longer blocks its batch; `internal/web/meta_handlers.go`, `internal/jobs/client.go`)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/meta_handlers.go` (lines `100-137`)
 - **Category**: `Reliability & Concurrency`
@@ -827,7 +827,7 @@
 
 ### 83. [MEDIUM] submitSupplierKYB calls external identity provider without a pre-committed send fence
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (Nothing changed: in production Mono creation is a local repeat-safe insert (internal/identity/native.go:59), so only the generic connector is exposed; closing it needs a stored attempt record and an administrator recovery step)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/onboarding_handlers.go` (lines `189-216`)
 - **Category**: `Reliability & External Consistency`
@@ -837,7 +837,7 @@
 
 ### 84. [MEDIUM] Post-commit EmitNotification errors are silently swallowed across onboarding, payment-claim, correction, and user-control handlers
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Every message that cannot be queued is logged and counted centrally; internal/web/notification_recipients.go)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/onboarding_handlers.go` (lines `406-413`)
 - **Category**: `Reliability & Financial UX`
@@ -847,7 +847,7 @@
 
 ### 85. [MEDIUM] Stuck PREVIEWED external commands permanently block retries; critical ownership/settings audits are non-transactional
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/platformops/external_commands.go lets an unfinished command be retried after 5 minutes, and ownership and settings audits are saved in the same transaction as the change)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/platform_operations_handlers.go` (lines `226-279`)
 - **Category**: `Financial & Operations Reliability`
@@ -857,7 +857,7 @@
 
 ### 86. [MEDIUM] NewRuntimeWithDB silently swallows DocumentScanner and notification fallback adapter init failures
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Scanner and fallback message connection failures now make the replica not ready, and saved collectors are parsed once; internal/web/runtime.go)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/runtime.go` (lines `239, 274, 309, 402, 790-793, 818, 942`)
 - **Category**: `Reliability & Readiness`
@@ -867,7 +867,7 @@
 
 ### 87. [MEDIUM] Idempotency middleware omits critical authority routes, corrupts CSV export replays, and makes 413 check unreachable
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Missing routes need a key and repeated CSV downloads keep their headers; the 413 claim was wrong because the key check runs before the body limit; internal/web/server.go)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/server.go` (lines `192-199, 281-295, 351-380, 778-783`)
 - **Category**: `Financial & Reliability`

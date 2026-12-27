@@ -10,6 +10,7 @@ import (
 
 	"kredit/internal/db"
 
+	"kredit/internal/access"
 	"kredit/internal/billing"
 	"kredit/internal/ledger"
 	"kredit/internal/outbox"
@@ -98,6 +99,13 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 		return Payment{}, Allocation{}, err
 	}
 	identity, _ := db.TenantFromContext(ctx)
+	// Collections carry checked worker provenance; a person must still hold the
+	// authority they had when the request arrived.
+	if input.SourceType != SourceCollected {
+		if err := access.LockOrganizationAuthority(ctx, tx, input.RecordedBy, identity.OrganizationID, access.PermissionManageFinancial); err != nil {
+			return Payment{}, Allocation{}, err
+		}
+	}
 	// Payments saved before keys were scoped still hold the key as it was sent.
 	// It is looked up within this seller only, so a retry finds its own payment.
 	replay := func() (Payment, Allocation, bool, error) {
@@ -144,8 +152,12 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 		return Payment{}, Allocation{}, errors.New("payment currency must match the obligation")
 	}
 	if reference := NormalizeReference(input.ProviderReference); reference != "" && input.SourceType != SourceCollected && !input.ConfirmDuplicateReference {
+		// The lock orders two payments with one reference on different sales.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "payment-reference:"+identity.OrganizationID+":"+reference); err != nil {
+			return Payment{}, Allocation{}, err
+		}
 		var used bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.payments WHERE obligation_id=$1::uuid AND state='recognized' AND upper(regexp_replace(COALESCE(provider_reference,''),'[^A-Za-z0-9]','','g'))=$2)`, input.ObligationID, reference).Scan(&used); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.payments WHERE supplier_organization_id=$1::uuid AND ($3 OR obligation_id=$2::uuid) AND state='recognized' AND upper(regexp_replace(COALESCE(provider_reference,''),'[^A-Za-z0-9]','','g'))=$4)`, identity.OrganizationID, input.ObligationID, referenceSpansSales(input), reference).Scan(&used); err != nil {
 			return Payment{}, Allocation{}, err
 		}
 		if used {
@@ -209,7 +221,7 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 	if payment.SourceType == SourceCollected {
 		settlementAccount = ledger.AccountCollectionSettlement
 	}
-	if err := postLedgerTx(ctx, tx, "payment_recognized", payment.ID, "payment:"+input.IdempotencyKey, paidAt,
+	if err := s.postLedgerTx(ctx, tx, "payment_recognized", payment.ID, "payment:"+input.IdempotencyKey, paidAt,
 		settlementAccount, ledger.AccountTradeReceivable, payment.AmountKobo); err != nil {
 		return Payment{}, Allocation{}, err
 	}
@@ -217,7 +229,7 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 		if _, err := tx.Exec(ctx, `INSERT INTO app.fees (supplier_organization_id,obligation_id,payment_id,fee_type,basis_amount_kobo,rate_basis_points,amount_kobo,currency,state,accrued_at) VALUES ($1::uuid,$2::uuid,$3::uuid,'collection',$4,$8,$5,$6,'accrued',$7) ON CONFLICT (payment_id,fee_type) DO NOTHING`, payment.SupplierOrganizationID, payment.ObligationID, payment.ID, int64(payment.AmountKobo), int64(payment.CollectionFeeKobo), payment.Currency, paidAt, collectionRate(snapshot.FeeTerms)); err != nil {
 			return Payment{}, Allocation{}, fmt.Errorf("insert collection fee: %w", err)
 		}
-		if err := postLedgerTx(ctx, tx, "collection_fee_accrued", payment.ID, "collection-fee:"+input.IdempotencyKey, paidAt,
+		if err := s.postLedgerTx(ctx, tx, "collection_fee_accrued", payment.ID, "collection-fee:"+input.IdempotencyKey, paidAt,
 			ledger.AccountSupplierFeeReceivable, ledger.AccountPlatformCollectionRevenue, payment.CollectionFeeKobo); err != nil {
 			return Payment{}, Allocation{}, err
 		}
@@ -327,6 +339,10 @@ func (s *PostgresStore) ReverseContext(ctx context.Context, paymentID, actor, re
 	if err := db.SetTenantContext(ctx, tx); err != nil {
 		return Payment{}, err
 	}
+	identity, _ := db.TenantFromContext(ctx)
+	if err := access.LockOrganizationAuthority(ctx, tx, actor, identity.OrganizationID, access.PermissionManageFinancial); err != nil {
+		return Payment{}, err
+	}
 	// Read only to locate the already-authorized aggregate. Lock its obligation
 	// and request before the payment row, then reread the payment under lock.
 	payment, err := loadPayment(ctx, tx, paymentID, false)
@@ -351,7 +367,7 @@ func (s *PostgresStore) ReverseContext(ctx context.Context, paymentID, actor, re
 		// Money a bank collected comes back only through that bank. Without its
 		// reversal, removing the payment would reopen a debt already paid.
 		var returned bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.payments p JOIN app.collection_attempts a ON p.idempotency_key='collection-attempt:'||a.id::text WHERE p.id=$1::uuid AND a.settlement_state='reversed')`, payment.ID).Scan(&returned); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.payments p JOIN app.collection_attempts a ON p.idempotency_key='collection-attempt:'||a.id::text WHERE p.id=$1::uuid AND lower(COALESCE(a.settlement_state,''))='reversed')`, payment.ID).Scan(&returned); err != nil {
 			return Payment{}, err
 		}
 		if !returned {
@@ -421,19 +437,19 @@ func (s *PostgresStore) ReverseContext(ctx context.Context, paymentID, actor, re
 	if payment.SourceType == SourceCollected {
 		settlement = ledger.AccountCollectionSettlement
 	}
-	if err := postLedgerTx(ctx, tx, "payment_reversed", payment.ID, "reversal:"+payment.ID, now, ledger.AccountTradeReceivable, settlement, payment.AmountKobo); err != nil {
+	if err := s.postLedgerTx(ctx, tx, "payment_reversed", payment.ID, "reversal:"+payment.ID, now, ledger.AccountTradeReceivable, settlement, payment.AmountKobo); err != nil {
 		return Payment{}, err
 	}
 	if err := billing.ReverseSplitTx(ctx, tx, payment.ID, now); err != nil {
 		return Payment{}, err
 	}
 	if payment.CollectionFeeKobo > 0 {
-		var remainingFee ledger.Money
-		if err := tx.QueryRow(ctx, `UPDATE app.fees SET state='refunded' WHERE payment_id=$1::uuid AND fee_type='collection' RETURNING amount_kobo-waived_kobo`, payment.ID).Scan(&remainingFee); err != nil {
+		remainingFee, err := billing.RefundCollectionFeeTx(ctx, tx, payment.ID, actor, now)
+		if err != nil {
 			return Payment{}, err
 		}
 		if remainingFee > 0 {
-			if err := postLedgerTx(ctx, tx, "collection_fee_reversed", payment.ID, "collection-fee-reversal:"+payment.ID, now, ledger.AccountPlatformCollectionRevenue, ledger.AccountSupplierFeeReceivable, remainingFee); err != nil {
+			if err := s.postLedgerTx(ctx, tx, "collection_fee_reversed", payment.ID, "collection-fee-reversal:"+payment.ID, now, ledger.AccountPlatformCollectionRevenue, ledger.AccountSupplierFeeReceivable, remainingFee); err != nil {
 				return Payment{}, err
 			}
 		}
@@ -603,28 +619,9 @@ func updateOutstandingTx(ctx context.Context, tx pgx.Tx, requestID, obligationID
 	return db.UpdateObligationBalanceTx(ctx, tx, requestID, obligationID, outstanding, principal)
 }
 
-func postLedgerTx(ctx context.Context, tx pgx.Tx, eventType, referenceID, key string, effectiveAt time.Time, debitAccount, creditAccount string, amount ledger.Money) error {
-	var id string
-	err := tx.QueryRow(ctx, `INSERT INTO ledger.transactions(event_type,reference_type,reference_id,idempotency_key,effective_at) VALUES($1,'payment',$2,$3,$4) ON CONFLICT(idempotency_key) DO NOTHING RETURNING id::text`, eventType, referenceID, key, effectiveAt).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return validatePaymentJournalReplay(ctx, tx, eventType, referenceID, key, effectiveAt, debitAccount, creditAccount, amount)
-	}
-	if err != nil {
-		return err
-	}
-	for _, posting := range []struct {
-		account       string
-		debit, credit ledger.Money
-	}{{debitAccount, amount, 0}, {creditAccount, 0, amount}} {
-		result, err := tx.Exec(ctx, `INSERT INTO ledger.postings(transaction_id,account_id,debit_kobo,credit_kobo) SELECT $1::uuid,id,$3,$4 FROM ledger.accounts WHERE code=$2`, id, posting.account, int64(posting.debit), int64(posting.credit))
-		if err != nil {
-			return err
-		}
-		if result.RowsAffected() != 1 {
-			return errors.New("payment ledger account is missing")
-		}
-	}
-	return nil
+func (s *PostgresStore) postLedgerTx(ctx context.Context, tx pgx.Tx, eventType, referenceID, key string, effectiveAt time.Time, debitAccount, creditAccount string, amount ledger.Money) error {
+	_, err := ledger.NewPostgresStoreWithOutbox(s.pool, s.outbox).PostPaymentEntryTx(ctx, tx, eventType, referenceID, debitAccount, creditAccount, amount, effectiveAt, key)
+	return err
 }
 
 func (s *PostgresStore) appendEvent(ctx context.Context, tx pgx.Tx, aggregateID, eventType string, value any, key string) error {
@@ -643,8 +640,24 @@ func (s *PostgresStore) Read(obligationID string) ([]Payment, error) {
 	return s.ReadContext(context.Background(), obligationID)
 }
 
-func (s *PostgresStore) ReadContext(ctx context.Context, obligationID string) (found []Payment, retErr error) {
-	if s == nil || s.pool == nil || obligationID == "" {
+func (s *PostgresStore) ReadContext(ctx context.Context, obligationID string) ([]Payment, error) {
+	if obligationID == "" {
+		return nil, errors.New("payment database or obligation unavailable")
+	}
+	found, err := s.ReadManyContext(ctx, []string{obligationID})
+	if err != nil {
+		return nil, err
+	}
+	if found[obligationID] == nil {
+		return []Payment{}, nil
+	}
+	return found[obligationID], nil
+}
+
+// ReadManyContext returns the payments of several obligations by obligation,
+// oldest first.
+func (s *PostgresStore) ReadManyContext(ctx context.Context, obligationIDs []string) (found map[string][]Payment, retErr error) {
+	if s == nil || s.pool == nil {
 		return nil, errors.New("payment database or obligation unavailable")
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -655,18 +668,18 @@ func (s *PostgresStore) ReadContext(ctx context.Context, obligationID string) (f
 	if err := db.SetTenantContext(ctx, tx); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, paymentSelect+` WHERE p.obligation_id=$1::uuid ORDER BY p.recognized_at,p.id`, obligationID)
+	rows, err := tx.Query(ctx, paymentSelect+` WHERE p.obligation_id=ANY($1::uuid[]) ORDER BY p.recognized_at,p.id`, obligationIDs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	result := []Payment{}
+	result := map[string][]Payment{}
 	for rows.Next() {
 		p, err := scanPayment(rows)
 		if err != nil {
 			return nil, err
 		}
-		result = append(result, p)
+		result[p.ObligationID] = append(result[p.ObligationID], p)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

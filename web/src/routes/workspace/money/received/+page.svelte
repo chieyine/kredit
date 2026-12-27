@@ -3,7 +3,7 @@
 	import { getContext, onMount } from 'svelte';
 	import { formatKobo, sumKobo } from '$lib/money';
 	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
-	import { checkedJSON, LatestRequest, publicError, record, rows, text } from '$lib/api/reliable';
+	import { checkedJSON, errorText, LatestRequest, publicError, record, rows, text } from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
 	import { kobo, organization, timeLabel, type Organization } from '$lib/records';
 	import type { KoboValue } from '$lib/money';
@@ -184,10 +184,7 @@
 					: 'Marked as not received. The customer is told and their balance stays the same.';
 			if (organizationID === selected.organizationID) await load();
 		} catch (cause) {
-			reviewError =
-				cause instanceof Error
-					? cause.message
-					: 'The decision was not confirmed. Check the record before submitting another.';
+			reviewError = errorText(cause, 'The decision was not confirmed. Check the record before submitting another.');
 		} finally {
 			busy = '';
 		}
@@ -292,9 +289,11 @@
 									><Money amountKobo={claim.amount_kobo} /></strong
 								>
 							</div>
-							{#if claim.goods_description}<p class="claim-sale">
-									For {claim.goods_description}{#if claim.credit_request_id}<span class="sep" aria-hidden="true">·</span
-										><a
+							{#if claim.goods_description || claim.credit_request_id}<p class="claim-sale">
+									{#if claim.goods_description}For {claim.goods_description}{/if}{#if claim.credit_request_id}{#if claim.goods_description}<span
+												class="sep"
+												aria-hidden="true">·</span
+											>{/if}<a
 											href={`/workspace/sales/${encodeURIComponent(claim.credit_request_id)}?organization=${encodeURIComponent(organizationID)}`}
 											>Open sale</a
 										>{/if}
@@ -356,8 +355,9 @@
 					<div class="table-head" role="row">
 						<span role="columnheader">Customer</span><span role="columnheader">Amount</span><span role="columnheader"
 							>How</span
-						><span role="columnheader">Date</span><span role="columnheader">Status</span><span aria-hidden="true"
-						></span>
+						><span role="columnheader">Date</span><span role="columnheader">Status</span><span role="columnheader"
+							><span class="sr-only">Sale</span></span
+						>
 					</div>
 					{#each visiblePayments as payment (payment.payment_id)}<div class="payment-row" role="row">
 							<div role="cell">
@@ -369,10 +369,11 @@
 							<span role="cell">{source(payment.source_type)}</span><span role="cell">{date(payment.paid_at)}</span
 							><span role="cell" class:reversed={payment.state === 'reversed'} class="payment-state"
 								>{stateLabel(payment.state)}</span
-							><a
-								role="cell"
-								href={`/workspace/sales/${encodeURIComponent(payment.id)}?organization=${encodeURIComponent(organizationID)}`}
-								>Open sale →</a
+							><span role="cell" class="payment-link"
+								><a
+									href={`/workspace/sales/${encodeURIComponent(payment.id)}?organization=${encodeURIComponent(organizationID)}`}
+									>Open sale →</a
+								></span
 							>
 						</div>{/each}
 				</div>
@@ -747,8 +748,16 @@
 		.payment-table {
 			border: 0;
 		}
+		/* Hidden from view only: screen readers still need the column names. */
 		.table-head {
-			display: none;
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			border: 0;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
 		}
 		.payment-row {
 			grid-template-columns: 1fr auto;
@@ -768,7 +777,7 @@
 		.payment-row > [role='cell']:nth-child(5) {
 			grid-column: 1;
 		}
-		.payment-row > a[role='cell'] {
+		.payment-row > .payment-link {
 			grid-column: 2;
 			grid-row: 3;
 		}

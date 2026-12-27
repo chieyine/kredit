@@ -66,3 +66,24 @@ func TestSeparateFeeMandateAndBusinessCustomer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFeeAuthorizationNeedsAnOrderedPeriod(t *testing.T) {
+	past, future := time.Now().AddDate(0, 0, -1).UTC().Format(time.RFC3339), time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339)
+	for _, test := range []struct {
+		name, start, end, status string
+		ok                       bool
+	}{
+		{"valid in capitals", past, future, "APPROVED", true},
+		{"missing start", "", future, "approved", false},
+		{"missing end", past, "", "approved", false},
+		{"reversed", future, past, "approved", false},
+	} {
+		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "successful", "data": map[string]any{"id": "fee", "customer": "customer", "amount": 100000, "mandate_type": "EMANDATE", "debit_type": "Variable", "status": test.status, "approved": true, "ready_to_debit": true, "start_date": test.start, "end_date": test.end}})
+		})
+		a, err := c.ReadFeeAuthorization(t.Context(), "fee")
+		if (err == nil) != test.ok || a.Ready != test.ok {
+			t.Errorf("%s: %+v %v", test.name, a, err)
+		}
+	}
+}

@@ -22,6 +22,8 @@ func FuzzWebhookParsingAfterAuthentication(f *testing.F) {
 	f.Add([]byte(`{"event":"events.mandates.approved","data":{"id":"mnd_1"}}`))
 	f.Add([]byte(`{"event":"events.mandates.debit.successful","data":{"mandate":"mnd_1","reference_number":"ref_1"}}`))
 	f.Add([]byte(`{"event":"events.mandates.approved","data":{"id":"mnd_1","live_mode":true}}`))
+	f.Add([]byte(`{"event":"mono.transaction.dispute_initiated","data":{"reference":"ref_1"}}`))
+	f.Add([]byte(`{"event":"mono.transaction.reversal_completed","data":{"reference":"ref_1"}}`))
 	f.Add([]byte(`{`))
 	f.Add([]byte(``))
 
@@ -33,7 +35,12 @@ func FuzzWebhookParsingAfterAuthentication(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if notice.EventID == "" || notice.MandateID == "" || notice.Type == "" {
+		// A dispute or reversal names only the original debit.
+		identity := notice.MandateID
+		if notice.Type == "mono.transaction.dispute_initiated" || notice.Type == "mono.transaction.reversal_completed" {
+			identity = notice.Reference
+		}
+		if notice.EventID == "" || identity == "" || notice.Type == "" {
 			t.Fatalf("accepted notice is missing identity: %+v", notice)
 		}
 		if notice.PayloadHash == "" {

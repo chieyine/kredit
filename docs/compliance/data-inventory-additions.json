@@ -35,6 +35,8 @@
     {"schema":"app","table":"collection_rechecks","purpose":"daily_provider_confirmation_of_successful_debits","fields":["attempt_id","checked_at","disputed_at","dispute_reason"]},
     {"schema":"app","table":"account_recovery_requests","purpose":"track_whether_a_recovery_link_reached_the_account_owner","fields":["delivery_state"]},
     {"schema":"app","table":"buyer_invitations","purpose":"limit_repeated_invitation_code_guesses_over_time","fields":["lookup_window_started_at"]},
-    {"schema":"ledger","table":"transactions","purpose":"bind_each_journal_entry_to_its_owning_business","fields":["organization_id"]}
+    {"schema":"ledger","table":"transactions","purpose":"bind_each_journal_entry_to_its_owning_business","fields":["organization_id"]},
+    {"schema":"app","table":"otp_challenges","purpose":"limit_code_requests_by_one_caller_without_locking_out_the_account_owner","fields":["client_hash"]},
+    {"schema":"app","table":"mandate_changes","purpose":"finish_a_bank_permission_cancellation_or_restoration_on_every_sale_and_credit_line","fields":["id","mandate_id","kind","replacement_id","user_id","reason","created_at","attempted_at","finished_at"]}
   ]
 }

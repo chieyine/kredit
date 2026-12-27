@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"kredit/internal/outbox"
@@ -50,6 +51,12 @@ func (s *PostgresStore) PostCollectionFee(paymentID string, amount Money, effect
 
 func (s *PostgresStore) PostCollectionFeeReversal(paymentID string, amount Money, effectiveAt time.Time, key string) (Transaction, error) {
 	return s.post(Transaction{EventType: "collection_fee_reversed", ReferenceType: "payment", ReferenceID: paymentID, IdempotencyKey: key, EffectiveAt: effectiveAt, Postings: []Posting{{Account: AccountPlatformCollectionRevenue, Debit: amount}, {Account: AccountSupplierFeeReceivable, Credit: amount}}})
+}
+
+// PostPaymentEntryTx writes a payment or collection-fee journal and its outbox
+// event inside the caller's transaction.
+func (s *PostgresStore) PostPaymentEntryTx(ctx context.Context, tx pgx.Tx, eventType, paymentID, debitAccount, creditAccount string, amount Money, effectiveAt time.Time, key string) (Transaction, error) {
+	return s.postTx(ctx, tx, Transaction{EventType: eventType, ReferenceType: "payment", ReferenceID: paymentID, IdempotencyKey: key, EffectiveAt: effectiveAt, Postings: []Posting{{Account: debitAccount, Debit: amount}, {Account: creditAccount, Credit: amount}}})
 }
 
 func (s *PostgresStore) PostAdjustment(referenceID string, amount Money, adjustmentType string, effectiveAt time.Time, key string) (Transaction, error) {
@@ -231,11 +238,16 @@ func loadTransaction(ctx context.Context, tx pgx.Tx, id string) (Transaction, er
 // GetByReferenceContext returns the journal one business holds for one record.
 // The business and the kind of record are both required: identifiers alone do
 // not say whose books, or which books, an entry belongs to.
-func (s *PostgresStore) GetByReferenceContext(ctx context.Context, organizationID, referenceType, referenceID string) (_ []Transaction, retErr error) {
+func (s *PostgresStore) GetByReferenceContext(ctx context.Context, organizationID, referenceType, referenceID string) ([]Transaction, error) {
+	return s.GetByReferencesContext(ctx, organizationID, referenceType, []string{referenceID})
+}
+
+// GetByReferencesContext is GetByReferenceContext for several records at once.
+func (s *PostgresStore) GetByReferencesContext(ctx context.Context, organizationID, referenceType string, referenceIDs []string) (_ []Transaction, retErr error) {
 	if s == nil || s.pool == nil {
 		return nil, errors.New("ledger database is not configured")
 	}
-	if organizationID == "" || referenceType == "" || referenceID == "" {
+	if organizationID == "" || referenceType == "" || slices.Contains(referenceIDs, "") {
 		return nil, errJournalScope
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -251,8 +263,8 @@ func (s *PostgresStore) GetByReferenceContext(ctx context.Context, organizationI
 	txRows, err := tx.Query(ctx, `
 		SELECT id::text, event_type, reference_type, reference_id, idempotency_key, effective_at, recorded_at
 		FROM ledger.transactions
-		WHERE organization_id = $1::uuid AND reference_type = $2 AND reference_id = $3
-		ORDER BY effective_at, recorded_at, id`, organizationID, referenceType, referenceID)
+		WHERE organization_id = $1::uuid AND reference_type = $2 AND reference_id = ANY($3)
+		ORDER BY effective_at, recorded_at, id`, organizationID, referenceType, referenceIDs)
 	if err != nil {
 		return nil, err
 	}

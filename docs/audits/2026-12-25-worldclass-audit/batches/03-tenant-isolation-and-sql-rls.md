@@ -289,7 +289,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 27. [MEDIUM] Unresolved A2-006 remainder: Customer-data tables remain baselined without row-level tenant policies
 
-- [ ] **Status**: pending fix
+- [x] **Status**: no change needed (Already closed by db/migrations/226_tenant_and_staff_isolation.sql, which gives operation_actions, provider_customer_bindings and support_cases tenant or staff policies; the missing-policy baseline is empty)
 - **Shard**: `26_docs_historical_audits`
 - **File**: `KREDIT-INDEPENDENT-CODE-AUDIT-2026-09-21.md` (lines `143-180`)
 - **Category**: `Tenant Isolation & RLS`
@@ -299,7 +299,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 28. [MEDIUM] bootstrap-owner writes raw platform-owner email/phone PII into immutable audit_events metadata
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (cmd/bootstrap-owner/main.go no longer writes the owner's email or phone to the audit record or the console)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/bootstrap-owner/main.go` (lines `98-107`)
 - **Category**: `Privacy / Security & RLS`
@@ -309,7 +309,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 29. [MEDIUM] app.users RLS policy allows org-context writes to other members' user rows
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/230_account_and_review_authority.sql splits reading from changing app.users, guards status and contact changes, ends sessions on suspension and gives administrators the row access their suspend and restore commands lacked)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/002_milestone1_auth_org.sql` (lines `163-173`)
 - **Category**: `Tenant Isolation & RLS`
@@ -330,7 +330,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 30. [MEDIUM] Missing CHECK constraints and foreign keys on core financial tables
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql adds every listed CHECK and foreign key as NOT VALID, deferring those between a sale and its evidence to commit; mandate end may equal start because providers report whole days)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/005_milestone4_payments.sql` (lines `44-56`)
 - **Category**: `Financial & Ledger Correctness`
@@ -347,7 +347,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 31. [MEDIUM] app.supplier_onboarding_revisions lacks immutability trigger and revokes UPDATE
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/230_account_and_review_authority.sql makes supplier_onboarding_revisions append-only by trigger and withdraws UPDATE and DELETE, also in infra/postgres/roles.sql)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/047_supplier_onboarding_readiness.sql` (lines `52-61`)
 - **Category**: `Security & Auth`
@@ -358,7 +358,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 32. [MEDIUM] SECURITY DEFINER reconcile_supplier_onboarding accepts arbitrary caller timestamp and is granted to kredit_app
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/230_account_and_review_authority.sql limits reconcile_supplier_onboarding to the worker and to the database clock)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/047_supplier_onboarding_readiness.sql` (lines `78-122`)
 - **Category**: `Security & Auth`
@@ -372,7 +372,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 33. [MEDIUM] Residual role-only permissive RLS policies remain on 16 operational and support tables
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/231_operational_record_ownership.sql replaces the remaining role-only policies with worker, staff or subject rules and checks risk holds through app.risk_hold_active)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/049_operations_controls.sql` (lines `91-95`)
 - **Category**: `Tenant Isolation & RLS`
@@ -391,7 +391,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 34. [MEDIUM] capture_adjustment_notice() performs unvalidated bigint cast on metadata->>'amount_kobo'
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql makes capture_adjustment_notice refuse a missing, text, fractional or non-positive amount)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/059_adjustment_notification_evidence.sql` (lines `47-55`)
 - **Category**: `Financial & Ledger Correctness`
@@ -409,7 +409,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 35. [MEDIUM] NULL bypass and missing type validation in guard_offer_policy() fee_terms check
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql makes guard_offer_policy require whole, present, in-range numbers for all fee terms)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/063_preserve_existing_commitments.sql` (lines `15-18`)
 - **Category**: `Financial & Ledger Correctness`
@@ -422,7 +422,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 36. [MEDIUM] app.touch_session() accepts unbounded future timestamps and skips user ownership check
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/230_account_and_review_authority.sql limits touch_session to the signed-in person's session and one minute past the database clock)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/068_session_idle_and_mfa_throttle.sql` (lines `62-72`)
 - **Category**: `Security & Auth`
@@ -438,7 +438,7 @@ No `WITH CHECK` clause or `FOR SELECT` restriction is specified.
 
 ### 37. [MEDIUM] guard_collection_notice() fails open when app.collection_notice_min_seconds is unset
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql applies at least 24 hours when the notice setting is unset for a runtime role and reads buyer notices with owner rights; internal/collections/postgres.go now states 0 explicitly when no notice applies)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/076_buyer_notice_acknowledgement.sql` (lines `26-44`)
 - **Category**: `Financial & Ledger Correctness`
@@ -451,7 +451,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 38. [MEDIUM] settlement_registrations lacks trigger guards on state and verified bank result JSON
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/233_bank_destination_guards.sql freezes settlement registration identity and provider answer and allows only the real state steps)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/133_settlement_registration.sql` (lines `15-21`)
 - **Category**: `Security & Auth / Integrity / RLS`
@@ -461,7 +461,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 39. [MEDIUM] Missing cross-tenant composite FKs and amount bounds on fee_invoice_lines, fee_debits, and split_fee_allocations
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql ties bills, lines, debits and split fees to one business and checks due dates; the suggested line-total CHECK was left out because internal/billing/invoices.go stores the amount already net of waivers and collections)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/135_fee_billing.sql` (lines `16-31 (also 140:3-8, 141:12-16, 148:2)`)
 - **Category**: `Financial & Ledger Correctness / Constraints`
@@ -471,7 +471,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 40. [MEDIUM] collection_settlement_routes FOR ALL policy lets suppliers insert arbitrary payout route JSON
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/233_bank_destination_guards.sql separates staff read from seller-scoped insert and checks each saved route against the reviewed registration)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/138_collection_settlement_routes.sql` (lines `10-12`)
 - **Category**: `Security & Auth / RLS / Integrity`
@@ -481,7 +481,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 41. [MEDIUM] bank_debit_enrollments lacks state/review immutability trigger and carries an unusable kredit_worker write grant
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/233_bank_destination_guards.sql makes bank_debit_enrollments read-only for the worker and enforces its steps, frozen details and administrator review)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/154_bank_debit_enrollment.sql` (lines `14-27`)
 - **Category**: `Security & Auth / Integrity / RLS`
@@ -491,7 +491,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 42. [MEDIUM] pilot_metric silently omits credit-note-settled obligations and has an unguarded bigint cast
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql counts debts settled with credit notes or dispute adjustments in pilot_metric and guards the cast; written-off debts are never on time and are left out of average days to payment)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/155_audit_reporting_and_recovery.sql` (lines `18-42, 60 (also db/migrations/122_scorecard_projections.sql)`)
 - **Category**: `Financial & Ledger Correctness / Reporting`
@@ -501,7 +501,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 43. [MEDIUM] correction_requester_access allows requesters to UPDATE/self-approve their own correction_requests
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/230_account_and_review_authority.sql requires a different compliance reviewer for correction decisions and freezes request wording and decided states)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/160_correction_tenant_isolation.sql` (lines `7-9`)
 - **Category**: `Security & Auth / RLS & Triggers`
@@ -511,7 +511,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 44. [MEDIUM] distributor_import_batches lacks immutability, state-transition, and created_by checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/233_bank_destination_guards.sql freezes import files and enforces draft, approved, completed or cancelled steps in the actor's own name; self-approval stays because each business has one owner)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/168_distributor_import_batches.sql` (lines `34-39`)
 - **Category**: `Security & Auth / Integrity / RLS`
@@ -521,7 +521,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 45. [MEDIUM] SECURITY DEFINER functions in migration 195 omit REVOKE FROM PUBLIC and tenant checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/234_owner_function_boundaries.sql withdraws all three unused mapping functions from PUBLIC and both runtime roles)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/195_canonical_organization_consolidation.sql` (lines `46-62`)
 - **Category**: `Security & Auth / Tenant Isolation / Functions`
@@ -531,7 +531,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 46. [MEDIUM] Six SECURITY DEFINER RPCs granted to kredit_app lack complete caller/membership authorization
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/234_owner_function_boundaries.sql makes each listed function check the caller, limits fee_notice_scope to the worker and moves direct capacity reads to app.own_mandate_unused_capacity)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/213_single_owner_business.sql` (lines `94-129, 206-214 (also 146:4-13, 211:40-54, 219:97-105, 220:59-63)`)
 - **Category**: `Security & Auth / Tenant Isolation / Functions`
@@ -541,7 +541,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 47. [MEDIUM] Mandate capacity math burns ceiling on reversed attempts, risks COMPLETED double-count, and uses <> on nullable UUIDs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql uses IS DISTINCT FROM and documents that reversed debits deliberately keep using the bank ceiling; COMPLETED double counting was already closed by reservation_held_kobo in migration 224)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/214_unsent_debits_are_not_failed_debits.sql` (lines `22-26 (also 123:25, 139:24-25, 219:101)`)
 - **Category**: `Financial & Ledger Correctness / Mandate Capacity`
@@ -551,7 +551,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 48. [MEDIUM] Case-sensitivity mismatch on collection_attempts.settlement_state blocks reversal recording
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/232_money_integrity_guards.sql compares the reversed settlement state without regard to case)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/215_provider_evidence_for_collection_reversals.sql` (lines `32 (cf. db/migrations/219_payment_evidence_and_commitments.sql:74)`)
 - **Category**: `Financial & Ledger Correctness / Reconciliation`
@@ -561,7 +561,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 49. [MEDIUM] operations_notice_recipients exposes user email/phone to any platform role instead of command operators
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/230_account_and_review_authority.sql returns contact details only to roles that can issue the matching command, taken from internal/platformops/external_commands.go instead of the audit's list)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/220_access_and_privacy_boundaries.sql` (lines `67-75`)
 - **Category**: `Security & Auth / Privilege Escalation / PII Exposure`
@@ -571,7 +571,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 50. [MEDIUM] Missing FORCE RLS on 28+ financial/identity tables and over-broad consent read policy in migration 147
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/234_owner_function_boundaries.sql replaces the consent table policy with app.own_fee_consents; FORCE RLS is deliberately not used because runtime roles never own tables (226_tenant_and_staff_isolation.sql))
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/220_access_and_privacy_boundaries.sql` (lines `9-13 (also 125-154, 219:50, and db/migrations/147_personal_fee_consent_export.sql:3)`)
 - **Category**: `Tenant Isolation & RLS / Defense in Depth`
@@ -581,7 +581,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 51. [MEDIUM] Production pg_hba uses local trust auth and most SECURITY DEFINER functions omit pg_temp last in search_path
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (db/migrations/234_owner_function_boundaries.sql puts pg_temp last on every owner-rights function, internal/db/authority_guards_test.go enforces it; local sign-in inside the database container stays open because the nightly backup uses it and that container already holds the password)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `infra/postgres/pg_hba.prod.conf` (lines `2 (also SECURITY DEFINER search_path across migrations 121-220)`)
 - **Category**: `Security & Auth / Hardening / Infra`
@@ -591,7 +591,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 52. [MEDIUM] Cross-org duplicate bank_reference slips past RLS pre-check and leaks raw SQLSTATE 23505 error
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/billing/bank.go and invoices.go map a duplicate bank reference to a plain message; the HTTP layer already hid the database text)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/bank.go` (lines `112-118`)
 - **Category**: `Security & Error Handling`
@@ -601,7 +601,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 53. [MEDIUM] executeOperationsCommand trusts caller-supplied organization_id for audit logs, command records, and notifications
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/platformops/controls.go works out the business from the target record and refuses a request that names a different one)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/platform_operations_handlers.go` (lines `226-280, 330-338`)
 - **Category**: `Security & Audit`

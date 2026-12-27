@@ -545,12 +545,15 @@
 		}
 	}
 
+	let shownID = untrack(() => id);
 	$effect(() => {
 		const requestID = id,
 			selectedOrg = page.url.searchParams.get('organization') ?? '';
 		untrack(() => {
 			review = null;
-			notice = '';
+			// Keep the "sale saved" notice this page opened with; clear it for another sale.
+			if (requestID !== shownID) notice = '';
+			shownID = requestID;
 			paymentNotice = '';
 			paymentAmount = '';
 			paymentReference = '';

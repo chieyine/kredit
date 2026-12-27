@@ -29,6 +29,12 @@ export function saleNextStep(view: SaleView): NextStep {
 			detail: 'Accepting agrees to the sale. Allowing a bank debit is a separate step that comes after.',
 			action: 'Review agreement'
 		},
+		PENDING_BUYER_CONFIRMATION: {
+			actor: 'Customer',
+			title: 'Read the agreement and decide',
+			detail: 'The customer reads the sale exactly as it was sent, then accepts or declines it.',
+			action: 'Review agreement'
+		},
 		VERIFICATION_PENDING: {
 			actor: 'Customer',
 			title: 'Complete the account checks',
@@ -36,6 +42,12 @@ export function saleNextStep(view: SaleView): NextStep {
 			action: 'Review account checks'
 		},
 		BUYER_ACCEPTED: {
+			actor: 'Customer / bank',
+			title: 'Finish bank-debit permission',
+			detail: 'The sale is accepted. Next the customer allows the bank debit; the goods go out once the bank confirms.',
+			action: 'Review bank permission'
+		},
+		BUYER_CONFIRMED: {
 			actor: 'Customer / bank',
 			title: 'Finish bank-debit permission',
 			detail: 'The sale is accepted. Next the customer allows the bank debit; the goods go out once the bank confirms.',
@@ -60,6 +72,48 @@ export function saleNextStep(view: SaleView): NextStep {
 				'The customer confirms the goods arrived, or reports a problem. If nobody answers within the agreed waiting time, the delivery record stands.',
 			action: 'Review receipt'
 		},
+		RECEIPT_ISSUE_REPORTED: {
+			actor: 'Seller',
+			title: 'Sort out the delivery problem',
+			detail: 'The customer reported a problem with the goods. Agree what to do and keep a record of it.',
+			action: 'Review delivery problem'
+		},
+		ACTIVATED: {
+			actor: 'Customer',
+			title: 'Payments are due on the agreed dates',
+			detail: 'The goods were received and repayment has started. Each payment is due on its agreed date.',
+			action: 'Review payments'
+		},
+		OVERDUE: {
+			actor: 'Customer',
+			title: 'A payment is late',
+			detail: 'A payment date has passed. Check what is still owed and any payment already reported.',
+			action: 'Review payments'
+		},
+		SUSPENDED: {
+			actor: 'Seller / customer',
+			title: 'This sale is paused',
+			detail: 'Check the history to see why it was paused before you act on it.',
+			action: 'Review history'
+		},
+		COMPLETED: {
+			actor: 'No action needed',
+			title: 'This sale is complete',
+			detail: 'Keep the agreement and payment records.',
+			action: 'Review history'
+		},
+		PAID: {
+			actor: 'No action needed',
+			title: 'This sale is paid in full',
+			detail: 'Keep the agreement and payment records.',
+			action: 'Review payments'
+		},
+		EXPIRED: {
+			actor: 'Seller',
+			title: 'This offer expired',
+			detail: 'It can no longer be accepted. Create a new sale if you both still want to go ahead.',
+			action: 'Review history'
+		},
 		ACTIVE: {
 			actor: 'Customer',
 			title: 'Payments are due on the agreed dates',
@@ -80,12 +134,12 @@ export function saleNextStep(view: SaleView): NextStep {
 			action: 'Review history'
 		}
 	};
-	return (
-		steps[state] ?? {
-			actor: 'Support',
-			title: 'Check the current sale record',
-			detail: 'This status needs review before taking another action.',
-			action: 'Review history'
-		}
-	);
+	return Object.hasOwn(steps, state)
+		? steps[state]
+		: {
+				actor: 'Support',
+				title: 'Check the current sale record',
+				detail: 'This status needs review before taking another action.',
+				action: 'Review history'
+			};
 }

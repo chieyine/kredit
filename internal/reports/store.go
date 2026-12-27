@@ -22,6 +22,7 @@ import (
 	"kredit/internal/payments"
 	"kredit/internal/schedules"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,7 +35,7 @@ type Source struct {
 	BuyerViews    func(string) []credit.View
 	Payments      func(string) ([]payments.Payment, error)
 	Schedule      func(string) (schedules.Schedule, []schedules.Item, error)
-	Disputes      func(string) []disputes.Dispute
+	Disputes      func(string) ([]disputes.Dispute, error)
 	Now           func() time.Time
 }
 
@@ -190,7 +191,7 @@ func NewStore(source Source) *Store {
 		}
 	}
 	if source.Disputes == nil {
-		source.Disputes = func(string) []disputes.Dispute { return nil }
+		source.Disputes = func(string) ([]disputes.Dispute, error) { return nil, nil }
 	}
 	return &Store{source: source, events: []AnalyticsEvent{}}
 }
@@ -418,11 +419,13 @@ func (s *Store) historyFromViews(views []credit.View) (History, error) {
 		if row.MandateCancelledWhileOwing {
 			h.MandateCancellationsOwing++
 		}
-		for _, d := range s.source.Disputes(row.ObligationID) {
-			h.DisputeCount++
-			_ = d
+		disputed, err := s.source.Disputes(row.ObligationID)
+		if err != nil {
+			return History{}, err
 		}
-
+		for range disputed {
+			h.DisputeCount++
+		}
 	}
 	if h.CompletedObligations > 0 {
 		h.OnTimePercentage = float64(h.OnTimeCount) / float64(h.CompletedObligations) * 100
@@ -482,7 +485,13 @@ func (s *Store) TrackContext(ctx context.Context, name, subjectID, purpose strin
 		if err != nil {
 			return AnalyticsEvent{}, err
 		}
-		if err := s.pool.QueryRow(ctx, `INSERT INTO app.analytics_events(id,name,subject_id_hash,purpose,metadata,occurred_at,schema_version,deduplication_key,source) VALUES($1::uuid,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) ON CONFLICT(deduplication_key) DO UPDATE SET deduplication_key=EXCLUDED.deduplication_key RETURNING id::text,purpose,metadata,occurred_at,recorded_at`, e.ID, e.Name, e.SubjectID, e.Purpose, encoded, e.At, e.SchemaVersion, e.DeduplicationKey, e.Source).Scan(&e.ID, &e.Purpose, &encoded, &e.At, &e.RecordedAt); err != nil {
+		if _, err := s.pool.Exec(ctx, `INSERT INTO app.analytics_events(id,name,subject_id_hash,purpose,metadata,occurred_at,schema_version,deduplication_key,source) VALUES($1::uuid,$2,$3,$4,$5::jsonb,$6,$7,$8,$9) ON CONFLICT DO NOTHING`, e.ID, e.Name, e.SubjectID, e.Purpose, encoded, e.At, e.SchemaVersion, e.DeduplicationKey, e.Source); err != nil {
+			return AnalyticsEvent{}, err
+		}
+		// An event about a business is stored but not shown to the person who
+		// caused it, so a missing row here is not a failure.
+		err = s.pool.QueryRow(ctx, `SELECT id::text,purpose,metadata,occurred_at,recorded_at FROM app.analytics_events WHERE deduplication_key=$1`, e.DeduplicationKey).Scan(&e.ID, &e.Purpose, &encoded, &e.At, &e.RecordedAt)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return AnalyticsEvent{}, err
 		}
 		if err := json.Unmarshal(encoded, &e.Metadata); err != nil {
@@ -664,7 +673,11 @@ func (s *Store) rows(views []credit.View) ([]ObligationRow, error) {
 			fallbackDeadline = due.Add(time.Duration(v.Request.GraceHours) * time.Hour)
 		}
 		row.LatePayment, row.DaysLate = paymentTimeliness(allPayments, scheduleItems, fallbackDeadline)
-		for _, d := range s.source.Disputes(o.ID) {
+		disputed, err := s.source.Disputes(o.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range disputed {
 			if d.State == disputes.StateOpen || d.State == disputes.StateUnderReview || d.State == disputes.StatePartiallyResolved {
 				row.OpenDisputeCount++
 			}

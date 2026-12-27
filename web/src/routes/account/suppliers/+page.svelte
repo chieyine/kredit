@@ -2,11 +2,14 @@
 	import { getContext, onMount } from 'svelte';
 	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
 	const account = getContext<AccountContext>(ACCOUNT_CONTEXT);
+	import { readableDate } from '$lib/datetime';
 	import { MutationIntent } from '$lib/api/mutation';
 	import {
 		checkedJSON,
+		joinPages,
 		LatestRequest,
 		optionalText,
+		pageQuery,
 		rows,
 		record,
 		text,
@@ -23,10 +26,14 @@
 	};
 	let sellers: Seller[] = $state([]),
 		consents: Consent[] = $state([]),
+		history: Consent[] = $state([]),
 		loading = $state(true),
+		loadingMore = $state(false),
+		next = $state(''),
 		error = $state(''),
 		notice = $state(''),
 		busy = $state('');
+	const reminderHistory = $derived(history.filter((item) => item.consent_type === 'payment_reminders'));
 	const reads = new LatestRequest(),
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- idempotency keys are never rendered
 		intents = new Map<string, MutationIntent>();
@@ -49,13 +56,17 @@
 			.filter((item) => item.supplier_organization_id === orgID && item.consent_type === 'payment_reminders')
 			.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id))[0];
 	}
-	async function load() {
+	function sellerName(orgID: string) {
+		return sellers.find((item) => item.id === orgID)?.name ?? 'A seller you bought from before';
+	}
+	async function load(before = '') {
 		const read = reads.begin();
-		loading = true;
+		if (before) loadingMore = true;
+		else loading = true;
 		error = '';
 		try {
 			const result = await checkedJSON(
-				'/api/v1/buyer/relationships/consents',
+				`/api/v1/buyer/relationships/consents${pageQuery(before)}`,
 				(value) => {
 					const permissions = rows('consents', consentRecord)(value);
 					const suppliers = rows('suppliers', (value) => {
@@ -67,18 +78,22 @@
 					})(value);
 					if (new Set(suppliers.map((item) => item.id)).size !== suppliers.length)
 						throw new Error('Duplicate seller directory');
-					return { permissions, suppliers };
+					// A choice still in force can be older than the first page.
+					const inForce = record(value).current ? rows('current', consentRecord)(value) : permissions;
+					return { permissions, inForce, suppliers, next: optionalText(record(value).next_before) };
 				},
 				{ signal: read.signal }
 			);
 			if (read.current()) {
 				sellers = result.suppliers;
-				consents = result.permissions;
+				history = before ? joinPages(history, result.permissions) : result.permissions;
+				if (!before) consents = result.inForce;
+				next = result.next;
 			}
 		} catch (cause) {
 			if (read.current()) error = publicError(cause, 'your seller permissions');
 		} finally {
-			if (read.current()) loading = false;
+			if (read.current()) loading = loadingMore = false;
 		}
 	}
 	async function save(seller: Seller, granted: boolean) {
@@ -142,7 +157,7 @@
 	</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}{#if notice}<p class="notice" role="status">
 			{notice}
-		</p>{/if}{#if loading}<p role="status">Opening permissions…</p>{:else if error}<button onclick={load}
+		</p>{/if}{#if loading}<p role="status">Opening permissions…</p>{:else if error}<button onclick={() => load()}
 			>Try again</button
 		>{:else if sellers.length}<section>
 			{#each sellers as seller (seller.id)}{@const allowed = current(seller.id)?.granted === true}
@@ -152,7 +167,20 @@
 						>{busy === seller.id ? 'Saving…' : allowed ? 'Stop optional reminders' : 'Allow payment reminders'}</button
 					>
 				</article>{/each}
-		</section>{:else}<section class="empty-state">
+		</section>
+		{#if reminderHistory.length}<section>
+				<h2>Your past choices</h2>
+				<ul>
+					{#each reminderHistory as item (item.id)}<li>
+							{readableDate(item.created_at)}: {sellerName(item.supplier_organization_id)}, reminders {item.granted
+								? 'allowed'
+								: 'stopped'}
+						</li>{/each}
+				</ul>
+				{#if next}<button disabled={busy !== '' || loadingMore} onclick={() => load(next)}
+						>{loadingMore ? 'Loading…' : 'Show older choices'}</button
+					>{/if}
+			</section>{/if}{:else}<section class="empty-state">
 			<h2>No sellers yet</h2>
 			<p>This list fills up once you start buying from a seller on Kredit.</p>
 		</section>{/if}

@@ -50,7 +50,7 @@ func TestPurchasingScopeRequiresOwnedBusinessAndMatchingWorkspace(t *testing.T) 
 	}
 }
 
-func (d scopedBusinessDirectory) ReadCustomers(string) ([]buyers.Customer, error) {
+func (d scopedBusinessDirectory) ReadCustomers(context.Context, string, string) ([]buyers.Customer, error) {
 	return d.customers, d.err
 }
 

@@ -534,7 +534,7 @@ func (s *Store) RevokeRole(ctx context.Context, actorID, assignmentID string) er
 		return err
 	}
 	var userID, role string
-	if err = tx.QueryRow(ctx, `SELECT user_id::text,role FROM app.platform_role_assignments WHERE id=$1::uuid AND revoked_at IS NULL FOR UPDATE`, assignmentID).Scan(&userID, &role); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT user_id::text,role FROM app.platform_role_assignments WHERE id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) FOR UPDATE`, assignmentID).Scan(&userID, &role); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errors.New("active role assignment was not found")
 		}

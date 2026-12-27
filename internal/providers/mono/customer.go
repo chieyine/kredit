@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 var bvnPattern = regexp.MustCompile(`^[0-9]{11}$`)
+var phonePattern = regexp.MustCompile(`^\+?[0-9]{10,15}$`)
 
 // CustomerInput is transient: callers must never persist or log this value.
 type CustomerInput struct {
@@ -48,7 +51,18 @@ func ValidateCustomerInput(in CustomerInput) (CustomerInput, error) {
 	in.FirstName, in.LastName = strings.TrimSpace(in.FirstName), strings.TrimSpace(in.LastName)
 	in.Email, in.Phone = strings.TrimSpace(in.Email), strings.TrimSpace(in.Phone)
 	in.Address, in.ConsentVersion = strings.TrimSpace(in.Address), strings.TrimSpace(in.ConsentVersion)
-	if !bvnPattern.MatchString(in.BVN) || in.FirstName == "" || in.LastName == "" || in.Email == "" || in.Phone == "" || in.Address == "" || len(in.Address) > 100 || in.ConsentVersion == "" {
+	// Everything the provider would refuse is refused here: a refusal after the
+	// saved registration fence needs an operator to clear it.
+	email, err := mail.ParseAddress(in.Email)
+	if err != nil || email.Address != in.Email || len(in.Email) > 254 || !phonePattern.MatchString(in.Phone) || !bvnPattern.MatchString(in.BVN) {
+		return CustomerInput{}, errors.New("complete customer details and verification consent are required")
+	}
+	for _, value := range []string{in.FirstName, in.LastName, in.Address, in.ConsentVersion} {
+		if value == "" || utf8.RuneCountInString(value) > 100 {
+			return CustomerInput{}, errors.New("complete customer details and verification consent are required")
+		}
+	}
+	if !utf8.ValidString(in.FirstName + in.LastName + in.Address) {
 		return CustomerInput{}, errors.New("complete customer details and verification consent are required")
 	}
 

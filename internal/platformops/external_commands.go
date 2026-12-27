@@ -14,6 +14,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// ErrOperationUnfinished means the same operation was started moments ago and
+// has not reported a result.
+var ErrOperationUnfinished = errors.New("a previous operation has not reported its result yet; try again in five minutes")
+
 func ExternalCommand(kind string) bool {
 	return kind == "retry_collection" || kind == "cancel_collection" || kind == "resolve_unknown_submission"
 }
@@ -57,12 +61,17 @@ func (s *Store) BeginExternalCommand(ctx context.Context, actor string, in Comma
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return Command{}, false, err
 	}
+	// An operation without a recorded result blocks another one only while it may
+	// still be running. After that a new, separately recorded command is how an
+	// operator recovers it: a retry reuses the identity of the first one, so it
+	// returns that debit instead of sending a second, and a repeated lookup or
+	// cancellation asks the provider about the same debit again.
 	var unfinished bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.operations_commands c WHERE c.target_id=$1 AND c.command_type=$2 AND ($2<>'resolve_unknown_submission' OR c.created_at>now()-interval '5 minutes') AND NOT EXISTS(SELECT 1 FROM app.operations_command_events e WHERE e.command_id=c.id AND e.state='APPLIED'))`, in.TargetID, in.Type).Scan(&unfinished); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.operations_commands c WHERE c.target_id=$1 AND c.command_type=$2 AND c.created_at>now()-interval '5 minutes' AND NOT EXISTS(SELECT 1 FROM app.operations_command_events e WHERE e.command_id=c.id AND e.state IN ('APPLIED','REJECTED')))`, in.TargetID, in.Type).Scan(&unfinished); err != nil {
 		return Command{}, false, err
 	}
 	if unfinished {
-		return Command{}, false, errors.New("a previous operation needs reconciliation before another attempt")
+		return Command{}, false, ErrOperationUnfinished
 	}
 	preview, err := s.previewCommand(ctx, in, tx)
 	if err != nil {
@@ -71,11 +80,14 @@ func (s *Store) BeginExternalCommand(ctx context.Context, actor string, in Comma
 	if preview.CurrentVersion != in.ExpectedVersion {
 		return Command{}, false, fmt.Errorf("%w before provider operation", ErrVersionConflict)
 	}
+	if preview.OrganizationID, err = targetOrganization(ctx, tx, in); err != nil {
+		return Command{}, false, err
+	}
 	impact, err := json.Marshal(preview.Impact)
 	if err != nil {
 		return Command{}, false, err
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO app.operations_commands(command_type,target_type,target_id,organization_id,requested_by,reason,expected_version,idempotency_key,impact_preview,correlation_id,request_hash) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5::uuid,$6,$7,$8,$9,$10,$11) RETURNING id::text,created_at`, in.Type, in.TargetType, in.TargetID, in.OrganizationID, actor, in.Reason, in.ExpectedVersion, in.IdempotencyKey, impact, in.CorrelationID, requestHash).Scan(&preview.ID, &preview.CreatedAt)
+	err = tx.QueryRow(ctx, `INSERT INTO app.operations_commands(command_type,target_type,target_id,organization_id,requested_by,reason,expected_version,idempotency_key,impact_preview,correlation_id,request_hash) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5::uuid,$6,$7,$8,$9,$10,$11) RETURNING id::text,created_at`, in.Type, in.TargetType, in.TargetID, preview.OrganizationID, actor, in.Reason, in.ExpectedVersion, in.IdempotencyKey, impact, in.CorrelationID, requestHash).Scan(&preview.ID, &preview.CreatedAt)
 	if err != nil {
 		return Command{}, false, err
 	}
@@ -92,8 +104,21 @@ func (s *Store) BeginExternalCommand(ctx context.Context, actor string, in Comma
 // FinishExternalCommand stores evidence after the provider call, even if the
 // original HTTP request disconnected. It cannot create a command retroactively.
 func (s *Store) FinishExternalCommand(ctx context.Context, actor string, in CommandInput) (Command, error) {
-	if s == nil || s.pool == nil || !ExternalCommand(in.Type) || len(in.ExternalResult) == 0 {
+	if len(in.ExternalResult) == 0 {
 		return Command{}, errors.New("recorded intent and provider evidence are required")
+	}
+	return s.closeExternalCommand(ctx, actor, in, "APPLIED", in.ExternalResult)
+}
+
+// RejectExternalCommand records that nothing was sent to the provider, so the
+// operator may try again at once. Only a failure that proves it may end here.
+func (s *Store) RejectExternalCommand(ctx context.Context, actor string, in CommandInput, reason string) (Command, error) {
+	return s.closeExternalCommand(ctx, actor, in, "REJECTED", map[string]any{"provider_result": "not_sent", "reason": reason})
+}
+
+func (s *Store) closeExternalCommand(ctx context.Context, actor string, in CommandInput, state string, outcome map[string]any) (Command, error) {
+	if s == nil || s.pool == nil || !ExternalCommand(in.Type) {
+		return Command{}, errors.New("external operations service is unavailable")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -115,27 +140,30 @@ func (s *Store) FinishExternalCommand(ctx context.Context, actor string, in Comm
 	digest := sha256.Sum256(encoded)
 	var command Command
 	var savedHash string
-	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.reason,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,c.request_hash FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actor, in.IdempotencyKey).Scan(&command.ID, &command.Type, &command.TargetType, &command.TargetID, &command.Reason, &command.CurrentVersion, &command.Impact, &command.State, &command.Result, &command.CorrelationID, &command.CreatedAt, &savedHash)
+	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.reason,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.organization_id::text,''),c.request_hash FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actor, in.IdempotencyKey).Scan(&command.ID, &command.Type, &command.TargetType, &command.TargetID, &command.Reason, &command.CurrentVersion, &command.Impact, &command.State, &command.Result, &command.CorrelationID, &command.CreatedAt, &command.OrganizationID, &savedHash)
 	if err != nil {
 		return Command{}, err
 	}
 	if savedHash != hex.EncodeToString(digest[:]) {
 		return Command{}, errors.New("provider result does not match recorded intent")
 	}
-	if command.State == "APPLIED" {
+	if command.State == state {
 		return command, nil
 	}
-	result, err := json.Marshal(in.ExternalResult)
+	if command.State != "PREVIEWED" {
+		return Command{}, errors.New("the operation already has a different recorded result")
+	}
+	result, err := json.Marshal(outcome)
 	if err != nil {
 		return Command{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO app.operations_command_events(command_id,state,result) VALUES($1::uuid,'APPLIED',$2::jsonb)`, command.ID, result); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO app.operations_command_events(command_id,state,result) VALUES($1::uuid,$2,$3::jsonb)`, command.ID, state, result); err != nil {
 		return Command{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return Command{}, err
 	}
-	command.State, command.Result = "APPLIED", in.ExternalResult
+	command.State, command.Result = state, outcome
 	return command, nil
 }
 

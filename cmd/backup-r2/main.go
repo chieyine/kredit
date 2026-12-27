@@ -76,10 +76,13 @@ func runBackup(ctx context.Context, directory string, keepDays int) (err error) 
 	archive, err := captureArchive(root, name, recipients[0], func(writer io.Writer) error {
 		// Fixed executable and argument positions; identifiers are restricted above.
 		// No shell, free-form flags or connection strings are accepted.
-		cmd := exec.CommandContext(dumpCtx, "docker", "exec", container, "pg_dump", "-U", user, "-d", database, "--format=custom") // #nosec G204 G702 -- validated identifiers; fixed docker/pg_dump argument vector, no shell.
-		cmd.WaitDelay = 5 * time.Second
-		cmd.Stdout, cmd.Stderr = writer, os.Stderr
-		return cmd.Run()
+		dump := exec.CommandContext(dumpCtx, "docker", "exec", container, "pg_dump", "-U", user, "-d", database, "--format=custom") // #nosec G204 G702 -- validated identifiers; fixed docker/pg_dump argument vector, no shell.
+		dump.WaitDelay = 5 * time.Second
+		dump.Stderr = os.Stderr
+		verify := exec.CommandContext(dumpCtx, "docker", "exec", "-i", container, "pg_restore", "--file=/dev/null") // #nosec G204 G702 -- validated container name; fixed argument vector, no shell.
+		verify.WaitDelay = 5 * time.Second
+		verify.Stderr = os.Stderr
+		return dumpVerified(dump, verify, writer)
 	})
 	if err != nil {
 		return fmt.Errorf("capture database dump: %w", err)
@@ -87,7 +90,7 @@ func runBackup(ctx context.Context, directory string, keepDays int) (err error) 
 	defer func() { err = errors.Join(err, archive.file.Close()) }()
 	fmt.Printf("[%s] Local backup captured: %s (%d bytes, sha256: %s)\n", timestamp, name, archive.size, archive.checksum)
 
-	uploadCtx, cancelUpload := context.WithTimeout(ctx, 5*time.Minute)
+	uploadCtx, cancelUpload := context.WithTimeout(ctx, uploadBudget(archive.size))
 	defer cancelUpload()
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -103,11 +106,7 @@ func runBackup(ctx context.Context, directory string, keepDays int) (err error) 
 	}
 	store := s3.NewFromConfig(config, func(o *s3.Options) { o.BaseEndpoint = aws.String(endpoint); o.UsePathStyle = true })
 	key := "database-backups/" + name
-	if _, err = store.PutObject(uploadCtx, &s3.PutObjectInput{
-		Bucket: aws.String(bucket), Key: aws.String(key), Body: archive.file,
-		ContentLength: aws.Int64(archive.size), ContentType: aws.String("application/octet-stream"), IfNoneMatch: aws.String("*"),
-		Metadata: map[string]string{"sha256": archive.checksum, "created-at": timestamp, "environment": "production"},
-	}); err != nil {
+	if err = uploadArchive(uploadCtx, store, bucket, key, archive.file, archive.size, map[string]string{"sha256": archive.checksum, "created-at": timestamp, "environment": "production"}); err != nil {
 		return fmt.Errorf("R2 archive replication failed; local backup retained and retention skipped: %w", err)
 	}
 	if _, err = store.PutObject(uploadCtx, &s3.PutObjectInput{

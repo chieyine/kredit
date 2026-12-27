@@ -9,6 +9,7 @@ import (
 	"kredit/internal/audit"
 	"kredit/internal/auth"
 	"kredit/internal/notifications"
+	"kredit/internal/platform/paging"
 	"kredit/internal/usercontrol"
 
 	"github.com/google/uuid"
@@ -142,14 +143,11 @@ func (s *Server) addAccountRecoveryEvidence(w http.ResponseWriter, r *http.Reque
 			writeProblem(w, 400, "recovery_verification_incomplete", "independent contact verification is required")
 			return
 		}
-		user, _, token, err := s.runtime.Auth.VerifyOTPForTarget(in.ChallengeID, in.Code, "recovery", in.Channel, in.Identifier, auth.PurposeRecovery)
-		if err != nil {
-			writeProblem(w, 400, "recovery_verification_incomplete", "independent contact verification is required")
-			return
-		}
-		_ = s.runtime.Auth.RevokeSession(token)
 		req, err := s.runtime.UserControl.Recovery(r.Context(), id)
-		if err != nil || req.TargetUserID != user.ID {
+		if err == nil {
+			err = s.runtime.Auth.ConfirmOTPForUser(req.TargetUserID, in.ChallengeID, in.Code, in.Channel, in.Identifier, auth.PurposeRecovery)
+		}
+		if err != nil {
 			writeProblem(w, 400, "recovery_verification_incomplete", "independent contact verification is required")
 			return
 		}
@@ -198,16 +196,29 @@ func (s *Server) completeAccountRecovery(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) listRecoveryReviews(w http.ResponseWriter, r *http.Request) {
-	session, _, _, ok := s.requirePlatformAccess(w, r, access.PermissionRecoverAccounts)
+	session, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionRecoverAccounts)
 	if !ok || !s.requireFreshMFA(w, session) {
 		return
 	}
-	items, err := s.runtime.UserControl.ListRecoveries(r.Context(), r.URL.Query().Get("state"))
+	items, next, err := s.runtime.UserControl.ListRecoveries(r.Context(), r.URL.Query().Get("state"), r.URL.Query().Get("before"))
+	if invalidPage(w, err) {
+		return
+	}
 	if err != nil {
 		writeProblem(w, 503, "recovery_review_unavailable", "recovery queue could not be loaded")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"requests": items})
+	s.auditPlatformRead(r, user.ID, "operations.recovery_requests_viewed", "account_recovery", "")
+	writeJSON(w, 200, map[string]any{"requests": items, "next_before": next})
+}
+
+// invalidPage answers for a page mark that this API did not give out.
+func invalidPage(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, paging.ErrInvalid) {
+		return false
+	}
+	writeProblem(w, 400, "invalid_page", "That page does not exist. Refresh the list.")
+	return true
 }
 
 type reviewRecoveryInput struct {
@@ -292,12 +303,15 @@ func (s *Server) listMyPrivacyRequests(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	items, err := s.runtime.UserControl.ListPrivacyForUser(r.Context(), user.ID)
+	items, next, err := s.runtime.UserControl.ListPrivacyForUser(r.Context(), user.ID, r.URL.Query().Get("before"))
+	if invalidPage(w, err) {
+		return
+	}
 	if err != nil {
 		writeProblem(w, 503, "privacy_requests_unavailable", "privacy requests could not be loaded")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"requests": items})
+	writeJSON(w, 200, map[string]any{"requests": items, "next_before": next})
 }
 
 func (s *Server) downloadPrivacyExport(w http.ResponseWriter, r *http.Request) {
@@ -318,23 +332,32 @@ func (s *Server) downloadPrivacyExport(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, Action: "privacy.export_downloaded", ResourceType: "privacy_request", ResourceID: r.PathValue("requestID"), Severity: "notice"})
+	// The file holds everything Kredit keeps about a person, so it is not handed
+	// over unless the download can be recorded.
+	if _, err = s.runtime.Audit.Record(r.Context(), audit.Event{ActorUserID: user.ID, Action: "privacy.export_downloaded", ResourceType: "privacy_request", ResourceID: r.PathValue("requestID"), Severity: "notice", RequestID: requestIDFromContext(r.Context())}); err != nil {
+		writeProblem(w, 503, "privacy_export_unavailable", "Your export could not be opened. Try again later.")
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", "attachment; filename=kredit-privacy-export.json")
 	_, _ = w.Write(payload)
 }
 func (s *Server) listPrivacyReviews(w http.ResponseWriter, r *http.Request) {
-	session, _, _, ok := s.requirePlatformAccess(w, r, access.PermissionReviewPrivacy)
+	session, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionReviewPrivacy)
 	if !ok || !s.requireFreshMFA(w, session) {
 		return
 	}
-	items, err := s.runtime.UserControl.ListPrivacyReview(r.Context())
+	items, next, err := s.runtime.UserControl.ListPrivacyReview(r.Context(), r.URL.Query().Get("before"))
+	if invalidPage(w, err) {
+		return
+	}
 	if err != nil {
 		writeProblem(w, 503, "privacy_requests_unavailable", "privacy review queue could not be loaded")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"requests": items})
+	s.auditPlatformRead(r, user.ID, "operations.privacy_requests_viewed", "privacy_request", "")
+	writeJSON(w, 200, map[string]any{"requests": items, "next_before": next})
 }
 
 type privacyDecisionInput struct {
@@ -394,6 +417,8 @@ func (s *Server) completePrivacyRequest(w http.ResponseWriter, r *http.Request) 
 func (s *Server) notifyUser(r *http.Request, userID, eventType, eventID, reference string) {
 	user, err := s.runtime.Auth.UserByID(userID)
 	if err != nil {
+		s.logger.Error("notification recipient could not be read", "event_type", eventType, "reference", reference, "request_id", requestIDFromContext(r.Context()), "error", err)
+		s.runtime.Metrics.Inc("notification_emit_failures_total")
 		return
 	}
 	_, _ = s.runtime.EmitNotification(r.Context(), notifications.Event{ID: eventID, Type: eventType, RecipientID: userID, Email: user.Email, Phone: user.Phone, Priority: notifications.PriorityCritical, Reference: reference})

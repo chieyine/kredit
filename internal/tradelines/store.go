@@ -197,6 +197,7 @@ type Store struct {
 	maxActiveExposureKobo  ledger.Money
 	activationHandler      func(ActivationInput) (string, error)
 	isAuthorizedBuyer      func(businessID, userID, action string, amount ledger.Money) bool
+	loaded                 *loadedRows
 }
 
 func NewStore() *Store {
@@ -732,6 +733,10 @@ func (s *Store) ReduceLimit(lineID string, limit ledger.Money, expectedVersion i
 	s.recalculateLocked(line)
 	return cloneLine(*line), nil
 }
+
+// ErrPermissionFixed means a credit line has sales and keeps its permission.
+var ErrPermissionFixed = errors.New("create a new customer limit to use a different bank permission; existing sale records retain their original permission")
+
 func (s *Store) SetMandateState(lineID string, mandateID string, active bool) (TradeLine, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -745,7 +750,7 @@ func (s *Store) SetMandateState(lineID string, mandateID string, active bool) (T
 	// The mandate is part of every drawdown hash. A different permission needs
 	// a new line; changing the existing line would invalidate historical evidence.
 	if line.MandateID != mandateID && len(s.byLine[lineID]) > 0 {
-		return TradeLine{}, errors.New("create a new customer limit to use a different bank permission; existing sale records retain their original permission")
+		return TradeLine{}, ErrPermissionFixed
 	}
 	line.MandateID = mandateID
 	line.MandateActive = active

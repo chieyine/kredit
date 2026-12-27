@@ -18,7 +18,7 @@ func (s *Store) Read(ctx context.Context, actor string, admin bool, agent string
 	// Closing an already committed transaction is expected during cleanup.
 	defer func() { _ = tx.Rollback(ctx) }()
 	if admin {
-		if e = access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformOwner); e != nil {
+		if e = access.LockPlatformReadAuthority(ctx, tx, actor, access.PermissionPlatformOwner); e != nil {
 			return nil, e
 		}
 	} else {

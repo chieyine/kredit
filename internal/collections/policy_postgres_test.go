@@ -56,4 +56,8 @@ func TestEligibilityReflectsAdminPauseBeforeFirstAttempt(t *testing.T) {
 	if err != nil || len(items) != 0 {
 		t.Fatalf("first-attempt history=%+v err=%v", items, err)
 	}
+	many, err := engine.ReadManyAttemptsContext(f.ctx, []string{f.id})
+	if err != nil || len(many[f.id]) != len(items) {
+		t.Fatalf("batch read returned %d of %d attempts: %v", len(many[f.id]), len(items), err)
+	}
 }

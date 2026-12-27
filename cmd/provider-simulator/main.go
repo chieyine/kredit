@@ -28,6 +28,9 @@ type simulator struct {
 }
 
 func main() {
+	if env := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV"))); env == "production" || env == "staging" {
+		log.Fatalf("provider-simulator must not run with APP_ENV=%s", env)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "-healthcheck" {
 		os.Exit(runSelfHealthcheck())
 	}

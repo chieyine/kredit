@@ -259,20 +259,21 @@ func (s *PostgresStore) ActivateTradeLineDrawdownTx(ctx context.Context, tx pgx.
 	if s == nil || s.pool == nil || tx == nil {
 		return View{}, nil, nil, errors.New("credit activation transaction is not configured")
 	}
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true), set_config('app.current_organization_id',$2,true)`, input.BuyerUserID, input.SupplierOrganizationID); err != nil {
+	restore, err := db.SwapScope(ctx, tx, input.BuyerUserID, input.SupplierOrganizationID)
+	if err != nil {
 		return View{}, nil, nil, err
 	}
 	var existingPayload []byte
-	err := tx.QueryRow(ctx, `SELECT aggregate FROM app.credit_aggregate_snapshots WHERE credit_request_id=$1`, input.DrawdownID).Scan(&existingPayload)
+	err = tx.QueryRow(ctx, `SELECT aggregate FROM app.credit_aggregate_snapshots WHERE credit_request_id=$1`, input.DrawdownID).Scan(&existingPayload)
 	if err == nil {
 		var existing View
 		if err := json.Unmarshal(existingPayload, &existing); err != nil {
 			return View{}, nil, nil, fmt.Errorf("decode existing drawdown credit aggregate: %w", err)
 		}
-		if existing.Obligation == nil {
-			return View{}, nil, nil, errors.New("drawdown activation is incomplete")
+		if err := sameDrawdown(existing, input); err != nil {
+			return View{}, nil, nil, err
 		}
-		return existing, nil, func() { s.installView(existing) }, nil
+		return existing, nil, func() { s.installView(existing) }, restore()
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return View{}, nil, nil, err
@@ -285,6 +286,13 @@ func (s *PostgresStore) ActivateTradeLineDrawdownTx(ctx context.Context, tx pgx.
 	s.mu.RUnlock()
 	if !ok {
 		return View{}, nil, nil, errors.New("transactional ledger activation is unavailable")
+	}
+	err = tx.QueryRow(ctx, `SELECT o.legal_name,b.legal_name,p.id::text FROM app.organizations o, app.businesses b, app.persons p WHERE o.id=$1::uuid AND b.id=$2::uuid AND p.user_id=$3::uuid`, input.SupplierOrganizationID, input.BuyerBusinessID, input.BuyerUserID).Scan(&input.SupplierLegalName, &input.BuyerLegalName, &input.BuyerPersonID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return View{}, nil, nil, errors.New("the seller, the buying business and its verified person are required")
+	}
+	if err != nil {
+		return View{}, nil, nil, err
 	}
 	temporary := NewStore(mandateProvider, &activationTxLedger{ctx: ctx, tx: tx, store: postgresLedger})
 	temporary.now = now
@@ -303,7 +311,7 @@ func (s *PostgresStore) ActivateTradeLineDrawdownTx(ctx context.Context, tx pgx.
 	if _, err := tx.Exec(ctx, `INSERT INTO app.credit_aggregate_snapshots (credit_request_id,supplier_organization_id,buyer_user_id,aggregate,version,updated_at) VALUES($1,$2,$3,$4::jsonb,$5,$6) ON CONFLICT(credit_request_id) DO NOTHING`, view.Request.ID, view.Request.SupplierOrganizationID, view.Request.BuyerUserID, payload, view.Request.Version, view.Request.UpdatedAt); err != nil {
 		return View{}, transaction, nil, err
 	}
-	return view, transaction, func() { s.installView(view) }, nil
+	return view, transaction, func() { s.installView(view) }, restore()
 }
 
 type activationTxLedger struct {
@@ -562,7 +570,7 @@ func (s *PostgresStore) readerForTenant(requestID, userID, organizationID string
 // GetForSupplierContext preserves the actual requester when loading supplier data.
 func (s *PostgresStore) GetForSupplierContext(ctx context.Context, requestID, organizationID string) (View, error) {
 	identity, _ := db.TenantFromContext(ctx)
-	if identity.OrganizationID != "" && identity.OrganizationID != organizationID {
+	if organizationID == "" || identity.OrganizationID != organizationID {
 		return View{}, errors.New("credit scope does not match authorized business")
 	}
 	local, err := s.readerForTenant(requestID, identity.UserID, organizationID)
@@ -615,7 +623,7 @@ func (s *PostgresStore) GetByObligationForBuyer(obligationID, buyerUserID string
 	return s.GetForBuyer(requestID, buyerUserID)
 }
 func (s *PostgresStore) ListForSupplier(organizationID string) []View {
-	views, err := s.ReadForSupplier(context.Background(), organizationID)
+	views, err := s.ReadForSupplier(db.WithTenantContext(context.Background(), "", organizationID), organizationID)
 	if err != nil {
 		panic(fmt.Errorf("credit: failed to read supplier credit requests for %s: %w", organizationID, err))
 	}
@@ -629,30 +637,16 @@ func (s *PostgresStore) ListForBuyer(buyerUserID string) []View {
 	return views
 }
 
-func (s *PostgresStore) PaymentSnapshot(obligationID string) (payments.ObligationSnapshot, error) {
-	if err := s.hydrateByObligation(obligationID); err != nil {
-		return payments.ObligationSnapshot{}, err
-	}
-	return s.Store.PaymentSnapshot(obligationID)
+// errTransactionalPayments: balances change only inside the transaction that
+// records the payment or adjustment. The payments, disputes and corrections
+// stores read and write them there; these calls exist for the in-memory store.
+var errTransactionalPayments = errors.New("saved balances are read and changed only by the transactional payment store")
+
+func (s *PostgresStore) PaymentSnapshot(string) (payments.ObligationSnapshot, error) {
+	return payments.ObligationSnapshot{}, errTransactionalPayments
 }
-func (s *PostgresStore) ApplyPayment(obligationID string, delta ledger.Money) error {
-	if err := s.hydrateByObligation(obligationID); err != nil {
-		return err
-	}
-	if err := s.Store.ApplyPayment(obligationID, delta); err != nil {
-		return err
-	}
-	return s.persistByObligation(obligationID)
-}
-func (s *PostgresStore) ApplyAdjustment(obligationID string, reduction ledger.Money) error {
-	if err := s.hydrateByObligation(obligationID); err != nil {
-		return err
-	}
-	if err := s.Store.ApplyAdjustment(obligationID, reduction); err != nil {
-		return err
-	}
-	return s.persistByObligation(obligationID)
-}
+func (s *PostgresStore) ApplyPayment(string, ledger.Money) error    { return errTransactionalPayments }
+func (s *PostgresStore) ApplyAdjustment(string, ledger.Money) error { return errTransactionalPayments }
 func (s *PostgresStore) CollectionState(obligationID string) (CollectionState, error) {
 	return s.CollectionStateContext(context.Background(), obligationID)
 }
@@ -722,21 +716,27 @@ func (s *PostgresStore) commandStore() *Store {
 	return local
 }
 
+// requestSupplier returns the seller of a request the actor may currently see.
+func (s *PostgresStore) requestSupplier(requestID, actorID string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var organizationID string
+	err := (&db.ScopedDatabase{Pool: s.pool}).QueryRow(db.WithTenantContext(ctx, actorID, ""), `SELECT supplier_organization_id::text FROM app.credit_requests WHERE id=$1::uuid`, requestID).Scan(&organizationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrRequestNotFound
+	}
+	return organizationID, err
+}
+
 func (s *PostgresStore) mutateAs(requestID, actorID string, permission access.Permission, operation func(*Store) (View, error)) (View, error) {
 	if s.pool == nil {
 		return View{}, errors.New("credit database is not configured")
 	}
-	// The earlier authorized read supplies only an immutable tenant-routing hint.
-	// Load current committed terms again and recheck the actor in PostgreSQL.
-	s.mu.RLock()
-	cached := s.requests[requestID]
-	organizationID := ""
-	if cached != nil {
-		organizationID = cached.SupplierOrganizationID
-	}
-	s.mu.RUnlock()
-	if organizationID == "" {
-		return View{}, ErrRequestNotFound
+	// Row security decides whether this actor may see the request; nothing this
+	// process loaded earlier is needed to route the change.
+	organizationID, err := s.requestSupplier(requestID, actorID)
+	if err != nil {
+		return View{}, err
 	}
 	old, err := s.loadViewForTenant(requestID, actorID, organizationID)
 	if err != nil {

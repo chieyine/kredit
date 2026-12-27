@@ -35,13 +35,13 @@ func TestNativeSettlementUsesTheConfiguredCollector(t *testing.T) {
 		c := productionBase()
 		c.CollectionAdapter = adapter
 		c.CollectionProvider = "native-main"
-		c.CollectionProviderToken = strings.Repeat("s", 40)
+		c.CollectionProviderToken = strings.Repeat("s1", 20)
 		switch adapter {
 		case "paystack":
 			c.CollectionProviderToken = "sk_live_" + strings.Repeat("s", 40)
 		case "flutterwave":
 			c.CollectionProviderToken = "FLWSECK-" + strings.Repeat("s", 40)
-			c.CollectionWebhookSecret = strings.Repeat("w", 40)
+			c.CollectionWebhookSecret = strings.Repeat("w1", 20)
 		case "monnify":
 			c.CollectionAPIKey = "synthetic-api-key"
 			c.CollectionContractCode = "contract"

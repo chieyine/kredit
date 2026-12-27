@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -183,13 +182,24 @@ func (s *Server) updatePlatformSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	var updated platformsettings.Setting
 	var err error
+	// Saved in the transaction that changes the setting, with its new version.
+	auditedCtx := audit.Attach(r.Context(), audit.Event{
+		ActorUserID:  user.ID,
+		Action:       "platform_settings.updated",
+		ResourceType: "platform_settings",
+		ResourceID:   in.Key,
+		Outcome:      "success",
+		Severity:     "info",
+		RequestID:    requestIDFromContext(r.Context()),
+		Metadata:     map[string]string{"key": in.Key, "reason": in.Reason},
+	})
 	if _, runtimeConnection := platformsettings.RuntimeConnections[in.Key]; runtimeConnection {
 		updater, ok := s.runtime.PlatformSettings.(platformsettings.ValidatedUpdater)
 		if !ok {
 			writeProblem(w, http.StatusServiceUnavailable, "settings_unavailable", "Connection validation is unavailable.")
 			return
 		}
-		updated, err = updater.UpdateValidated(r.Context(), user.ID, in.Key, in.Value, in.Reason, *in.ExpectedVersion, func(snapshot platformsettings.Service, raw json.RawMessage) (json.RawMessage, error) {
+		updated, err = updater.UpdateValidated(auditedCtx, user.ID, in.Key, in.Value, in.Reason, *in.ExpectedVersion, func(snapshot platformsettings.Service, raw json.RawMessage) (json.RawMessage, error) {
 			prepared, err := config.PrepareConnectionUpdate(r.Context(), s.config, snapshot, in.Key, raw, in.ClearCredentials)
 			if err != nil {
 				return nil, err
@@ -200,7 +210,7 @@ func (s *Server) updatePlatformSetting(w http.ResponseWriter, r *http.Request) {
 			return prepared, nil
 		})
 	} else {
-		updated, err = s.runtime.PlatformSettings.Update(r.Context(), user.ID, in.Key, in.Value, in.Reason, *in.ExpectedVersion)
+		updated, err = s.runtime.PlatformSettings.Update(auditedCtx, user.ID, in.Key, in.Value, in.Reason, *in.ExpectedVersion)
 	}
 
 	if errors.Is(err, platformsettings.ErrVersionConflict) {
@@ -211,21 +221,6 @@ func (s *Server) updatePlatformSetting(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusUnprocessableEntity, "setting_invalid", err.Error())
 		return
 	}
-
-	s.runtime.Audit.Append(audit.Event{
-		ActorUserID:  user.ID,
-		Action:       "platform_settings.updated",
-		ResourceType: "platform_settings",
-		ResourceID:   in.Key,
-		Outcome:      "success",
-		Severity:     "info",
-		RequestID:    requestIDFromContext(r.Context()),
-		Metadata: map[string]string{
-			"key":     in.Key,
-			"version": fmt.Sprintf("%d", updated.Version),
-			"reason":  in.Reason,
-		},
-	})
 
 	writeJSON(w, http.StatusOK, map[string]any{"setting": updated})
 }
@@ -255,7 +250,7 @@ func (s *Server) platformSettingsHistory(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) getPlatformGovernance(w http.ResponseWriter, r *http.Request) {
-	session, _, _, ok := s.requirePlatformAccess(w, r, "")
+	session, user, _, ok := s.requirePlatformAccess(w, r, "")
 	if !ok || !s.requireFreshMFA(w, session) {
 		return
 	}
@@ -270,6 +265,7 @@ func (s *Server) getPlatformGovernance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.auditPlatformRead(r, user.ID, "platform_settings.governance_viewed", "platform_settings", "governance")
 	writeJSON(w, http.StatusOK, map[string]any{"governance": gov})
 }
 
@@ -293,24 +289,20 @@ func (s *Server) setPlatformGovernance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gov, err := s.runtime.PlatformSettings.SetGovernance(r.Context(), user.ID, in.Mode, in.Reason)
-	if err != nil {
-		writeProblem(w, http.StatusBadRequest, "governance_invalid", err.Error())
-		return
-	}
-
-	s.runtime.Audit.Append(audit.Event{
+	auditedCtx := audit.Attach(r.Context(), audit.Event{
 		ActorUserID:  user.ID,
 		Action:       "governance_mode.updated",
 		ResourceType: "platform_governance",
 		Outcome:      "success",
 		Severity:     "warning",
 		RequestID:    requestIDFromContext(r.Context()),
-		Metadata: map[string]string{
-			"mode":   gov.Mode,
-			"reason": in.Reason,
-		},
+		Metadata:     map[string]string{"mode": in.Mode, "reason": in.Reason},
 	})
+	gov, err := s.runtime.PlatformSettings.SetGovernance(auditedCtx, user.ID, in.Mode, in.Reason)
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "governance_invalid", err.Error())
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"governance": gov})
 }
@@ -354,40 +346,7 @@ func (s *Server) soloOwnerApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch in.TargetType {
-	case "financial_change":
-		store, ok := s.runtime.Operations.(*operations.PostgresStore)
-		if !ok {
-			writeProblem(w, http.StatusServiceUnavailable, "workflow_unavailable", "operations store unavailable")
-			return
-		}
-		_, supplierOrgID, err := s.financialChangeIdentity(r, user.ID, in.TargetID, true)
-		if err != nil {
-			policyFailure(w, err)
-			return
-		}
-		reqCtx := db.WithTenantContext(r.Context(), user.ID, supplierOrgID)
-		if err := store.DecideChange(reqCtx, in.TargetID, user.ID, "approve", in.Reason, false); err != nil {
-			policyFailure(w, err)
-			return
-		}
-
-	case "policy":
-		if s.runtime.BusinessPolicies == nil {
-			writeProblem(w, http.StatusServiceUnavailable, "policy_unavailable", "policy store unavailable")
-			return
-		}
-		if err := s.runtime.BusinessPolicies.Decide(r.Context(), in.TargetID, user.ID, "approve", in.Reason); err != nil {
-			policyFailure(w, err)
-			return
-		}
-
-	default:
-		writeProblem(w, http.StatusBadRequest, "invalid_target_type", "Target type must be 'financial_change' or 'policy'")
-		return
-	}
-
-	s.runtime.Audit.Append(audit.Event{
+	auditedCtx := audit.Attach(r.Context(), audit.Event{
 		ActorUserID:  user.ID,
 		Action:       "solo_owner.self_approval",
 		ResourceType: in.TargetType,
@@ -401,6 +360,38 @@ func (s *Server) soloOwnerApprove(w http.ResponseWriter, r *http.Request) {
 			"reason":      in.Reason,
 		},
 	})
+	switch in.TargetType {
+	case "financial_change":
+		store, ok := s.runtime.Operations.(*operations.PostgresStore)
+		if !ok {
+			writeProblem(w, http.StatusServiceUnavailable, "workflow_unavailable", "operations store unavailable")
+			return
+		}
+		_, supplierOrgID, err := s.financialChangeIdentity(r, user.ID, in.TargetID, true)
+		if err != nil {
+			policyFailure(w, err)
+			return
+		}
+		reqCtx := db.WithTenantContext(auditedCtx, user.ID, supplierOrgID)
+		if err := store.DecideChange(reqCtx, in.TargetID, user.ID, "approve", in.Reason, false); err != nil {
+			policyFailure(w, err)
+			return
+		}
+
+	case "policy":
+		if s.runtime.BusinessPolicies == nil {
+			writeProblem(w, http.StatusServiceUnavailable, "policy_unavailable", "policy store unavailable")
+			return
+		}
+		if err := s.runtime.BusinessPolicies.Decide(auditedCtx, in.TargetID, user.ID, "approve", in.Reason); err != nil {
+			policyFailure(w, err)
+			return
+		}
+
+	default:
+		writeProblem(w, http.StatusBadRequest, "invalid_target_type", "Target type must be 'financial_change' or 'policy'")
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"approved": true})
 }
@@ -460,12 +451,7 @@ func (s *Server) transferOwnership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := tx.Commit(r.Context()); err != nil {
-		writeProblem(w, http.StatusInternalServerError, "commit_failed", err.Error())
-		return
-	}
-
-	s.runtime.Audit.Append(audit.Event{
+	if err := audit.RecordTx(r.Context(), tx, audit.Event{
 		ActorUserID:  user.ID,
 		Action:       "platform_owner.transferred",
 		ResourceType: "user",
@@ -478,7 +464,15 @@ func (s *Server) transferOwnership(w http.ResponseWriter, r *http.Request) {
 			"to_user_id":   in.TargetUserID,
 			"reason":       in.Reason,
 		},
-	})
+	}); err != nil {
+		writeProblem(w, http.StatusServiceUnavailable, "transfer_unavailable", "Ownership transfer could not be completed. Reload and check the owner before retrying.")
+		return
+	}
+
+	if err := tx.Commit(r.Context()); err != nil {
+		writeProblem(w, http.StatusInternalServerError, "commit_failed", err.Error())
+		return
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"transferred": true, "new_owner_user_id": in.TargetUserID})
 }

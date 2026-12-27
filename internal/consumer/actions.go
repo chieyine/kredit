@@ -96,6 +96,18 @@ func (s *Sale) Apply(actor, role string, in Action, now time.Time) (Event, error
 			if claim == nil || claim.Action != "claim" || decided(in.RelatedID) || claim.Amount != ev.Amount || claim.Reference != ev.Reference || !claim.At.Equal(ev.At) {
 				return fail("The receipt must match the unresolved customer claim exactly.")
 			}
+			break
+		}
+		// Recorded apart, the customer's report would stay open and stop their
+		// later payment reminders.
+		for _, e := range s.Events {
+			if e.Action != "claim" || !strings.EqualFold(e.Reference, ev.Reference) || decided(e.ID) {
+				continue
+			}
+			if e.Amount != ev.Amount || !e.At.Equal(ev.At) {
+				return fail("The customer already reported a payment with this reference. Choose their report and confirm it, or decline it first if the details are wrong.")
+			}
+			ev.RelatedID = e.ID
 		}
 	case "reject_claim":
 		claim := find(in.RelatedID)

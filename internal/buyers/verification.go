@@ -11,6 +11,9 @@ import (
 	"kredit/internal/identity"
 )
 
+// verificationTimeout covers one provider request and saving its answer.
+const verificationTimeout = 45 * time.Second
+
 // RefreshVerification resumes saved provider references. STARTED without a
 // reference is deliberately held for reconciliation: creating another session
 // after an ambiguous response could duplicate identity processing.
@@ -74,22 +77,26 @@ func (s *PostgresStore) RefreshBusinessVerification(ctx context.Context, userID,
 		if err = tx.Commit(ctx); err != nil {
 			return portal, err
 		}
+		// Once a request is marked as started, a closed browser must not lose
+		// the provider's answer: it could not be asked for again safely.
+		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), verificationTimeout)
+		defer cancel()
 		var session identity.VerificationSession
 		if state == "NEW" {
 			switch subject.kind {
 			case "person":
-				session, err = selected.CreatePersonVerification(ctx, identity.PersonVerificationInput{SubjectID: subject.id, FullName: portal.Person.FullName})
+				session, err = selected.CreatePersonVerification(work, identity.PersonVerificationInput{SubjectID: subject.id, FullName: portal.Person.FullName})
 			case "business":
-				session, err = selected.CreateBusinessVerification(ctx, identity.BusinessVerificationInput{SubjectID: subject.id, LegalName: portal.Business.LegalName, BusinessType: portal.Business.BusinessType, Address: portal.Business.BusinessAddress})
+				session, err = selected.CreateBusinessVerification(work, identity.BusinessVerificationInput{SubjectID: subject.id, LegalName: portal.Business.LegalName, BusinessType: portal.Business.BusinessType, Address: portal.Business.BusinessAddress})
 			case "authority":
-				session, err = selected.CreateAuthorityVerification(ctx, identity.AuthorityVerificationInput{SubjectID: subject.id, PersonID: portal.Person.ID, BusinessID: portal.Business.ID, RoleTitle: portal.Representative.RoleTitle})
+				session, err = selected.CreateAuthorityVerification(work, identity.AuthorityVerificationInput{SubjectID: subject.id, PersonID: portal.Person.ID, BusinessID: portal.Business.ID, RoleTitle: portal.Representative.RoleTitle})
 			}
 			if err != nil {
 				return portal, err
 			}
 		} else {
 			var result identity.ProviderVerification
-			result, err = selected.GetVerification(ctx, reference)
+			result, err = selected.GetVerification(work, reference)
 			if err != nil {
 				return portal, err
 			}
@@ -102,26 +109,30 @@ func (s *PostgresStore) RefreshBusinessVerification(ctx context.Context, userID,
 			return portal, errors.New("verification response is incomplete")
 		}
 		session.State = strings.ToLower(session.State)
-		tx, err = s.beginTxContext(ctx, userID, "")
+		tx, err = s.beginTxContext(work, userID, "")
 		if err != nil {
 			return portal, err
 		}
 		var currentVersion int64
-		if err = tx.QueryRow(ctx, `SELECT version FROM app.buyer_verification_intents WHERE id=$1::uuid FOR UPDATE`, intentID).Scan(&currentVersion); err != nil {
-			_ = tx.Rollback(ctx)
+		if err = tx.QueryRow(work, `SELECT version FROM app.buyer_verification_intents WHERE id=$1::uuid FOR UPDATE`, intentID).Scan(&currentVersion); err != nil {
+			_ = tx.Rollback(work)
 			return portal, err
 		}
 		if currentVersion != version {
-			_ = tx.Rollback(ctx)
+			_ = tx.Rollback(work)
 			return portal, errors.New("verification changed while checking; refresh its current status")
 		}
-		err = insertVerification(ctx, tx, subject.id, subject.kind, session, time.Now().UTC())
+		err = insertVerification(work, tx, subject.id, subject.kind, session, time.Now().UTC())
 		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE app.buyer_verification_intents SET state='CREATED',provider_reference=$2,version=version+1 WHERE id=$1::uuid AND (provider_reference IS NULL OR provider_reference=$2)`, intentID, session.ProviderID)
+			tag, saveErr := tx.Exec(work, `UPDATE app.buyer_verification_intents SET state='CREATED',provider_reference=$2,version=version+1 WHERE id=$1::uuid AND (provider_reference IS NULL OR provider_reference=$2)`, intentID, session.ProviderID)
+			if err = saveErr; err == nil && tag.RowsAffected() != 1 {
+				err = errors.New("verification reference changed while checking; refresh its current status")
+			}
 		}
 		// All three verified, unexpired cases are required. Pending and failed cases
 		// remain visible and cannot authorise accepting a sale.
-		verified := verificationComplete(session) && (session.ExpiresAt.IsZero() || session.ExpiresAt.After(time.Now()))
+		// A result without an expiry date is not accepted as permanent.
+		verified := verificationComplete(session) && session.ExpiresAt.After(time.Now())
 		status := "pending_verification"
 		if verified {
 			status = "verified"
@@ -129,22 +140,22 @@ func (s *PostgresStore) RefreshBusinessVerification(ctx context.Context, userID,
 		if err == nil {
 			switch subject.kind {
 			case "person":
-				_, err = tx.Exec(ctx, `UPDATE app.persons SET status=$2 WHERE id=$1::uuid AND status IN ('invited','pending_verification','verified')`, subject.id, status)
+				_, err = tx.Exec(work, `UPDATE app.persons SET status=$2 WHERE id=$1::uuid AND status IN ('invited','pending_verification','verified')`, subject.id, status)
 			case "business":
-				_, err = tx.Exec(ctx, `UPDATE app.businesses SET status=$2 WHERE id=$1::uuid AND status IN ('pending_verification','verified')`, subject.id, status)
+				_, err = tx.Exec(work, `UPDATE app.businesses SET status=$2 WHERE id=$1::uuid AND status IN ('pending_verification','verified')`, subject.id, status)
 			case "authority":
 				status = "pending"
 				if verified {
 					status = "verified"
 				}
-				_, err = tx.Exec(ctx, `UPDATE app.business_representatives SET authority_verification_status=$2 WHERE id=$1::uuid AND authority_verification_status IN ('pending','verified')`, subject.id, status)
+				_, err = tx.Exec(work, `UPDATE app.business_representatives SET authority_verification_status=$2 WHERE id=$1::uuid AND authority_verification_status IN ('pending','verified')`, subject.id, status)
 			}
 		}
 		if err != nil {
-			_ = tx.Rollback(ctx)
+			_ = tx.Rollback(work)
 			return portal, err
 		}
-		if err = tx.Commit(ctx); err != nil {
+		if err = tx.Commit(work); err != nil {
 			return portal, err
 		}
 	}
@@ -212,7 +223,7 @@ func (s *Store) RefreshBusinessVerification(ctx context.Context, userID, busines
 		s.verificationIntents[subject.id] = session.ProviderID
 		s.addVerificationLocked(subject.id, subject.kind, session)
 		status := "pending_verification"
-		verified := verificationComplete(session) && (session.ExpiresAt.IsZero() || session.ExpiresAt.After(s.now()))
+		verified := verificationComplete(session) && session.ExpiresAt.After(s.now())
 		if verified {
 			status = "verified"
 		}

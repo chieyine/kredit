@@ -41,4 +41,15 @@ func TestReconcileFindsJournalWithoutPostings(t *testing.T) {
 	if !slices.Contains(report.UnbalancedIDs, id) {
 		t.Fatal("empty journal escaped reconciliation")
 	}
+	if report.Balanced() {
+		t.Fatal("an unbalanced journal was reported as balanced")
+	}
+	// Many exceptions keep an exact count but a bounded list.
+	if _, err = tx.Exec(t.Context(), `INSERT INTO ledger.transactions(event_type,reference_type,reference_id,idempotency_key,effective_at) SELECT 'test','test',uuidv7(),uuidv7()::text,now() FROM generate_series(1,150)`); err != nil {
+		t.Fatal(err)
+	}
+	before := report.UnbalancedCount
+	if report, err = reconcileQuery(t.Context(), tx); err != nil || report.UnbalancedCount != before+150 || len(report.UnbalancedIDs) != maxReportedIDs {
+		t.Fatalf("exceptions: count=%d listed=%d err=%v", report.UnbalancedCount, len(report.UnbalancedIDs), err)
+	}
 }

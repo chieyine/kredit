@@ -15,7 +15,7 @@ for(const article of articles){
 	if(article.description.length<40||article.description.length>200)fail(article.slug,`meta description is ${article.description.length} characters; expected 40–200`);
 	if(article.title.length<15||article.title.length>100)fail(article.slug,`title is ${article.title.length} characters; expected 15–100`);
 	if(article.related.length<3)fail(article.slug,'fewer than 3 internal links');
-	for(const date of [article.modified,article.published].filter(Boolean)){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date))||date>new Date().toISOString().slice(0,10))fail(article.slug,'invalid or future editorial date');}
+	for(const date of [article.modified,article.published].filter(Boolean)){if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(Date.parse(date+'T00:00:00Z'))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date||date>new Date().toISOString().slice(0,10))fail(article.slug,'invalid or future editorial date');}
 	if(article.published && article.modified<article.published)fail(article.slug,'modified date is earlier than published date');
 	for(const section of article.sections){
 		for(const paragraph of section.paragraphs){

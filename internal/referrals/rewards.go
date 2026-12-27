@@ -3,6 +3,7 @@ package referrals
 import (
 	"context"
 	"errors"
+	"fmt"
 	"kredit/internal/db"
 	"kredit/internal/ledger"
 	"strings"
@@ -22,10 +23,11 @@ type facts struct {
 func (s *Store) Refresh(ctx context.Context) error {
 	// Cursor pages avoid starvation and release the connection before transactions.
 	cursor := "00000000-0000-0000-0000-000000000000"
+	var failed []error
 	for {
 		rows, e := s.Pool.Query(ctx, `SELECT organization_id::text FROM app.dsa_referrals WHERE organization_id>$1::uuid ORDER BY organization_id LIMIT 100`, cursor)
 		if e != nil {
-			return e
+			return errors.Join(append(failed, e)...)
 		}
 		ids := []string{}
 		for rows.Next() {
@@ -40,24 +42,25 @@ func (s *Store) Refresh(ctx context.Context) error {
 		}
 		rows.Close()
 		if e != nil {
-			return e
+			return errors.Join(append(failed, e)...)
 		}
 		for _, id := range ids {
 			tx, e := s.begin(ctx, "", "")
 			if e != nil {
-				return e
+				return errors.Join(append(failed, e)...)
 			}
 			e = s.refreshOne(ctx, tx, id)
 			if e == nil {
 				e = tx.Commit(ctx)
 			}
+			// One bad referral must not stop every later one being refreshed.
 			if e != nil {
-				return db.RollbackFailure(ctx, tx, e)
+				failed = append(failed, fmt.Errorf("referral %s: %w", id, db.RollbackFailure(ctx, tx, e)))
 			}
 			cursor = id
 		}
 		if len(ids) < 100 {
-			return nil
+			return errors.Join(failed...)
 		}
 	}
 }

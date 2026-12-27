@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"kredit/internal/access"
@@ -101,12 +103,17 @@ func (s *Store) IssueDue(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	// One business with a bad record must not stop the others being invoiced.
+	var failed []error
 	for _, org := range orgs {
+		if ctx.Err() != nil {
+			return errors.Join(append(failed, ctx.Err())...)
+		}
 		if err = s.Issue(ctx, org, now); err != nil {
-			return err
+			failed = append(failed, fmt.Errorf("business %s: %w", org, err))
 		}
 	}
-	return nil
+	return errors.Join(failed...)
 }
 func (s *Store) Issue(ctx context.Context, org string, now time.Time) error {
 	tx, err := s.begin(ctx, org, "")
@@ -284,20 +291,8 @@ func (s *Store) RecordReceipt(ctx context.Context, org, actor, id string, in Rec
 	if err = access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformSettings); err != nil {
 		return Invoice{}, err
 	}
-	// Match the obligation-first lock order used by reversals and fee waivers.
-	rows, err := tx.Query(ctx, `SELECT o.id FROM app.obligations o WHERE o.id IN (SELECT f.obligation_id FROM app.fees f JOIN app.fee_invoice_lines l ON l.fee_id=f.id WHERE l.invoice_id=$1::uuid AND l.organization_id=$2::uuid) ORDER BY o.id FOR UPDATE`, id, org)
-	if err != nil {
-		return Invoice{}, err
-	}
-	for rows.Next() {
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return Invoice{}, err
-	}
 	// Immutable invoice rows have no UPDATE grant. A transaction lock serializes receipts.
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "fee-invoice:"+id); err != nil {
+	if err = lockInvoiceFees(ctx, tx, org, id); err != nil {
 		return Invoice{}, err
 	}
 	var locked string
@@ -317,7 +312,7 @@ func (s *Store) RecordReceipt(ctx context.Context, org, actor, id string, in Rec
 	err = tx.QueryRow(ctx, `SELECT invoice_id::text,amount_kobo,received_at,evidence,direction FROM app.fee_invoice_receipts WHERE bank_reference=$1`, in.Reference).Scan(&oldInvoice, &oldAmount, &oldDate, &oldEvidence, &oldDirection)
 	if err == nil {
 		if oldInvoice != id || oldAmount != in.Amount || !oldDate.Equal(in.ReceivedAt) || oldEvidence != in.Evidence || oldDirection != in.Direction {
-			return Invoice{}, errors.New("bank reference already used for another receipt")
+			return Invoice{}, errBankReferenceUsed
 		}
 		v, e := read(ctx, tx, org, id)
 		if e != nil {
@@ -341,7 +336,7 @@ func (s *Store) RecordReceipt(ctx context.Context, org, actor, id string, in Rec
 	}
 	var receiptID string
 	if err = tx.QueryRow(ctx, `INSERT INTO app.fee_invoice_receipts(invoice_id,organization_id,bank_reference,amount_kobo,received_at,recorded_by,evidence,direction) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6::uuid,$7,$8) RETURNING id::text`, id, org, in.Reference, in.Amount, in.ReceivedAt, actor, in.Evidence, in.Direction).Scan(&receiptID); err != nil {
-		return v, err
+		return v, referenceConflict(err)
 	}
 	journal := ledger.NewPostgresStore(s.pool)
 	if in.Direction == "refunded" {
@@ -352,10 +347,8 @@ func (s *Store) RecordReceipt(ctx context.Context, org, actor, id string, in Rec
 	if err != nil {
 		return v, err
 	}
-	if in.Direction == "received" && in.Amount == v.Outstanding {
-		if _, err = tx.Exec(ctx, `UPDATE app.fees SET state='paid',paid_at=$2 WHERE id IN (SELECT fee_id FROM app.fee_invoice_lines WHERE invoice_id=$1::uuid) AND state='accrued'`, id, in.ReceivedAt); err != nil {
-			return v, err
-		}
+	if err = settleFeeStates(ctx, tx, org, id, in.ReceivedAt); err != nil {
+		return v, err
 	}
 	meta, _ := json.Marshal(map[string]any{"invoice_id": id, "amount_kobo": in.Amount, "evidence": in.Evidence, "bank_reference": in.Reference, "direction": in.Direction})
 	if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.receipt.recorded','fee_invoice_receipt',$3,'success','high',$4::jsonb)`, actor, org, receiptID, meta); err != nil {
@@ -373,6 +366,63 @@ func (s *Store) RecordReceipt(ctx context.Context, org, actor, id string, in Rec
 		return v, err
 	}
 	return v, tx.Commit(ctx)
+}
+
+var errBankReferenceUsed = errors.New("bank reference already used for another receipt")
+
+// referenceConflict explains a reference another business already used. Its
+// receipt is not visible here, so only the unique constraint can report it.
+func referenceConflict(err error) error {
+	var conflict *pgconn.PgError
+	if errors.As(err, &conflict) && conflict.Code == "23505" && strings.Contains(conflict.ConstraintName, "bank_reference") {
+		return errBankReferenceUsed
+	}
+	return err
+}
+
+// lockInvoiceFees serializes every change to one bill's balance. It takes the
+// obligations first, the lock order used by payment reversals and fee waivers.
+func lockInvoiceFees(ctx context.Context, tx pgx.Tx, org, invoice string) error {
+	rows, err := tx.Query(ctx, `SELECT o.id FROM app.obligations o WHERE o.id IN (SELECT f.obligation_id FROM app.fees f JOIN app.fee_invoice_lines l ON l.fee_id=f.id WHERE l.invoice_id=$1::uuid AND l.organization_id=$2::uuid) ORDER BY o.id FOR UPDATE`, invoice, org)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "fee-invoice:"+invoice)
+	return err
+}
+
+// settleFeeStates marks a bill's fees paid when nothing is owed on it, however
+// it was paid, and reopens them when money that paid it was taken back. The
+// caller holds the lock from lockInvoiceFees.
+func settleFeeStates(ctx context.Context, tx pgx.Tx, org, invoice string, at time.Time) error {
+	rows, err := tx.Query(ctx, `SELECT f.id FROM app.fees f JOIN app.fee_invoice_lines l ON l.fee_id=f.id WHERE l.invoice_id=$1::uuid ORDER BY f.id FOR UPDATE OF f`, invoice)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	bill, err := read(ctx, tx, org, invoice)
+	if err != nil {
+		return err
+	}
+	if bill.Outstanding == 0 {
+		_, err = tx.Exec(ctx, `UPDATE app.fees SET state='paid',paid_at=$2 WHERE id IN (SELECT fee_id FROM app.fee_invoice_lines WHERE invoice_id=$1::uuid) AND state='accrued'`, invoice, at)
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE app.fees SET state='accrued',paid_at=NULL WHERE id IN (SELECT fee_id FROM app.fee_invoice_lines WHERE invoice_id=$1::uuid) AND state='paid'`, invoice)
+	}
+	return err
 }
 func notify(ctx context.Context, tx pgx.Tx, org, id, kind string) error {
 	event := notifications.Event{ID: "billing:" + id, Type: kind, OrganizationID: org, Priority: notifications.PriorityCritical, Reference: id, NextAction: "Open Kredit fees to see your bill and payment record.", SecurePath: "/workspace/settings/billing"}

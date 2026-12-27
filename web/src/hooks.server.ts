@@ -10,10 +10,16 @@ assertLaunchWebConfig();
 // Behind a reverse proxy the Node adapter reports the proxy's own address
 // unless ADDRESS_HEADER names the header that carries the visitor's. Signing it
 // would put every visitor in one API rate limit. Vercel supplies the address.
-if (env.NODE_ENV === 'production' && !env.VERCEL && env.FRONTEND_PROXY_SIGNING_KEY && !env.ADDRESS_HEADER)
+const signingKey = env.FRONTEND_PROXY_SIGNING_KEY?.trim();
+const production = env.NODE_ENV === 'production' || env.APP_ENV?.trim().toLowerCase() === 'production';
+if (production && !env.VERCEL && signingKey && !env.ADDRESS_HEADER)
 	console.warn(
 		'ADDRESS_HEADER is not set. If this server is behind a proxy, all visitors will share one rate limit. Set ADDRESS_HEADER (and XFF_DEPTH for X-Forwarded-For).'
 	);
+
+const upstreamPath = env.API_INTERNAL_URL && URL.parse(env.API_INTERNAL_URL)?.pathname;
+if (upstreamPath && upstreamPath !== '/')
+	console.warn('API_INTERNAL_URL has a path, which is not used. Requests go to the API at its own /api/ paths.');
 
 // Keep browser cookies first-party while the API remains an internal service.
 // The same-origin proxy is used by the production Node adapter; Vite's proxy
@@ -70,6 +76,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Discard browser-supplied forwarding claims before signing the adapter's address.
 	for (const spoofable of [
 		'x-forwarded-for',
+		'x-forwarded-host',
+		'x-forwarded-proto',
+		'x-forwarded-port',
 		'x-real-ip',
 		'cf-connecting-ip',
 		'true-client-ip',
@@ -93,17 +102,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 		try {
 			const clientAddress = event.getClientAddress();
-			if (clientAddress && env.FRONTEND_PROXY_SIGNING_KEY) {
+			if (clientAddress && signingKey) {
 				// Sign immediately before sending so a valid slow upload does not
 				// consume the API's timestamp acceptance window before dispatch.
 				const timestamp = Math.floor(Date.now() / 1000).toString();
 				const payload = [timestamp, method, target.pathname + target.search, clientAddress].join('\n');
 				headers.set('x-kredit-client-ip', clientAddress);
 				headers.set('x-kredit-client-timestamp', timestamp);
-				headers.set(
-					'x-kredit-client-signature',
-					createHmac('sha256', env.FRONTEND_PROXY_SIGNING_KEY).update(payload).digest('hex')
-				);
+				headers.set('x-kredit-client-signature', createHmac('sha256', signingKey).update(payload).digest('hex'));
 			}
 		} catch {
 			// Without an observed address, the API uses its trusted ingress address.
@@ -116,6 +122,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// content-encoding or content-length will cause net::ERR_CONTENT_DECODING_FAILED in the browser.
 		responseHeaders.delete('content-encoding');
 		responseHeaders.delete('content-length');
+		// The API sends its own; fill in only what it left out.
+		for (const [name, value] of Object.entries(SECURITY_HEADERS))
+			if (!responseHeaders.has(name)) responseHeaders.set(name, value);
 
 		return new Response(upstreamResponse.body, {
 			status: upstreamResponse.status,

@@ -71,7 +71,7 @@ func TestOTPCooldownCannotBeBypassedByChangingPurpose(t *testing.T) {
 	if _, _, err := s.RequestOTP("cooldown@example.test", "email", "login"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.RequestOTP("cooldown@example.test", "email", "different-purpose"); err == nil {
+	if _, _, err := s.RequestOTP("cooldown@example.test", "email", PurposeRecovery); err == nil {
 		t.Fatal("purpose bypassed cooldown")
 	}
 }

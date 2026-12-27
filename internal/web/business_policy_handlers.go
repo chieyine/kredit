@@ -14,11 +14,20 @@ import (
 
 func policyFailure(w http.ResponseWriter, err error) {
 	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
+	var invalid businesspolicy.InvalidError
+	switch {
+	case errors.As(err, &invalid):
+		writeProblem(w, 422, "policy_invalid", invalid.Error())
+	case errors.Is(err, access.ErrOperatorAuthority), errors.As(err, &pg) && pg.Code == "42501":
+		writeProblem(w, 403, "policy_forbidden", "Your current role does not allow this change.")
+	case errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "23") || strings.HasPrefix(pg.Code, "P0") || pg.Code == "40001" || pg.Code == "40P01"):
+		// A rule in the database refused it, or somebody changed the same record.
 		writeProblem(w, 409, "policy_conflict", "We could not save that change. Refresh the page and try again.")
-		return
+	case pg != nil || !rolledBack(err):
+		writeProblem(w, 503, "policy_unavailable", "This could not be confirmed right now. Reload the current record before trying again.")
+	default:
+		writeProblem(w, 409, "policy_conflict", "This change could not be confirmed. Reload the current record and check your permissions and requested values before retrying.")
 	}
-	writeProblem(w, 409, "policy_conflict", "This change could not be confirmed. Reload the current record and check your permissions and requested values before retrying.")
 }
 
 // monoAdminStatus exposes only non-secret deployment state. Credential values

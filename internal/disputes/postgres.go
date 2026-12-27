@@ -105,6 +105,17 @@ func (s *PostgresStore) AddEvidence(disputeID, submittedBy, documentID, statemen
 		return Evidence{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// A decision takes this row exclusively, so evidence lands before it or not at all.
+	var state string
+	if err = tx.QueryRow(ctx, `SELECT state FROM app.disputes WHERE id=$1::uuid FOR SHARE`, evidence.DisputeID).Scan(&state); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Evidence{}, errors.New("dispute not found")
+		}
+		return Evidence{}, err
+	}
+	if state == StateResolved || state == StateWithdrawn {
+		return Evidence{}, ErrClosed
+	}
 	err = tx.QueryRow(ctx, `INSERT INTO app.dispute_evidence(id,dispute_id,submitted_by,document_id,statement) VALUES($1::uuid,$2::uuid,$3::uuid,NULLIF($4,'')::uuid,NULLIF($5,'')) RETURNING submitted_at`, evidence.ID, evidence.DisputeID, evidence.SubmittedBy, evidence.DocumentID, evidence.Statement).Scan(&evidence.SubmittedAt)
 	if err != nil {
 		return Evidence{}, err
@@ -308,15 +319,6 @@ func (s *PostgresStore) Get(id string) (Dispute, []Evidence, []Decision, error) 
 	}
 	return d, e, ds, nil
 }
-func (s *PostgresStore) ListForOrganization(id string) []Dispute {
-	return s.list(`supplier_organization_id=$1::uuid`, id)
-}
-func (s *PostgresStore) ListForObligation(id string) []Dispute {
-	return s.list(`obligation_id=$1::uuid`, id)
-}
-func (s *PostgresStore) ListForBuyer(id string) []Dispute {
-	return s.list(`buyer_user_id=$1::uuid`, id)
-}
 
 type disputeScanner interface{ Scan(...any) error }
 
@@ -328,25 +330,6 @@ func scanDispute(r disputeScanner) (Dispute, error) {
 		d.ResolvedAt = *resolved
 	}
 	return d, err
-}
-func (s *PostgresStore) list(where, id string) []Dispute {
-	rows, err := s.pool.Query(s.ctx, `SELECT id::text,obligation_id::text,supplier_organization_id::text,buyer_user_id::text,opened_by::text,total_disputed_kobo,remaining_disputed_kobo,reason,COALESCE(explanation,''),state,collection_effect,COALESCE(assigned_reviewer::text,''),opened_at,resolved_at FROM app.disputes WHERE `+where+` ORDER BY opened_at DESC`, id)
-	if err != nil {
-		return []Dispute{}
-	}
-	defer rows.Close()
-	out := []Dispute{}
-	for rows.Next() {
-		d, e := scanDispute(rows)
-		if e != nil {
-			return []Dispute{}
-		}
-		out = append(out, d)
-	}
-	if rows.Err() != nil {
-		return []Dispute{}
-	}
-	return out
 }
 func (s *PostgresStore) evidence(id string) ([]Evidence, error) {
 	rows, err := s.pool.Query(s.ctx, `SELECT id::text,dispute_id::text,submitted_by::text,COALESCE(document_id::text,''),COALESCE(statement,''),submitted_at FROM app.dispute_evidence WHERE dispute_id=$1::uuid ORDER BY submitted_at`, id)

@@ -4,10 +4,12 @@
 	import VerifyIdentity from '$lib/components/VerifyIdentity.svelte';
 	import {
 		checkedJSON,
+		joinPages,
 		LatestRequest,
 		optionalText,
+		pageOf,
+		pageQuery,
 		record,
-		rows,
 		text,
 		publicError,
 		errorText
@@ -21,6 +23,8 @@
 		loadError = $state(''),
 		busy = $state(false),
 		loading = $state(true),
+		loadingMore = $state(false),
+		next = $state(''),
 		downloading = $state('');
 	const reads = new LatestRequest(),
 		intent = new MutationIntent('privacy-self-service', '/api/v1/me/privacy-requests');
@@ -64,19 +68,24 @@
 			export_expires_at: optionalText(row.export_expires_at)
 		};
 	}
-	async function load() {
+	async function load(before = '') {
 		const read = reads.begin();
-		loading = true;
+		if (before) loadingMore = true;
+		else loading = true;
 		loadError = '';
 		try {
-			const result = await checkedJSON('/api/v1/me/privacy-requests', rows('requests', privacyRecord), {
-				signal: read.signal
-			});
-			if (read.current()) requests = result;
+			const page = await checkedJSON(
+				`/api/v1/me/privacy-requests${pageQuery(before)}`,
+				pageOf('requests', privacyRecord),
+				{ signal: read.signal }
+			);
+			if (!read.current()) return;
+			requests = before ? joinPages(requests, page.items) : page.items;
+			next = page.next;
 		} catch (cause) {
 			if (read.current()) loadError = publicError(cause, 'your privacy requests');
 		} finally {
-			if (read.current()) loading = false;
+			if (read.current()) loading = loadingMore = false;
 		}
 	}
 	async function submit() {
@@ -162,7 +171,7 @@
 		{#if loading}<p role="status">Loading your requests…</p>{:else if loadError}<p class="error" role="alert">
 				{loadError}
 			</p>
-			<button onclick={load} disabled={busy}>Try again</button>{:else if requests.length === 0}<p>
+			<button onclick={() => load()} disabled={busy}>Try again</button>{:else if requests.length === 0}<p>
 				You have not sent any request.
 			</p>{:else}{#each requests as r (r.id)}<article>
 					<strong>{privacyRequestLabel(r.request_type)}</strong><span>{productLabel(r.state)}</span>
@@ -178,7 +187,9 @@
 						<button disabled={Boolean(downloading)} onclick={() => download(r.id)}
 							>{downloading === r.id ? 'Opening your copy…' : 'Download my information'}</button
 						>{/if}
-				</article>{/each}{/if}
+				</article>{/each}{#if next}<button disabled={loadingMore} onclick={() => load(next)}
+					>{loadingMore ? 'Loading…' : 'Show older requests'}</button
+				>{/if}{/if}
 	</section>
 </main>
 

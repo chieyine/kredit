@@ -36,7 +36,7 @@ func TestNewSupplierOwnerReachesPilotReady(t *testing.T) {
 			csrf = cookie.Value
 		}
 	}
-	created := doJSON(t, client, "/api/v1/organizations", http.MethodPost, map[string]any{"legal_name": "Fresh Foods Ltd", "trading_name": "Fresh Foods", "business_type": "limited_company", "registration_info": "RC-100", "business_address": "Lagos", "industry": "food distribution"}, map[string]string{"X-CSRF-Token": csrf}, http.StatusCreated)
+	created := doJSON(t, client, "/api/v1/organizations", http.MethodPost, map[string]any{"legal_name": "Fresh Foods Ltd", "trading_name": "Fresh Foods", "business_type": "limited_company", "registration_info": "RC-100", "business_address": "Lagos", "industry": "food distribution"}, map[string]string{"X-CSRF-Token": csrf, "Idempotency-Key": "create-business"}, http.StatusCreated)
 	var orgPayload struct {
 		Organization struct {
 			ID string `json:"id"`

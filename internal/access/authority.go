@@ -10,10 +10,25 @@ import (
 // LockPlatformAuthority checks current user and role authority while holding
 // the same lifecycle lock used by role revocation and account suspension.
 func LockPlatformAuthority(ctx context.Context, tx pgx.Tx, actor string, permission Permission) error {
+	return lockPlatformAuthority(ctx, tx, actor, permission, `SELECT pg_advisory_xact_lock(746219830045::bigint)`)
+}
+
+// LockPlatformReadAuthority is the same check for a transaction that only
+// reads. Readers share the lock, so they wait for a revocation or suspension
+// but not for each other. Never take the exclusive lock later in the same
+// transaction: two readers doing so would wait on each other.
+func LockPlatformReadAuthority(ctx context.Context, tx pgx.Tx, actor string, permission Permission) error {
+	return lockPlatformAuthority(ctx, tx, actor, permission, `SELECT pg_advisory_xact_lock_shared(746219830045::bigint)`)
+}
+
+// ErrOperatorAuthority means the person does not hold a role that allows this.
+var ErrOperatorAuthority = errors.New("current operator authority is required")
+
+func lockPlatformAuthority(ctx context.Context, tx pgx.Tx, actor string, permission Permission, lock string) error {
 	// Match the owner lifecycle triggers' lock order before taking user/role
 	// row locks. Otherwise concurrent role revocation and account suspension
 	// can wait on each other's locks in opposite order.
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(746219830045::bigint)`); err != nil {
+	if _, err := tx.Exec(ctx, lock); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, actor); err != nil {
@@ -36,7 +51,7 @@ func LockPlatformAuthority(ctx context.Context, tx pgx.Tx, actor string, permiss
 		return err
 	}
 	if !allowed {
-		return errors.New("current operator authority is required")
+		return ErrOperatorAuthority
 	}
 	return nil
 }

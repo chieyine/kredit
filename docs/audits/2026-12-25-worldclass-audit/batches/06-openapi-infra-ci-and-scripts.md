@@ -117,7 +117,7 @@
 
 ### 12. [MEDIUM] 12 of 17 `actions/checkout` steps leave `GITHUB_TOKEN` persisted in `.git/config`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Every checkout step in `.github/workflows` sets `persist-credentials: false`)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `.github/workflows/ci.yml` (lines `35-36`)
 - **Category**: `CI/CD Security`
@@ -127,7 +127,7 @@
 
 ### 13. [MEDIUM] CI path filters and triggers skip encrypted backup recovery, `main` pushes, and grant checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Workflow triggers and path filters now cover the encrypted recovery drill, pushes to main and the grant check)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `.github/workflows/phase5-production-assurance.yml` (lines `3-18,117-143`)
 - **Category**: `CI/CD Coverage Gaps`
@@ -137,7 +137,7 @@
 
 ### 14. [MEDIUM] `task test` runs `test:unit` and `test:integration` in parallel, racing on the shared database
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`Taskfile.yml` runs unit and integration tests one after the other)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `Taskfile.yml` (lines `26-27`)
 - **Category**: `Test Reliability & Concurrency`
@@ -147,7 +147,7 @@
 
 ### 15. [MEDIUM] Inconsistent and unbounded kobo money schemas risk JS precision loss and type drift
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`api/openapi.yaml` uses one bounded kobo definition that JavaScript can represent exactly)
 - **Shard**: `22_api_openapi`
 - **File**: `api/openapi.yaml` (lines `1009-1015, 3594-3602, 4640-4970, 5230-5480`)
 - **Category**: `Financial & Money Schema Precision`
@@ -157,7 +157,7 @@
 
 ### 16. [MEDIUM] 228 of 297 2xx responses lack schemas and 127 operations omit 4xx Problem responses
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (Every operation in `api/openapi.yaml` now declares its error responses; about 228 success responses still have no schema. Clients do not generate types from the contract (ADR 0005))
 - **Shard**: `22_api_openapi`
 - **File**: `api/openapi.yaml` (lines `24-48, 200-210, 462-470, 1730-1920`)
 - **Category**: `Untyped Responses & Missing Error Contracts`
@@ -167,7 +167,7 @@
 
 ### 17. [MEDIUM] Undocumented /api/v1/health and root /webhooks/mono routes, plus untyped UUID path parameters
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`api/openapi.yaml` documents the health and Mono webhook routes and types identifier parameters)
 - **Shard**: `22_api_openapi`
 - **File**: `api/openapi.yaml` (lines `6-7, 2505-2520, 3262-3276, 4580-4628`)
 - **Category**: `Route & Path Parameter Drift`
@@ -177,7 +177,7 @@
 
 ### 18. [MEDIUM] Mutable image tags (`postgres:18`, `caddy:2.9-alpine`, `*:latest`) bypass supply-chain pin checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Service images are pinned by digest in Compose, workflows and Dockerfiles; two development-only MinIO images stay in the recorded baseline)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/docker-compose.prod.yml` (lines `11,52,67,160`)
 - **Category**: `Supply Chain Pinning`
@@ -187,7 +187,7 @@
 
 ### 19. [MEDIUM] Kubernetes HPA fights `terraform apply` and `web`/`worker` lack PDBs, graceful drain, and anti-affinity
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/environments/main.tf` ignores autoscaled replica counts and adds disruption budgets, spreading and graceful rollout; Terraform is not installed here, so it is not validated)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/main.tf` (lines `44-123,201-285,346-382`)
 - **Category**: `Kubernetes Reliability & Availability`
@@ -197,7 +197,7 @@
 
 ### 20. [MEDIUM] `api` and `worker` share identical full-secret bundles in Kubernetes and Compose, violating least privilege
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (The worker drops and no longer needs the session, proxy and metrics keys (`internal/config/bootstrap.go`, `docker-compose.prod.yml`); Terraform accepts a separate worker secret)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/main.tf` (lines `86-90,159-163`)
 - **Category**: `Least Privilege & Secret Scoping`
@@ -207,7 +207,7 @@
 
 ### 21. [MEDIUM] Terraform variables lack validation for image digests, HTTPS endpoints, replica floors, and pull policy
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/environments/variables.tf` validates image digests, addresses, replica counts and pull policy; not validated with Terraform)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/variables.tf` (lines `19-69`)
 - **Category**: `Infrastructure Validation & Supply Chain`
@@ -217,7 +217,7 @@
 
 ### 22. [MEDIUM] Alert rules suffer stale p95 latency alerts, missing env/job scoping, and no direct worker-down alert
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/observability/store.go drops old latency samples and reports worker heartbeat age, and infra/monitoring/prometheus-rules.yaml is scoped by job and environment with a worker-down alert (not validated with promtool))
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/monitoring/prometheus-rules.yaml` (lines `4-27`)
 - **Category**: `Monitoring & Alerting Accuracy`
@@ -227,7 +227,7 @@
 
 ### 23. [MEDIUM] `kredit-backup.service` lacks deploy-lock coordination, failure alerting, and systemd hardening
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (The backup service is sandboxed, has a random delay and time limit, and reports failure through `infra/systemd/kredit-backup-failed.service`)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/systemd/kredit-backup.service` (lines `1-13`)
 - **Category**: `Backup Operations & Concurrency`
@@ -237,7 +237,7 @@
 
 ### 24. [MEDIUM] Redocly reports 409 warnings including ambiguous /ops/team path and unused components
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Redocly reports no findings; two exceptions are listed in `.redocly.lint-ignore.yaml`)
 - **Shard**: `22_api_openapi`
 - **File**: `redocly.yaml` (lines `1-12`)
 - **Category**: `Redocly Lint Hygiene (409 Warnings)`
@@ -247,7 +247,7 @@
 
 ### 25. [MEDIUM] API contract and coverage checkers ignore OpenAPI YAML sections, omit `/api/v1/health`, skip dynamic routes, and ignore HTTP method in `directPaths`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (The contract and coverage scripts read the whole contract, match the HTTP method, and count addresses chosen at run time)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/api-operation-inventory.mjs; scripts/frontend-api-coverage.mjs` (lines `api-operation-inventory.mjs:64-84, 158, 210, 223-231; frontend-api-coverage.mjs:485`)
 - **Category**: `API Contract & Coverage Assurance`
@@ -257,7 +257,7 @@
 
 ### 26. [MEDIUM] Ten shell scripts expose PostgreSQL credentials via command-line URI arguments to `psql`/`pg_dump`/`pg_restore`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/pg-url.sh` passes database passwords through the environment for every script)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/backup.sh (and 9 other DB scripts)` (lines `backup.sh:20; configure-development-database.sh:22-23; data-inventory-check.sh:13; data-inventory-generate.sh:15; db-check.sh:10; db-grant-check.sh:33; db-grant-inventory.sh:11; db-reset.sh:21,24; restore-drill.sh:17,38-40; rls-policy-shape-check.sh:55,76,103`)
 - **Category**: `Security & Secret Exposure`
@@ -267,7 +267,7 @@
 
 ### 27. [MEDIUM] `bootstrap.sh` creates `.env` without `0600` mode and migrates/seeds before checking `APP_ENV`; `run-migrations.sh` loads `.env` even in production
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/bootstrap.sh` checks first and writes a private `.env`; `scripts/run-migrations.sh` ignores `.env` in staging and production)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/bootstrap.sh; scripts/run-migrations.sh` (lines `bootstrap.sh:7-13, 24-26; run-migrations.sh:14-17`)
 - **Category**: `Security / Environment Handling`
@@ -277,7 +277,7 @@
 
 ### 28. [MEDIUM] `ci.sh` runs `-race` on only 4 packages (no integration race checks) and omits offline script/evidence self-tests
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/ci.sh` runs the race detector on all packages and every offline script test)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/ci.sh` (lines `24-25, 47-51`)
 - **Category**: `CI / Concurrency & Regression Coverage`
@@ -287,7 +287,7 @@
 
 ### 29. [MEDIUM] Destructive DB, password-reset, and integration-test scripts lack DB-host isolation guards (`db-reset.sh` also omits `-X`, `test-integration.sh` allows owner `APP_DATABASE_URL`)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Destructive scripts refuse any database that is not local or explicitly named; integration tests refuse an owner login)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/configure-development-database.sh; scripts/db-reset.sh; scripts/db-rollback.sh; scripts/test-integration.sh` (lines `configure-development-database.sh:9-27; db-reset.sh:14-24; db-rollback.sh:14-21; test-integration.sh:7-39`)
 - **Category**: `Security & Destructive Operation Safety`
@@ -297,7 +297,7 @@
 
 ### 30. [MEDIUM] `dev.sh` logs to predictable shared `/tmp/kredit-dev` (symlink/disclosure risk) and leaves orphaned `api`/`worker` child processes on exit
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/dev.sh` uses a private temporary folder and stops the programs it started)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/dev.sh` (lines `12-22`)
 - **Category**: `Security & Reliability / Local Dev Hygiene`
@@ -307,7 +307,7 @@
 
 ### 31. [MEDIUM] Restore drill masks archive ACL drift by applying `roles.sql` before fingerprinting, lacks `--single-transaction`, writes decrypted dump to disk, and has incomplete empty-target checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (The restore drill streams decryption, restores in one transaction, and compares the fingerprint before roles are reapplied; passed on a new server)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/restore-drill.sh` (lines `9, 17, 23-33, 38-44`)
 - **Category**: `Infra / Disaster Recovery & Security Verification`
@@ -317,7 +317,7 @@
 
 ### 32. [MEDIUM] VPS bootstrap leaves TLS key dirs world-traversable, skips Docker GPG fingerprint/version pinning, opens ports 80/443 globally (UFW bypassed by Docker), and sets `TimeoutStartSec=0`
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (`scripts/setup-vps.sh` checks the Docker key, restricts key folders and limits run time; limiting ports 80 and 443 to Cloudflare needs the hosting provider's firewall, and package versions are not pinned)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/setup-vps.sh` (lines `14-46, 59-62, 80`)
 - **Category**: `Infra / Container & Host Hardening`
@@ -327,7 +327,7 @@
 
 ### 33. [MEDIUM] Sub-processor gate misses non-HTTPS/dynamic/frontend egress and matches backticked hosts anywhere in prose (including non-processor sections)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/sub-processor-check.sh` checks frontend, plain-HTTP and configured hosts against the processor tables only)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/sub-processor-check.sh` (lines `16-36`)
 - **Category**: `Compliance / Cross-Border Data Transfer Gate`
@@ -337,7 +337,7 @@
 
 ### 34. [MEDIUM] Supply-chain pinning ratchet misses mutable images in Compose files, CI services, `docker run`, `# syntax=`, and `COPY --from=`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/supply-chain-pin-check.sh` also covers Compose, workflow services, `docker run`, syntax lines and `COPY --from`)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/supply-chain-pin-check.sh` (lines `29-40`)
 - **Category**: `Supply-Chain Security / CI Gates`

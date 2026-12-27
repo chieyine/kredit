@@ -7,13 +7,15 @@
 	} = $props<{ amountKobo?: KoboValue; currency?: string; abbreviated?: boolean }>();
 	const full = $derived(formatKobo(amountKobo, currency));
 	const amount = $derived(exactKobo(amountKobo));
+	const sign = $derived(amount !== null && amount < 0n ? '-' : '');
+	const absAmount = $derived(amount !== null && amount < 0n ? -amount : amount);
 	const compact = $derived(
-		amount === null
+		absAmount === null
 			? full
-			: new Intl.NumberFormat('en-NG', { notation: 'compact', maximumFractionDigits: 1 }).format(amount / 100n)
+			: new Intl.NumberFormat('en-NG', { notation: 'compact', maximumFractionDigits: 1 }).format(absAmount / 100n)
 	);
 </script>
 
 <span title={full}
-	>{abbreviated && amount !== null ? `${currency === 'NGN' ? '₦' : currency + ' '}${compact}` : full}</span
+	>{abbreviated && amount !== null ? `${sign}${currency === 'NGN' ? '₦' : currency + ' '}${compact}` : full}</span
 >

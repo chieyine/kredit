@@ -292,7 +292,7 @@ REVOKE INSERT,UPDATE,DELETE ON app.fee_bank_receipts FROM kredit_worker;
 GRANT SELECT ON app.native_identity_history TO kredit_app;
 REVOKE INSERT,UPDATE,DELETE ON app.native_identity_history FROM kredit_app,kredit_worker;
 
-GRANT EXECUTE ON FUNCTION app.fee_notice_scope(text,text,text) TO kredit_app,kredit_worker;
+GRANT EXECUTE ON FUNCTION app.fee_notice_scope(text,text,text) TO kredit_worker;
 
 -- Personal purchases retain their own access policies and immutable money history.
 GRANT SELECT,INSERT,UPDATE ON app.consumer_sales,app.consumer_settings TO kredit_app;
@@ -300,7 +300,7 @@ GRANT SELECT,INSERT ON app.consumer_events TO kredit_app;
 REVOKE UPDATE,DELETE ON app.consumer_events FROM kredit_app,kredit_worker;
 GRANT SELECT ON app.consumer_sales,app.consumer_events TO kredit_worker;
 GRANT EXECUTE ON FUNCTION app.consumer_contact_matches(text,text),app.consumer_seller_role(uuid,text[]) TO kredit_app,kredit_worker;
-GRANT EXECUTE ON FUNCTION app.consumer_reminder_work() TO kredit_worker;
+GRANT EXECUTE ON FUNCTION app.consumer_reminder_work(uuid,integer) TO kredit_worker;
 
 GRANT EXECUTE ON FUNCTION app.has_admin_role(uuid,text[]) TO kredit_worker;
 
@@ -342,7 +342,8 @@ GRANT EXECUTE ON FUNCTION app.purchase_obligation_read(uuid) TO kredit_app,kredi
 
 -- Blueprint redesign extensions (migrations 195 - 199).
 -- 195: Canonical organization consolidation functions
-GRANT EXECUTE ON FUNCTION app.organization_purchasing_profile(uuid), app.purchasing_profile_organization(uuid), app.can_purchase_organization(uuid, text, bigint) TO kredit_app, kredit_worker;
+-- Nothing calls these, so no runtime role may.
+REVOKE ALL ON FUNCTION app.organization_purchasing_profile(uuid), app.purchasing_profile_organization(uuid), app.can_purchase_organization(uuid, text, bigint) FROM PUBLIC, kredit_app, kredit_worker;
 
 -- 198/199: Item-level order lifecycles, shipments, delivery receipts, and credit notes.
 -- The terms-import tables were removed in 213.
@@ -388,7 +389,8 @@ REVOKE INSERT,UPDATE,DELETE ON app.platform_role_assignments,app.legal_holds,app
 -- Rechecks are written only through their functions.
 REVOKE INSERT,UPDATE,DELETE ON app.collection_rechecks FROM kredit_app,kredit_worker;
 GRANT EXECUTE ON FUNCTION app.claim_collection_rechecks(integer),app.flag_collection_dispute(uuid,text),app.purge_expired_private_data() TO kredit_worker;
-GRANT EXECUTE ON FUNCTION app.mandate_unused_capacity(uuid),app.operations_notice_recipients(text,uuid) TO kredit_app;
+REVOKE ALL ON FUNCTION app.mandate_unused_capacity(uuid) FROM PUBLIC,kredit_app;
+GRANT EXECUTE ON FUNCTION app.own_mandate_unused_capacity(uuid),app.operations_notice_recipients(text,uuid) TO kredit_app;
 GRANT EXECUTE ON FUNCTION app.notification_for_submission(text,text) TO kredit_app,kredit_worker;
 
 -- The worker moves money, sends messages and scans files. People's own records,
@@ -425,5 +427,23 @@ REVOKE DELETE,TRUNCATE ON app.platform_governance,app.platform_settings FROM kre
 GRANT EXECUTE ON FUNCTION app.is_platform_staff(uuid) TO kredit_app,kredit_worker;
 GRANT EXECUTE ON FUNCTION app.connection_setting(text) TO kredit_app,kredit_worker;
 GRANT EXECUTE ON FUNCTION app.record_invitation_lookup(uuid,integer,integer),app.unavailable_business_match(text) TO kredit_app;
+
+-- Narrow functions and limits from migrations 230-234.
+REVOKE ALL ON FUNCTION app.reconcile_supplier_onboarding(timestamptz) FROM kredit_app;
+REVOKE UPDATE,DELETE,TRUNCATE ON app.supplier_onboarding_revisions FROM kredit_app,kredit_worker;
+REVOKE INSERT,UPDATE,DELETE ON app.bank_debit_enrollments FROM kredit_worker;
+GRANT EXECUTE ON FUNCTION app.risk_hold_active(text,uuid,text),app.acting_for_business(uuid) TO kredit_app,kredit_worker;
+GRANT EXECUTE ON FUNCTION app.own_fee_consents() TO kredit_app;
+REVOKE ALL ON FUNCTION app.fee_notice_scope(text,text,text) FROM kredit_app;
+
+-- The API adds outbox events; only the worker reads and delivers them (237).
+REVOKE ALL ON app.outbox_events FROM kredit_app;
+GRANT INSERT, SELECT(id,idempotency_key,state) ON app.outbox_events TO kredit_app;
+GRANT EXECUTE ON FUNCTION app.matching_outbox_event(text,text,text,text,jsonb) TO kredit_app,kredit_worker;
+-- A bank permission change is opened by the customer and only ever closed.
+REVOKE UPDATE,DELETE,TRUNCATE ON app.mandate_changes FROM kredit_app;
+REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON app.mandate_changes FROM kredit_worker;
+GRANT UPDATE(finished_at) ON app.mandate_changes TO kredit_app,kredit_worker;
+GRANT EXECUTE ON FUNCTION app.claim_mandate_changes(integer) TO kredit_worker;
 
 COMMIT;

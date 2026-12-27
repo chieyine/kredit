@@ -51,7 +51,7 @@ func TestPostgresOnboardingPersistsVersionsMasksSettlementAndReconcilesExpiry(t 
 	if _, err := pool.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_owner',$1::uuid,'Synthetic reviewer')`, userID); err != nil {
 		t.Fatal(err)
 	}
-	p, _, err = store.RecordSettlementDecision(orgID, userID, "verified", "")
+	p, _, err = store.RecordSettlementDecisionForReference(orgID, userID, "opaque-provider-reference", p.Version, "verified", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,12 +75,17 @@ func TestPostgresOnboardingPersistsVersionsMasksSettlementAndReconcilesExpiry(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	expires := time.Now().UTC().Add(-time.Minute)
-	_, _, err = store.RecordKYBDecision(orgID, userID, "approved", "", expires)
+	_, _, err = store.RecordKYBDecisionForReference(orgID, userID, "kyb-reference", p.Version, "approved", "", time.Now().UTC().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed := restarted.Reconcile(time.Now().UTC())
+	if _, err = pool.Exec(ctx, `UPDATE app.supplier_onboarding_profiles SET kyb_expires_at=now()-interval '1 minute' WHERE organization_id=$1::uuid`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := restarted.Reconcile(time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
 	found := false
 	for _, item := range changed {
 		if item.OrganizationID == orgID && item.KYBState == "expired" && item.ReadinessState == "expired" {
@@ -93,6 +98,16 @@ func TestPostgresOnboardingPersistsVersionsMasksSettlementAndReconcilesExpiry(t 
 	var outboxCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM app.outbox_events WHERE aggregate_type='supplier_onboarding' AND aggregate_id=$1 AND event_type='SupplierOnboardingRequirementExpired'`, orgID).Scan(&outboxCount); err != nil || outboxCount != 1 {
 		t.Fatalf("expected one atomic expiry outbox event, count=%d err=%v", outboxCount, err)
+	}
+	// A refused business stays refused when only its bank check runs out.
+	if _, err = pool.Exec(ctx, `UPDATE app.supplier_onboarding_profiles SET kyb_state='rejected',readiness_state='rejected',settlement_state='pending_verification',settlement_changed_at=now()-interval '73 hours' WHERE organization_id=$1::uuid`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = restarted.Reconcile(time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if refused, _, err := restarted.Get(orgID); err != nil || refused.ReadinessState != "rejected" || refused.SettlementState != "expired" {
+		t.Fatalf("a refusal was replaced: %s %s %v", refused.ReadinessState, refused.SettlementState, err)
 	}
 }
 
@@ -160,7 +175,7 @@ func TestSettlementApprovalNeedsIdentityAndRegistration(t *testing.T) {
 	if p, _, err = store.SubmitKYB(org, user, "kyb-reference", p.Version); err != nil {
 		t.Fatal(err)
 	}
-	if p, _, err = store.RecordKYBDecision(org, user, "approved", "owner_identity_approved", time.Now().UTC().Add(24*time.Hour)); err != nil {
+	if p, _, err = store.RecordKYBDecisionForReference(org, user, "kyb-reference", p.Version, "approved", "owner_identity_approved", time.Now().UTC().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	refused(ErrSettlementEvidence) // no provider registration

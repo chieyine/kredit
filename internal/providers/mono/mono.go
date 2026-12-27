@@ -42,21 +42,39 @@ type Client struct {
 // New builds a sandbox client. Use NewLive for a deployment that is entitled to
 // move real money; the two differ in which provider events they will accept.
 func New(baseURL, secret, webhookSecret, redirectURL string, partial bool, resolver CustomerResolver) (*Client, error) {
+	return newClient(baseURL, secret, webhookSecret, redirectURL, partial, resolver, false)
+}
+
+func newClient(baseURL, secret, webhookSecret, redirectURL string, partial bool, resolver CustomerResolver, live bool) (*Client, error) {
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("mono HTTPS API endpoint is required")
 	}
 	if secret == "" || webhookSecret == "" || redirectURL == "" || resolver == nil {
 		return nil, errors.New("mono secret, webhook secret, redirect URL, and customer resolver are required")
 	}
+	if strings.ContainsAny(secret+webhookSecret, "\r\n") {
+		return nil, errors.New("mono credentials must not contain line breaks")
+	}
+	prefix := "test_sk_"
+	if live {
+		prefix = "live_sk_"
+	}
+	if !strings.HasPrefix(secret, prefix) {
+		return nil, errors.New("mono secret key does not match this environment")
+	}
+	// The webhook secret is sent as a plain header, so only its length protects it.
+	if live && len(webhookSecret) < 32 {
+		return nil, errors.New("mono live webhook secret must have at least 32 characters")
+	}
 	redirect, err := url.Parse(redirectURL)
-	if err != nil || redirect.Scheme != "https" || redirect.Host == "" || redirect.User != nil || redirect.Fragment != "" {
+	if err != nil || redirect.Scheme != "https" || redirect.Hostname() == "" || redirect.User != nil || redirect.Fragment != "" {
 		return nil, errors.New("mono HTTPS return URL is required")
 	}
-	return &Client{baseURL: strings.TrimRight(baseURL, "/"), secret: secret, webhookSecret: webhookSecret, redirectURL: redirectURL, partial: partial, resolve: resolver, http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, now: func() time.Time { return time.Now().UTC() }}, nil
+	return &Client{live: live, baseURL: strings.TrimRight(baseURL, "/"), secret: secret, webhookSecret: webhookSecret, redirectURL: redirectURL, partial: partial, resolve: resolver, http: &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 // NewLive builds a client entitled to accept live provider events. It is the
@@ -64,12 +82,7 @@ func New(baseURL, secret, webhookSecret, redirectURL string, partial bool, resol
 // sandbox deployment can never act on production bank traffic and a production
 // deployment is never silently limited to sandbox events.
 func NewLive(baseURL, secret, webhookSecret, redirectURL string, partial bool, resolver CustomerResolver) (*Client, error) {
-	client, err := New(baseURL, secret, webhookSecret, redirectURL, partial, resolver)
-	if err != nil {
-		return nil, err
-	}
-	client.live = true
-	return client, nil
+	return newClient(baseURL, secret, webhookSecret, redirectURL, partial, resolver, true)
 }
 
 // ReconciliationOnly returns an immutable configuration that can observe and
@@ -219,7 +232,7 @@ func (c *Client) CancelMandate(ctx context.Context, id, _ string) (mandates.Mand
 	if err := c.request(ctx, http.MethodPatch, "/v3/payments/mandates/"+url.PathEscape(id)+"/cancel", nil, &out); err != nil {
 		return mandates.Mandate{}, err
 	}
-	if out.Status != "success" {
+	if !successfulEnvelope(out.Status) {
 		return mandates.Mandate{}, errors.New("mono did not confirm mandate cancellation")
 	}
 	return mandates.Mandate{ProviderAdapter: "mono", Provider: c.Name(), ProviderID: id, Status: mandates.Cancelled}, nil

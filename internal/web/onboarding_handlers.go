@@ -98,7 +98,7 @@ func (s *Server) requestOnboardingContactOTP(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONRequest(w, r, &in) {
 		return
 	}
-	challenge, code, err := s.runtime.Auth.RequestOTP(in.Identifier, in.Channel, "supplier_contact_verification")
+	challenge, code, err := s.runtime.Auth.RequestOTPFrom(rateLimitClient(s.clientIP(r)), in.Identifier, in.Channel, auth.PurposeContactVerify)
 	if err != nil {
 		writeProblem(w, 422, "contact_verification_failed", err.Error())
 		return
@@ -139,8 +139,33 @@ func (s *Server) verifyOnboardingContact(w http.ResponseWriter, r *http.Request)
 		writeProblem(w, 422, "contact_verification_failed", err.Error())
 		return
 	}
+	s.warnReplacedContact(r, user, in.Channel, in.ChallengeID)
 	p, summary, err := s.runtime.Onboarding.RecordContactVerified(orgID, user.ID, in.Channel)
 	s.finishOnboardingChange(w, r, user, orgID, "supplier.onboarding.contact.verified", p, summary, err)
+}
+
+// warnReplacedContact tells the old address that it no longer signs in to this
+// account. The new address belongs to whoever made the change, so telling only
+// that one would warn nobody.
+func (s *Server) warnReplacedContact(r *http.Request, before auth.User, channel, challengeID string) {
+	now, err := s.runtime.Auth.UserByID(before.ID)
+	if err != nil {
+		s.logger.Error("replaced contact could not be warned", "user_id", before.ID, "request_id", requestIDFromContext(r.Context()), "error", err)
+		return
+	}
+	event := notifications.Event{ID: "contact-replaced:" + challengeID, Type: "SupplierSensitiveSettingChanged", RecipientID: before.ID, Priority: notifications.PriorityCritical, DeferDelivery: s.runtime.Database != nil}
+	switch {
+	case channel == "email" && before.Email != "" && before.Email != now.Email:
+		event.Email, event.Reference = before.Email, "sign-in email"
+	case channel != "email" && before.Phone != "" && before.Phone != now.Phone:
+		event.Phone, event.Reference = before.Phone, "sign-in phone number"
+	default:
+		return
+	}
+	if _, err = s.runtime.Notifications.Emit(r.Context(), event); err != nil {
+		s.runtime.Metrics.Inc("notification_emit_failures_total")
+		s.logger.Error("replaced contact could not be warned", "user_id", before.ID, "request_id", requestIDFromContext(r.Context()), "error", err)
+	}
 }
 
 func (s *Server) updateSupplierRepresentative(w http.ResponseWriter, r *http.Request) {
@@ -319,6 +344,10 @@ func (s *Server) updateSupplierSettlement(w http.ResponseWriter, r *http.Request
 		writeProblem(w, 422, "owner_bank_mismatch", "Complete your personal identity check and use a bank account in that same full name. A mismatched account cannot receive your sales payments.")
 		return
 	}
+	if errors.Is(err, settlement.ErrNotCreated) {
+		writeProblem(w, 422, "bank_account_not_registered", "The bank account could not be checked and nothing was registered. Check the bank, account number and your business contact details, then try again.")
+		return
+	}
 	if err != nil {
 		writeProblem(w, 409, "bank_registration_unconfirmed", "The bank registration is unconfirmed. Contact support before submitting a different account.")
 		return
@@ -463,6 +492,10 @@ func supplierIdentityDecision(unregistered bool, name, state string, level int, 
 				return "provider_review", "owner_identity_evidence_required"
 			}
 			return "approved", "owner_identity_approved"
+		}
+		// An approval that never ends is held for review instead.
+		if !expires.After(time.Now()) {
+			return "provider_review", "provider_expiry_required"
 		}
 		return "approved", "provider_approved"
 	case "expired":

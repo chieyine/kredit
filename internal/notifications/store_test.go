@@ -156,7 +156,7 @@ func TestPreferenceUpdateChangesFutureOptionalDeliveryButNotRequiredHistory(t *t
 	if err != nil || len(required) < 2 {
 		t.Fatalf("required=%+v err=%v", required, err)
 	}
-	if len(store.ListDeliveries("buyer")) != len(required) {
+	if saved, err := store.ListDeliveries(t.Context(), "buyer"); err != nil || len(saved) != len(required) {
 		t.Fatal("suppressed future event mutated delivery history")
 	}
 }

@@ -127,11 +127,10 @@ func (s *Store) OpenWithNoteEvents(ctx context.Context, subjectType, subjectID, 
 	return item, append([]Event(nil), s.events[item.ID]...), nil
 }
 
-func (s *Store) Transition(caseID, actorID string, state State, note string) (Case, Event, error) {
-	return s.TransitionContext(context.Background(), caseID, actorID, state, note)
-}
+// AnyOrganization is what platform staff pass to act on a case of any business.
+const AnyOrganization = ""
 
-func (s *Store) TransitionContext(ctx context.Context, caseID, actorID string, state State, note string) (Case, Event, error) {
+func (s *Store) TransitionContext(ctx context.Context, caseID, organizationID, actorID string, state State, note string) (Case, Event, error) {
 	if err := ctx.Err(); err != nil {
 		return Case{}, Event{}, err
 	}
@@ -143,7 +142,7 @@ func (s *Store) TransitionContext(ctx context.Context, caseID, actorID string, s
 		return Case{}, Event{}, fmt.Errorf("%w: valid state and actor are required", ErrInvalidInput)
 	}
 	if s.pool != nil {
-		ctx = actingAs(ctx, actorID, "")
+		ctx = actingAs(ctx, actorID, organizationID)
 		tx, err := s.pool.Begin(ctx)
 		if err != nil {
 			return Case{}, Event{}, err
@@ -152,7 +151,7 @@ func (s *Store) TransitionContext(ctx context.Context, caseID, actorID string, s
 		var item Case
 		err = tx.QueryRow(ctx, `
 			SELECT id::text, COALESCE(organization_id::text,''), subject_type, subject_id, opened_by::text, state, break_glass, created_at, updated_at
-			FROM app.support_cases WHERE id = $1::uuid FOR UPDATE`, caseID).
+			FROM app.support_cases WHERE id = $1::uuid AND ($2='' OR organization_id=NULLIF($2,'')::uuid) FOR UPDATE`, caseID, organizationID).
 			Scan(&item.ID, &item.OrganizationID, &item.SubjectType, &item.SubjectID, &item.OpenedBy, &item.State, &item.BreakGlass, &item.CreatedAt, &item.UpdatedAt)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -183,7 +182,7 @@ func (s *Store) TransitionContext(ctx context.Context, caseID, actorID string, s
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, ok := s.cases[caseID]
-	if !ok {
+	if !ok || (organizationID != AnyOrganization && item.OrganizationID != organizationID) {
 		return Case{}, Event{}, pgx.ErrNoRows
 	}
 	if item.State == Closed {
@@ -198,47 +197,9 @@ func (s *Store) TransitionContext(ctx context.Context, caseID, actorID string, s
 	return item, event, nil
 }
 
-func (s *Store) Timeline(caseID string) []Event {
-	if s.pool != nil {
-		rows, err := s.pool.Query(context.Background(), `SELECT id::text, case_id::text, actor_id::text, action, COALESCE(note,''), created_at FROM app.support_case_events WHERE case_id = $1::uuid ORDER BY created_at`, caseID)
-		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		result := make([]Event, 0)
-		for rows.Next() {
-			var event Event
-			if err := rows.Scan(&event.ID, &event.CaseID, &event.ActorID, &event.Action, &event.Note, &event.CreatedAt); err != nil {
-				return nil
-			}
-			result = append(result, event)
-		}
-		if rows.Err() != nil {
-			return nil
-		}
-		return result
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return append([]Event(nil), s.events[caseID]...)
-}
-
-func (s *Store) Get(caseID string) (Case, bool) {
-	if s.pool != nil {
-		var item Case
-		err := s.pool.QueryRow(context.Background(), `SELECT id::text, COALESCE(organization_id::text,''), subject_type, subject_id, opened_by::text, state, break_glass, created_at, updated_at FROM app.support_cases WHERE id = $1::uuid`, caseID).
-			Scan(&item.ID, &item.OrganizationID, &item.SubjectType, &item.SubjectID, &item.OpenedBy, &item.State, &item.BreakGlass, &item.CreatedAt, &item.UpdatedAt)
-		return item, err == nil
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	item, ok := s.cases[caseID]
-	return item, ok
-}
-
 // Read returns a case and its history from one database snapshot. Read errors
 // remain distinguishable from a missing case rather than becoming empty history.
-func (s *Store) Read(ctx context.Context, caseID string) (Case, []Event, error) {
+func (s *Store) Read(ctx context.Context, caseID, organizationID string) (Case, []Event, error) {
 	if err := ctx.Err(); err != nil {
 		return Case{}, nil, err
 	}
@@ -247,7 +208,7 @@ func (s *Store) Read(ctx context.Context, caseID string) (Case, []Event, error) 
 		var history []byte
 		err := s.pool.QueryRow(ctx, `SELECT c.id::text,COALESCE(c.organization_id::text,''),c.subject_type,c.subject_id,c.opened_by::text,c.state,c.break_glass,c.created_at,c.updated_at,
 			(SELECT COALESCE(jsonb_agg(to_jsonb(e) ORDER BY e.created_at,e.id),'[]'::jsonb) FROM app.support_case_events e WHERE e.case_id=c.id)
-			FROM app.support_cases c WHERE c.id=$1::uuid`, caseID).Scan(&item.ID, &item.OrganizationID, &item.SubjectType, &item.SubjectID, &item.OpenedBy, &item.State, &item.BreakGlass, &item.CreatedAt, &item.UpdatedAt, &history)
+			FROM app.support_cases c WHERE c.id=$1::uuid AND ($2='' OR c.organization_id=NULLIF($2,'')::uuid)`, caseID, organizationID).Scan(&item.ID, &item.OrganizationID, &item.SubjectType, &item.SubjectID, &item.OpenedBy, &item.State, &item.BreakGlass, &item.CreatedAt, &item.UpdatedAt, &history)
 		if err != nil {
 			return Case{}, nil, err
 		}
@@ -260,7 +221,7 @@ func (s *Store) Read(ctx context.Context, caseID string) (Case, []Event, error) 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	item, found := s.cases[caseID]
-	if !found {
+	if !found || (organizationID != AnyOrganization && item.OrganizationID != organizationID) {
 		return Case{}, nil, pgx.ErrNoRows
 	}
 	return item, append([]Event{}, s.events[caseID]...), nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ func TestTradeLineDrawdownActivationCreatesOneObligationAndLedgerEntry(t *testin
 	ledgerStore := ledger.NewStore()
 	store := NewStore(mandates.NewMockProvider(), ledgerStore)
 	now := time.Now().UTC()
-	input := TradeLineActivationInput{DrawdownID: "drawdown-1", TradeLineID: "line-1", SupplierOrganizationID: "org-1", BuyerUserID: "buyer-1", BuyerBusinessID: "business-1", MandateID: "mandate-1", PrincipalKobo: 125000, GoodsDescription: "shop inventory", DueDate: "2026-09-30", GraceHours: 24, CollectionAt: now.Add(24 * time.Hour), TermsVersion: "terms-v1", DrawdownAgreementHash: "accepted-drawdown-hash", BuyerConfirmedAt: now.Add(-2 * time.Hour), ReleaseActorID: "supplier-user", DeliveryMethod: "courier", ReleasedAt: now.Add(-time.Hour), ReceiptActorID: "buyer-1", ReceiptAt: now}
+	input := TradeLineActivationInput{DrawdownID: "drawdown-1", TradeLineID: "line-1", SupplierOrganizationID: "org-1", SupplierLegalName: "Seller Ltd", BuyerUserID: "buyer-1", BuyerPersonID: "person-1", BuyerBusinessID: "business-1", BuyerLegalName: "Buyer Ltd", MandateID: "mandate-1", PrincipalKobo: 125000, GoodsDescription: "shop inventory", DueDate: "2026-09-30", GraceHours: 24, CollectionAt: now.Add(24 * time.Hour), TermsVersion: "terms-v1", DrawdownAgreementHash: "accepted-drawdown-hash", BuyerConfirmedAt: now.Add(-2 * time.Hour), ReleaseActorID: "supplier-user", DeliveryMethod: "courier", ReleasedAt: now.Add(-time.Hour), ReceiptActorID: "buyer-1", ReceiptAt: now}
 	input.LegalVersions = &legalpublication.Versions{Terms: "legal-terms-v2", Privacy: "legal-privacy-v4"}
 	view, transaction, err := store.ActivateTradeLineDrawdown(input)
 	if err != nil || transaction == nil || view.Obligation == nil || view.Request.ID != input.DrawdownID || view.Obligation.PrincipalKobo != input.PrincipalKobo {
@@ -28,6 +29,18 @@ func TestTradeLineDrawdownActivationCreatesOneObligationAndLedgerEntry(t *testin
 	replayed, secondTransaction, err := store.ActivateTradeLineDrawdown(input)
 	if err != nil || secondTransaction != nil || replayed.Obligation == nil || replayed.Obligation.ID != view.Obligation.ID {
 		t.Fatalf("activation replay duplicated money: view=%+v transaction=%+v err=%v", replayed, secondTransaction, err)
+	}
+	if view.Request.SupplierLegalName != "Seller Ltd" || view.Request.BuyerLegalName != "Buyer Ltd" || view.Acceptance.PersonID != "person-1" || !strings.Contains(string(view.Agreement.CanonicalJSON), `"buyer_legal_name":"Buyer Ltd"`) {
+		t.Fatalf("agreement does not name its parties: %+v", view)
+	}
+	changed := input
+	changed.PrincipalKobo++
+	if _, _, err := store.ActivateTradeLineDrawdown(changed); err == nil {
+		t.Fatal("a replay with a different amount was accepted")
+	}
+	input.DrawdownID, input.BuyerPersonID = "drawdown-2", ""
+	if _, _, err := store.ActivateTradeLineDrawdown(input); err == nil {
+		t.Fatal("activated without the buyer's verified person")
 	}
 }
 
@@ -115,7 +128,7 @@ func TestCreditLifecycleActivatesObligationAndPostsBalancedLedger(t *testing.T) 
 	if tx.Postings[2].Debit != 500 || tx.Postings[3].Credit != 500 {
 		t.Fatal("fee postings incorrect")
 	}
-	if tx2, err := ledgerStore.PostActivation(created.ID, 100000, tx.EffectiveAt, created.ID+":activation"); err != nil || tx2.ID != tx.ID {
+	if tx2, err := ledgerStore.PostActivation(active.Obligation.ID, 100000, tx.EffectiveAt, created.ID+":activation"); err != nil || tx2.ID != tx.ID {
 		t.Fatal("activation was not idempotent")
 	}
 }
@@ -371,6 +384,26 @@ func TestAcceptanceIsIndependentOfBankAuthorization(t *testing.T) {
 	}
 	if authorized.Mandate.AmountCeiling != 100000000 {
 		t.Fatal("buyer ceiling was lost")
+	}
+	authorize := func(ceiling int64) string {
+		t.Helper()
+		view, err := s.AuthorizeMandate(context.Background(), r.ID, "buyer", mandates.AuthorizationOptions{AmountCeiling: ceiling})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view.Mandate.ID
+	}
+	first := authorized.Mandate.ID
+	if authorize(100000000) != first {
+		t.Fatal("a usable permission was replaced")
+	}
+	raised := authorize(100000001)
+	if raised == first {
+		t.Fatal("a permission below the requested limit was reused")
+	}
+	s.mandateMap[raised].EndsAt = s.now().Add(-time.Minute)
+	if authorize(100000001) == raised {
+		t.Fatal("an expired permission was reused")
 	}
 }
 

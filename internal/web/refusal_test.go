@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"kredit/internal/access"
+	"kredit/internal/businesspolicy"
 	"kredit/internal/config"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -32,6 +34,9 @@ func TestRefusalsSayNothingHappenedOnlyWhenCertain(t *testing.T) {
 		"network":             {&net.OpError{Op: "read", Err: errors.New("reset")}, false},
 		"server shut down":    {&pgconn.PgError{Code: "57P01"}, false},
 		"completion unknown":  {&pgconn.PgError{Code: "40003"}, false},
+		"unknown library":     {fmt.Errorf("save: %w", &json.SyntaxError{Offset: 1}), false},
+		"our own rule type":   {fmt.Errorf("save: %w", requestBodyError{errors.New("x")}), true},
+		"one of two unknown":  {errors.Join(errors.New("rule"), &json.SyntaxError{}), false},
 		"connection was gone": {errors.New("conn closed"), false},
 	} {
 		recorder := httptest.NewRecorder()
@@ -62,5 +67,37 @@ func TestSuppliersHaveNoFeeWaiverRoute(t *testing.T) {
 	request := httptest.NewRequest("POST", "/api/v1/organizations/o/credit-requests/r/fee-waiver", nil)
 	if _, pattern := server.mux.Handler(request); pattern != "" {
 		t.Fatalf("a supplier can reach the fee waiver through %q", pattern)
+	}
+}
+
+func TestPolicyFailuresTellPeopleApart(t *testing.T) {
+	for name, test := range map[string]struct {
+		err  error
+		want int
+	}{
+		"invalid":     {businesspolicy.InvalidError{Cause: errors.New("choose a later date")}, 422},
+		"wrong role":  {fmt.Errorf("decide: %w", access.ErrOperatorAuthority), 403},
+		"stale":       {errors.New("settings changed; refresh before proposing"), 409},
+		"constraint":  {&pgconn.PgError{Code: "23505"}, 409},
+		"outage":      {&pgconn.PgError{Code: "57P01"}, 503},
+		"timeout":     {context.DeadlineExceeded, 503},
+		"no database": {&net.OpError{Op: "dial", Err: errors.New("refused")}, 503},
+	} {
+		recorder := httptest.NewRecorder()
+		policyFailure(recorder, test.err)
+		if recorder.Code != test.want {
+			t.Errorf("%s: %d, want %d", name, recorder.Code, test.want)
+		}
+	}
+}
+
+func TestGeneralUploadsCannotUseAProtectedPurpose(t *testing.T) {
+	for _, purpose := range []string{"dispute_1", "identity_1", "kyb", "director_id", ""} {
+		if generalDocumentError(purpose, "financial_agreement") == nil {
+			t.Errorf("%q was accepted", purpose)
+		}
+	}
+	if generalDocumentError("credit_invoice", "keep_forever") == nil || generalDocumentError("credit_invoice", "financial_agreement") != nil {
+		t.Error("retention class is not checked")
 	}
 }

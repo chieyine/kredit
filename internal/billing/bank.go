@@ -140,7 +140,7 @@ func (s *FeeService) BankReceipt(ctx context.Context, org, actor, provider strin
 	}
 	var id string
 	if err = tx.QueryRow(ctx, `INSERT INTO app.fee_bank_receipts(organization_id,provider,bank_reference,amount_kobo,direction,occurred_at,recorded_by,evidence) VALUES($1::uuid,$2,$3,$4,$5,$6,$7::uuid,$8) RETURNING id::text`, org, provider, in.Reference, in.Amount, in.Direction, in.ReceivedAt, actor, in.Evidence).Scan(&id); err != nil {
-		return err
+		return referenceConflict(err)
 	}
 	if _, err = ledger.NewPostgresStore(nil).PostFeeBankTx(ctx, tx, id, ledger.Money(in.Amount), in.Direction == "returned", in.ReceivedAt); err != nil {
 		return err
@@ -163,6 +163,29 @@ func (s *FeeService) ReviewDebit(ctx context.Context, org, actor, id, action, ev
 	case "not_received", "clear_review":
 		return s.reviewWithProvider(ctx, org, actor, id, action, evidence, owner)
 	}
+	if action != "reversed" || len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
+		return errors.New("record the completed bank reversal evidence")
+	}
+	return s.reverseDebit(ctx, org, actor, id, evidence, owner)
+}
+
+// reverseDebit records money the bank took back. The provider is asked first and
+// its answer is saved beside the owner's bank evidence. It cannot be required to
+// agree: no fee provider has a confirmed way to report a reversed debit, and a
+// real reversal must never stay hidden because of that.
+func (s *FeeService) reverseDebit(ctx context.Context, org, actor, id, evidence string, owner func(pgx.Tx) error) error {
+	debit, err := s.readDebit(ctx, org, actor, id, owner)
+	if err != nil {
+		return err
+	}
+	answer := "unavailable"
+	if p := s.Providers[debit.Provider]; p != nil && debit.State == "succeeded" {
+		if result, readErr := p.ReadFeeDebit(ctx, FeeDebitRequest{debit.Mandate, "fee-debit-" + id, debit.Amount}); readErr == nil {
+			answer = result.State
+		} else if errors.Is(readErr, ErrDebitNotFound) {
+			answer = "not_found"
+		}
+	}
 	tx, err := s.store.begin(ctx, org, actor)
 	if err != nil {
 		return err
@@ -171,30 +194,35 @@ func (s *FeeService) ReviewDebit(ctx context.Context, org, actor, id, action, ev
 	if err = owner(tx); err != nil {
 		return err
 	}
-	if action != "reversed" || len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
-		return errors.New("record the completed bank reversal evidence")
+	// A receipt or refund for this bill waits here, so it can never be measured
+	// against money that is being taken back at the same moment.
+	if err = lockInvoiceFees(ctx, tx, org, debit.Invoice); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,92841))`, org); err != nil {
 		return err
 	}
-	var amount int64
-	var state string
-	if err = tx.QueryRow(ctx, `SELECT amount_kobo,state FROM app.fee_debits WHERE id=$1::uuid AND organization_id=$2::uuid FOR UPDATE`, id, org).Scan(&amount, &state); err != nil {
+	current, err := scanSavedDebit(tx.QueryRow(ctx, savedDebitSelect+` FOR UPDATE OF d`, id, org))
+	if err != nil {
 		return err
 	}
-	if state == "reversed" {
-		return nil
+	if current.State == "reversed" {
+		// Already recorded: repeating the request changes nothing.
+		return tx.Commit(ctx)
 	}
-	if state != "succeeded" {
+	if current.State != "succeeded" {
 		return errors.New("only a previously confirmed fee debit can be reversed")
 	}
 	if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET state='reversed',review_required=false,checked_at=now() WHERE id=$1::uuid`, id); err != nil {
 		return err
 	}
-	if _, err = ledger.NewPostgresStore(nil).PostFeeDebitReversalTx(ctx, tx, id, ledger.Money(amount), time.Now()); err != nil {
+	if _, err = ledger.NewPostgresStore(nil).PostFeeDebitReversalTx(ctx, tx, id, ledger.Money(current.Amount), time.Now()); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.debit.reversed','fee_debit',$3,'success','critical',jsonb_build_object('evidence',$4::text,'amount_kobo',$5::bigint))`, actor, org, id, evidence, amount); err != nil {
+	if err = settleFeeStates(ctx, tx, org, current.Invoice, time.Now()); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.debit.reversed','fee_debit',$3,'success','critical',jsonb_build_object('evidence',$4::text,'amount_kobo',$5::bigint,'provider_answer',$6::text))`, actor, org, id, evidence, current.Amount, answer); err != nil {
 		return err
 	}
 	if err = notify(ctx, tx, org, id+":reversed", "FeeDebitReversed"); err != nil {
@@ -217,7 +245,7 @@ func (s *FeeService) reviewWithProvider(ctx context.Context, org, actor, id, act
 	if err != nil {
 		return err
 	}
-	if action == "not_received" && (debit.State != "pending" || time.Since(debit.Created) < debitNotReceivedAfter) {
+	if action == "not_received" && (debit.State != "pending" || !debit.Overdue) {
 		return errors.New("only a debit that is still unanswered after 24 hours can be closed this way")
 	}
 	p := s.Providers[debit.Provider]

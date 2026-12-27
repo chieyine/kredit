@@ -32,6 +32,14 @@ const (
 	CapabilityAutomaticRetries Capability = "automatic_retries"
 )
 
+func (c Capability) known() bool {
+	switch c {
+	case CapabilityAuthorization, CapabilityOneTime, CapabilityRecurring, CapabilityVariable, CapabilitySettlement, CapabilityReversal, CapabilityMultiAccount, CapabilityPartialRecovery, CapabilityAutomaticRetries:
+		return true
+	}
+	return false
+}
+
 type Capabilities struct {
 	MinimumAmountKobo    ledger.Money `json:"minimum_amount_kobo,omitempty"`
 	MaximumAmountKobo    ledger.Money `json:"maximum_amount_kobo,omitempty"`

@@ -41,6 +41,8 @@ type Server struct {
 	rateMu       sync.Mutex
 	rate         map[string]rateWindow
 	ratePrunedAt time.Time
+
+	securityEvents eventSampler
 }
 
 const (
@@ -79,10 +81,15 @@ func sensitiveRateLimitRoute(path string) string {
 		return "onboarding-contact"
 	case strings.HasPrefix(path, "/api/v1/buyer-invitations/") && strings.HasSuffix(path, "/otp"):
 		return "buyer-invitation-otp"
+	case strings.HasPrefix(path, "/api/v1/buyer-invitations/") && strings.HasSuffix(path, "/accept"):
+		return "buyer-invitation-accept"
 	default:
 		return ""
 	}
 }
+
+// maxRateWindows bounds the memory one replica spends on remembering callers.
+const maxRateWindows = 50_000
 
 type rateWindow struct {
 	started time.Time
@@ -209,7 +216,7 @@ func (s *Server) withIdempotency(next http.Handler) http.Handler {
 				scope += " mfa_fresh:" + strconv.FormatBool(freshMFA)
 				if s.runtime.Database != nil {
 					var authority string
-					if err := s.runtime.Database.Raw().QueryRow(r.Context(), `SELECT app.idempotency_authority_version($1::uuid)`, user.ID).Scan(&authority); err != nil {
+					if err := s.runtime.scoped().QueryRow(db.WithTenantContext(r.Context(), user.ID, ""), `SELECT app.idempotency_authority_version($1::uuid)`, user.ID).Scan(&authority); err != nil {
 						writeProblem(w, http.StatusServiceUnavailable, "authorization_unavailable", "Current permissions could not be verified")
 						return
 					}
@@ -296,9 +303,7 @@ func (s *Server) withIdempotency(next http.Handler) http.Handler {
 				record.Status = http.StatusOK
 			}
 			w.Header().Set("X-Idempotent-Replay", "true")
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(record.Status)
-			_, _ = w.Write(record.ResponseBody)
+			writeReplay(w, record.Status, record.ResponseBody)
 			return
 		}
 
@@ -327,7 +332,7 @@ func (s *Server) withIdempotency(next http.Handler) http.Handler {
 		}()
 		next.ServeHTTP(recorder, r)
 		completed = true
-		status, response := recorder.status, recorder.body.Bytes()
+		status, response := recorder.status, replayableBody(recorder.Header(), recorder.body.Bytes())
 		if recorder.oversized {
 			status = http.StatusConflict
 			response = []byte(`{"code":"response_not_replayable","detail":"This request completed, but its full response cannot be replayed. Open the record to check the result."}`)
@@ -342,6 +347,49 @@ func (s *Server) withIdempotency(next http.Handler) http.Handler {
 			s.logger.Error("idempotency response persistence failed", "scope", scope, "error", err)
 		}
 	})
+}
+
+// A saved response is JSON. Anything else, such as a CSV download, is kept
+// inside this envelope with the headers a browser needs to receive it again.
+type savedFile struct {
+	ContentType string `json:"content_type"`
+	Disposition string `json:"content_disposition,omitempty"`
+	Body        []byte `json:"body"`
+}
+
+type savedFileEnvelope struct {
+	File *savedFile `json:"kredit_saved_file"`
+}
+
+func replayableBody(header http.Header, body []byte) []byte {
+	if len(body) == 0 || strings.Contains(header.Get("Content-Type"), "json") && json.Valid(body) {
+		return body
+	}
+	encoded, err := json.Marshal(savedFileEnvelope{File: &savedFile{ContentType: header.Get("Content-Type"), Disposition: header.Get("Content-Disposition"), Body: body}})
+	if err != nil {
+		return []byte(`{"code":"response_not_replayable","detail":"This request completed, but its response cannot be replayed. Open the record to check the result."}`)
+	}
+	return encoded
+}
+
+func writeReplay(w http.ResponseWriter, status int, body []byte) {
+	if len(body) == 0 {
+		w.WriteHeader(status)
+		return
+	}
+	contentType := "application/json"
+	if bytes.Contains(body, []byte(`"kredit_saved_file"`)) {
+		var envelope savedFileEnvelope
+		if json.Unmarshal(body, &envelope) == nil && envelope.File != nil {
+			contentType, body = envelope.File.ContentType, envelope.File.Body
+			if envelope.File.Disposition != "" {
+				w.Header().Set("Content-Disposition", envelope.File.Disposition)
+			}
+		}
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
 }
 
 func oneTimeCredentialResponse(path string) bool {
@@ -365,7 +413,7 @@ func requiresIdempotencyKey(r *http.Request) bool {
 	if path == "/api/v1/ops/business-policies/preview" || path == "/api/v1/ops/commands/preview" {
 		return false
 	}
-	if strings.HasSuffix(path, "/credit-requests") || strings.HasSuffix(path, "/buyer-invitations") {
+	if path == "/api/v1/organizations" || strings.HasSuffix(path, "/credit-requests") || strings.HasSuffix(path, "/buyer-invitations") {
 		return true
 	}
 	for _, suffix := range []string{
@@ -376,6 +424,8 @@ func requiresIdempotencyKey(r *http.Request) bool {
 		"/onboarding/", "/notification-preferences", "/recovery-codes", "/account-recovery/", "/privacy-requests", "/support-cases", "/product-feedback",
 		"/ops/seller-settlements/", "/identity/checks/", "/ops/billing-review/", "/ops/message-submissions/", "/ops/verification-requests/", "/ops/mandate-authorizations/",
 		"/credit-notes/", "/dsa", "/consumer-bank", "/consumer-sales", "/consumer-settings", "/purchases", "/fee-operations/", "/fee-authorizations", "/repayment-customer", "/ops/financial-reconciliation/", "/ops/commands", "/ops/business-policies", "/ops/admin-changes", "/ops/review-assignments", "/buyer/amendments/", "/ops/cases/", "/ops/team/",
+		"/ops/platform-settings", "/ops/governance", "/ops/solo-owner/", "/ops/ownership/", "/ops/website/", "/ops/customer-registrations/",
+		"/relationships/consents", "/distributor-imports", "/verification/refresh", "/history/corrections",
 	} {
 		if strings.Contains(path, suffix) {
 			return true
@@ -784,7 +834,7 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 
 func (s *Server) withBodyLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && r.Body != nil {
+		if (strings.HasPrefix(r.URL.Path, "/api/") || isWebhookPath(r.URL.Path)) && r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, 3<<20)
 		}
 		next.ServeHTTP(w, r)
@@ -805,12 +855,12 @@ func (s *Server) withPanicRecovery(next http.Handler) http.Handler {
 
 func (s *Server) withRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/healthz") || strings.HasPrefix(r.URL.Path, "/api/v1/healthz") {
+		if r.URL.Path == "/healthz" || r.URL.Path == "/api/v1/healthz" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		key, limit := s.clientIP(r), rateLimitPerMinute
-		if strings.HasPrefix(r.URL.Path, "/api/v1/webhooks/") {
+		key, limit := rateLimitClient(s.clientIP(r)), rateLimitPerMinute
+		if isWebhookPath(r.URL.Path) {
 			// Providers send bursts from few addresses, and a refused event delays
 			// a payment. Every event must still carry a valid signature.
 			key, limit = "webhook\x00"+key, webhookRateLimitPerMinute
@@ -818,7 +868,10 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 		now := time.Now()
 		s.rateMu.Lock()
 		s.pruneRateWindows(now)
-		window := s.rate[key]
+		window, known := s.rate[key]
+		if !known && len(s.rate) >= maxRateWindows {
+			s.dropRateWindows(now)
+		}
 		if window.started.IsZero() || now.Sub(window.started) >= time.Minute {
 			window = rateWindow{started: now}
 		}
@@ -865,7 +918,7 @@ func (s *Server) withinSharedAuthenticationBudget(w http.ResponseWriter, r *http
 		return false
 	}
 	limit := sensitiveRateLimitPerWindow
-	if route == "auth" {
+	if route == "auth" || route == "buyer-invitation-accept" {
 		limit = signInRateLimitPerWindow
 	}
 	if attempts > limit {
@@ -875,6 +928,37 @@ func (s *Server) withinSharedAuthenticationBudget(w http.ResponseWriter, r *http
 		return false
 	}
 	return true
+}
+
+// rateLimitClient counts a whole IPv6 network as one caller, because one
+// connection can use any address in it.
+func rateLimitClient(address string) string {
+	parsed := net.ParseIP(address)
+	if parsed == nil || parsed.To4() != nil {
+		return address
+	}
+	return parsed.Mask(net.CIDRMask(64, 128)).String()
+}
+
+// dropRateWindows makes room when more callers are active than are worth
+// remembering. Finished windows go first, then the callers with least use, so
+// one that is over its limit is not forgotten by a flood of new addresses.
+func (s *Server) dropRateWindows(now time.Time) {
+	for key, window := range s.rate {
+		if now.Sub(window.started) >= time.Minute {
+			delete(s.rate, key)
+		}
+	}
+	for threshold := 1; len(s.rate) > maxRateWindows*3/4; threshold *= 8 {
+		for key, window := range s.rate {
+			if window.count <= threshold {
+				delete(s.rate, key)
+				if len(s.rate) <= maxRateWindows*3/4 {
+					break
+				}
+			}
+		}
+	}
 }
 
 func (s *Server) pruneRateWindows(now time.Time) {

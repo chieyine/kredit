@@ -230,9 +230,6 @@ func (s *PostgresStore) RecordContactVerified(o, a, c string) (Profile, Summary,
 func (s *PostgresStore) SubmitKYB(o, a, r string, v int64) (Profile, Summary, error) {
 	return s.apply(o, a, "kyb.submitted", func(m *Store) (Profile, Summary, error) { return m.SubmitKYB(o, a, r, v) })
 }
-func (s *PostgresStore) RecordKYBDecision(o, a, st, reason string, e time.Time) (Profile, Summary, error) {
-	return s.apply(o, a, "kyb.decision", func(m *Store) (Profile, Summary, error) { return m.RecordKYBDecision(o, a, st, reason, e) })
-}
 func (s *PostgresStore) RecordKYBDecisionForReference(o, a, ref string, version int64, st, reason string, e time.Time) (Profile, Summary, error) {
 	return s.apply(o, a, "kyb.decision", func(m *Store) (Profile, Summary, error) {
 		return m.RecordKYBDecisionForReference(o, a, ref, version, st, reason, e)
@@ -240,9 +237,6 @@ func (s *PostgresStore) RecordKYBDecisionForReference(o, a, ref string, version 
 }
 func (s *PostgresStore) UpdateSettlement(o, a string, i SettlementInput) (Profile, Summary, error) {
 	return s.apply(o, a, "settlement.updated", func(m *Store) (Profile, Summary, error) { return m.UpdateSettlement(o, a, i) })
-}
-func (s *PostgresStore) RecordSettlementDecision(o, a, st, reason string) (Profile, Summary, error) {
-	return s.apply(o, a, "settlement.decision", func(m *Store) (Profile, Summary, error) { return m.RecordSettlementDecision(o, a, st, reason) })
 }
 func (s *PostgresStore) UpdateBilling(o, a string, i BillingInput) (Profile, Summary, error) {
 	return s.apply(o, a, "billing.updated", func(m *Store) (Profile, Summary, error) { return m.UpdateBilling(o, a, i) })
@@ -263,36 +257,36 @@ func (s *PostgresStore) SyncSecurity(o, a string, owner bool) (Profile, Summary,
 	}
 	return s.apply(o, a, "security.synced", func(m *Store) (Profile, Summary, error) { return m.SyncSecurity(o, a, owner) })
 }
-func (s *PostgresStore) Reconcile(now time.Time) []Profile {
+func (s *PostgresStore) Reconcile(now time.Time) ([]Profile, error) {
 	if s == nil || s.pool == nil {
-		return nil
+		return nil, errors.New("onboarding database is not configured")
 	}
 	rows, err := s.pool.Query(context.Background(), `SELECT organization_id::text FROM app.reconcile_supplier_onboarding($1)`, now)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
-			return nil
+			return nil, err
 		}
 		ids = append(ids, id)
 	}
 	rows.Close()
-	if rows.Err() != nil {
-		return nil
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	var result []Profile
 	for _, id := range ids {
 		profile, _, err := s.Get(id)
 		if err != nil {
-			return nil
+			return nil, err
 		}
 		result = append(result, profile)
 	}
-	return result
+	return result, nil
 }
 
 // SetLegalReader is configured before the store begins serving requests.

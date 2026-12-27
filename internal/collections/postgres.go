@@ -126,23 +126,24 @@ func (e *PostgresEngine) submitPrepared(ctx context.Context, id string, prepare 
 		return err
 	})
 	if err != nil || request == nil {
-		return result, err
+		return result, nothingSent(err)
 	}
 	// No resubmission after a crash here: reconciliation uses the saved request.
 	provider, routeErr := e.base.providerFor(result.Provider)
 	if routeErr != nil {
-		return result, routeErr
+		return result, nothingSent(routeErr)
 	}
 	response, submitErr := provider.Submit(ctx, *request)
 	if errors.Is(submitErr, ErrNotSubmitted) {
 		// Nothing was sent, so nothing will ever report back. Record that even
 		// when the caller has gone, or the reservation blocks this debt forever.
-		releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-		defer cancel()
-		err = e.mutate(releaseCtx, id, func(local *Engine) error {
-			var operationErr error
-			result, operationErr = local.releaseUnsubmitted(result.ID)
-			return operationErr
+		attemptID := result.ID
+		err = saveOutcome(ctx, func(ctx context.Context) error {
+			return e.mutate(ctx, id, func(local *Engine) error {
+				var operationErr error
+				result, operationErr = local.releaseUnsubmitted(attemptID)
+				return operationErr
+			})
 		})
 		return result, err
 	}
@@ -156,8 +157,35 @@ func (e *PostgresEngine) submitPrepared(ctx context.Context, id string, prepare 
 	if signer, ok := provider.(WebhookSigner); ok {
 		event.Signature = signer.Sign(event)
 	}
-	return e.ProcessWebhook(ctx, event)
+	err = saveOutcome(ctx, func(ctx context.Context) error {
+		var saveErr error
+		result, saveErr = e.ProcessWebhook(ctx, event)
+		return saveErr
+	})
+	return result, err
 }
+
+// saveOutcome records an answer already received from a provider. The provider
+// has acted, so the answer is saved even if the person who asked has gone, and
+// it waits for a mutation in progress instead of being dropped.
+func saveOutcome(ctx context.Context, save func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	for {
+		err := save(ctx)
+		if !errors.Is(err, errCollectionBusy) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+var errCollectionBusy = errors.New("collection operation is busy; retry with the same key")
+
 func (e *PostgresEngine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, error) {
 	id, organizationID, err := e.obligationForExternal(ctx, event.ExternalReference)
 	if err != nil {
@@ -193,12 +221,16 @@ func (e *PostgresEngine) SignalWebhook(ctx context.Context, event Webhook) (Atte
 	return result, err
 }
 func (e *PostgresEngine) Reconcile(ctx context.Context, attemptID string) (Attempt, error) {
-	return e.resolve(ctx, attemptID, (*Engine).Reconcile)
+	return e.resolve(ctx, attemptID, nil)
 }
 func (e *PostgresEngine) ResolveNotReceived(ctx context.Context, attemptID string) (Attempt, error) {
-	return e.resolve(ctx, attemptID, (*Engine).ResolveNotReceived)
+	return e.resolve(ctx, attemptID, (*Engine).releaseNotReceived)
 }
-func (e *PostgresEngine) resolve(ctx context.Context, attemptID string, lookup func(*Engine, context.Context, string) (Attempt, error)) (Attempt, error) {
+
+// resolve asks the provider with no transaction, lock or connection held, then
+// records its answer. ProcessWebhook compares that answer with the attempt as it
+// is by then, so a result that arrived in the meantime is never overwritten.
+func (e *PostgresEngine) resolve(ctx context.Context, attemptID string, missing func(*Engine, string, error) (Attempt, error)) (Attempt, error) {
 	id, organizationID, err := e.obligationForAttempt(ctx, attemptID)
 	if err != nil {
 		return Attempt{}, err
@@ -207,39 +239,63 @@ func (e *PostgresEngine) resolve(ctx context.Context, attemptID string, lookup f
 	if err != nil {
 		return Attempt{}, err
 	}
+	saved, err := e.load(ctx, id)
+	if err != nil {
+		return Attempt{}, err
+	}
+	event, lookupErr := saved.lookupOutcome(ctx, attemptID)
+	if lookupErr != nil && (missing == nil || !errors.Is(lookupErr, ErrCollectionNotFound)) {
+		return Attempt{}, lookupErr
+	}
 	var result Attempt
-	err = e.mutate(ctx, id, func(local *Engine) error {
-		var operationErr error
-		result, operationErr = lookup(local, ctx, attemptID)
-		return operationErr
+	err = saveOutcome(ctx, func(ctx context.Context) error {
+		return e.mutate(ctx, id, func(local *Engine) error {
+			var operationErr error
+			if lookupErr != nil {
+				result, operationErr = missing(local, attemptID, lookupErr)
+			} else {
+				result, operationErr = local.ProcessWebhook(ctx, event)
+			}
+			return operationErr
+		})
 	})
 	return result, err
 }
 func (e *PostgresEngine) Retry(ctx context.Context, attemptID string, now time.Time) (Attempt, error) {
 	id, organizationID, err := e.obligationForAttempt(ctx, attemptID)
 	if err != nil {
-		return Attempt{}, err
+		return Attempt{}, nothingSent(err)
 	}
 	ctx, err = e.scopeTenantContext(ctx, organizationID)
 	if err != nil {
-		return Attempt{}, err
+		return Attempt{}, nothingSent(err)
 	}
 	return e.submitPrepared(ctx, id, func(local *Engine) (Attempt, error) { return local.Retry(ctx, attemptID, now) })
 }
 func (e *PostgresEngine) Cancel(ctx context.Context, attemptID string) (Attempt, error) {
 	id, organizationID, err := e.obligationForAttempt(ctx, attemptID)
 	if err != nil {
-		return Attempt{}, err
+		return Attempt{}, nothingSent(err)
 	}
 	ctx, err = e.scopeTenantContext(ctx, organizationID)
+	if err != nil {
+		return Attempt{}, nothingSent(err)
+	}
+	saved, err := e.load(ctx, id)
+	if err != nil {
+		return Attempt{}, nothingSent(err)
+	}
+	providerID, err := saved.requestCancellation(ctx, attemptID)
 	if err != nil {
 		return Attempt{}, err
 	}
 	var result Attempt
-	err = e.mutate(ctx, id, func(local *Engine) error {
-		var operationErr error
-		result, operationErr = local.Cancel(ctx, attemptID)
-		return operationErr
+	err = saveOutcome(ctx, func(ctx context.Context) error {
+		return e.mutate(ctx, id, func(local *Engine) error {
+			var operationErr error
+			result, operationErr = local.confirmCancellation(attemptID, providerID)
+			return operationErr
+		})
 	})
 	return result, err
 }
@@ -337,14 +393,15 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 	if err != nil {
 		return err
 	}
-	if e.noticeMinimum > 0 {
-		minimum := e.noticeMinimum
+	// The database requires notice unless this deployment says none applies.
+	minimum := e.noticeMinimum
+	if minimum > 0 {
 		if policy.Initialized {
 			minimum = max(minimum, time.Duration(policy.Values.NoticeHours)*time.Hour)
 		}
-		if _, err := tx.Exec(ctx, `SELECT set_config('app.collection_notice_min_seconds',$1,true)`, fmt.Sprint(int64(minimum/time.Second))); err != nil {
-			return err
-		}
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('app.collection_notice_min_seconds',$1,true)`, fmt.Sprint(int64(minimum/time.Second))); err != nil {
+		return err
 	}
 	// Serialize mutations of one collection without holding its obligation row
 	// while a provider answers. Recording a payment takes that row lock later, in
@@ -354,7 +411,7 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 		return err
 	}
 	if !locked {
-		return errors.New("collection operation is busy; retry with the same key")
+		return errCollectionBusy
 	}
 	var payload []byte
 	err = tx.QueryRow(ctx, `SELECT aggregate FROM app.collection_aggregate_snapshots WHERE obligation_id=$1::uuid`, id).Scan(&payload)
@@ -374,7 +431,7 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 		}
 	}
 	if e.requireSettlementRoute {
-		local.settlementRoute = func(callCtx context.Context, obligation string, amount ledger.Money) (*SettlementRoute, error) {
+		local.settlementRoute = func(callCtx context.Context, obligation, debiting string, amount ledger.Money) (*SettlementRoute, error) {
 			route, err := freezeSettlementRoute(callCtx, tx, obligation)
 			if err != nil {
 				return nil, err
@@ -388,11 +445,10 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 				route.NetAmountKobo = amount - route.FeeAmountKobo
 			}
 			route.Method = "reviewed_transfer"
-			// Resolve the route's provider by name. Comparing against one
-			// configured provider would silently fall back to a reviewed
-			// transfer once a second provider exists, and would panic on a
-			// deployment that has no active provider at all.
-			if routed := e.base.activeRegistration(route.Provider); routed != nil {
+			// Only the provider taking the debit can split it, and only to a
+			// destination registered with that same provider. A seller whose
+			// bank is registered elsewhere is paid by reviewed transfer.
+			if routed := e.base.activeRegistration(debiting); routed != nil && route.Provider == debiting {
 				if cp, ok := routed.provider.(CapabilityProvider); ok && cp.Capabilities().ProviderSplit && !cp.Capabilities().PartialRecovery && route.NetAmountKobo > 0 {
 					route.Method = "provider_split"
 				}
@@ -590,4 +646,42 @@ func (e *PostgresEngine) ReadAttemptsContext(ctx context.Context, id string) ([]
 		return nil, err
 	}
 	return local.ListAttempts(id), nil
+}
+
+// ReadManyAttemptsContext returns the attempts of several obligations by
+// obligation in one query.
+func (e *PostgresEngine) ReadManyAttemptsContext(ctx context.Context, obligationIDs []string) (map[string][]Attempt, error) {
+	if e == nil || e.pool == nil {
+		return nil, errors.New("collection database is not configured")
+	}
+	if identity, _ := db.TenantFromContext(ctx); identity.OrganizationID == "" {
+		return nil, errors.New("authorized supplier organization context is required")
+	}
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	if err := db.SetTenantContext(ctx, tx); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT obligation_id::text,aggregate FROM app.collection_aggregate_snapshots WHERE obligation_id=ANY($1::uuid[])`, obligationIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	found := map[string][]Attempt{}
+	for rows.Next() {
+		var id string
+		var payload []byte
+		if err := rows.Scan(&id, &payload); err != nil {
+			return nil, err
+		}
+		var state persistedCollection
+		if err := json.Unmarshal(payload, &state); err != nil {
+			return nil, err
+		}
+		found[id] = state.Attempts
+	}
+	return found, rows.Err()
 }

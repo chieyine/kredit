@@ -14,7 +14,8 @@ EnvironmentFile=/opt/kredit/infra/environments/.env.backup
 ExecStartPre=/usr/bin/flock --wait 1200 /opt/kredit/deploy.lock /usr/bin/true
 ExecStart=/opt/kredit/bin/kredit-backup -local-dir /opt/kredit/offsite-backups -keep-days 14
 UMask=0077
-TimeoutStartSec=70min
+# 20 min lock wait, 30 min dump, up to 3 h upload for a large archive.
+TimeoutStartSec=4h
 # The job talks to Docker, so it is as powerful as root. These limits contain
 # mistakes; they are not a boundary against a hostile binary.
 NoNewPrivileges=yes

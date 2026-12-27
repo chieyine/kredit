@@ -30,7 +30,7 @@ func (s *PostgresStore) readViews(ctx context.Context, field, id string) ([]View
 	defer func() { _ = tx.Rollback(ctx) }()
 	identity, _ := db.TenantFromContext(ctx)
 	if field == "supplier_organization_id" {
-		if identity.OrganizationID != "" && identity.OrganizationID != id {
+		if id == "" || identity.OrganizationID != id {
 			return nil, fmt.Errorf("supplier scope does not match authorized business")
 		}
 		if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, identity.UserID); err != nil {

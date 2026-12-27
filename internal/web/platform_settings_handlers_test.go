@@ -34,7 +34,7 @@ func TestPlatformSettingsEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer database.Close()
+	t.Cleanup(database.Close)
 
 	cfg := config.Config{
 		Environment:        "development",
@@ -70,14 +70,7 @@ func TestPlatformSettingsEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer func() {
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.audit_events WHERE actor_user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.platform_role_assignments WHERE user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.mfa_methods WHERE user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.sessions WHERE user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.otp_challenges WHERE target_hash IS NOT NULL AND id=$1::uuid`, challenge.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.users WHERE id=$1::uuid`, user.ID)
-	}()
+	defer closeTestOperator(t, database.Raw(), user.ID, challenge.ID)
 
 	// 1. Test public capabilities endpoint
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/platform/capabilities", nil)
@@ -168,6 +161,7 @@ func TestPlatformSettingsEndpoints(t *testing.T) {
 	}
 	runtime.PlatformSettings = originalSettings
 
+	restoreWebsiteSettings(t, database.Raw())
 	t.Run("website publication keeps drafts private", func(t *testing.T) { verifyWebsitePublication(t, server, aal2Token, token) })
 
 	// 5. A retired key cannot be written back in through the update endpoint.
@@ -178,6 +172,7 @@ func TestPlatformSettingsEndpoints(t *testing.T) {
 		"expected_version": 0,
 	})
 	retiredReq := httptest.NewRequest(http.MethodPost, "/api/v1/ops/platform-settings", bytes.NewReader(retiredBody))
+	retiredReq.Header.Set("Idempotency-Key", uuid.NewString())
 	retiredReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: aal2Token})
 	retiredReq.Header.Set("Origin", "http://localhost")
 	retiredReq.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -213,6 +208,7 @@ func TestPlatformSettingsEndpoints(t *testing.T) {
 		"expected_version": currentSetting.Version,
 	})
 	updateReq := httptest.NewRequest(http.MethodPost, "/api/v1/ops/platform-settings", bytes.NewReader(updateBody))
+	updateReq.Header.Set("Idempotency-Key", uuid.NewString())
 	updateReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: aal2Token})
 	updateReq.Header.Set("Origin", "http://localhost")
 	updateReq.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -279,6 +275,7 @@ func TestPlatformSettingsEndpoints(t *testing.T) {
 		"confirm":     true,
 	})
 	approveReq := httptest.NewRequest(http.MethodPost, "/api/v1/ops/solo-owner/approve", bytes.NewReader(approveBody))
+	approveReq.Header.Set("Idempotency-Key", uuid.NewString())
 	approveReq.AddCookie(&http.Cookie{Name: sessionCookieName, Value: aal2Token})
 	approveReq.Header.Set("Origin", "http://localhost")
 	approveReq.Header.Set("Sec-Fetch-Site", "same-origin")

@@ -22,7 +22,7 @@ func TestReceivablesAndExportAreDerivedFromPayments(t *testing.T) {
 		return []payments.Payment{{ObligationID: "obligation-1", AmountKobo: 400, SourceType: payments.SourceVoluntary, State: payments.StateRecognized}}, nil
 	}, Schedule: func(string) (schedules.Schedule, []schedules.Item, error) {
 		return schedules.Schedule{}, nil, nil
-	}, Disputes: func(string) []disputes.Dispute { return nil }, Now: func() time.Time { return now }})
+	}, Disputes: func(string) ([]disputes.Dispute, error) { return nil, nil }, Now: func() time.Time { return now }})
 	report, readErr := s.ReceivablesForSupplier(context.Background(), "org-1")
 	if readErr != nil {
 		t.Fatal(readErr)
@@ -218,6 +218,19 @@ func TestHistoryDoesNotReplaceScheduleOutageWithOriginalDueDate(t *testing.T) {
 	})
 	if _, err := store.HistoryForBuyer(t.Context(), "buyer"); !errors.Is(err, unavailable) {
 		t.Fatalf("schedule outage became a usable report: %v", err)
+	}
+}
+
+func TestHistoryDoesNotReplaceDisputeOutageWithNoDisputes(t *testing.T) {
+	unavailable := errors.New("synthetic dispute outage")
+	store := NewStore(Source{
+		BuyerViews: func(string) []credit.View {
+			return []credit.View{{Request: credit.CreditRequest{DueDate: "2026-09-30"}, Obligation: &credit.Obligation{ID: "obligation", PrincipalKobo: 1000, OutstandingKobo: 1000}}}
+		},
+		Disputes: func(string) ([]disputes.Dispute, error) { return nil, unavailable },
+	})
+	if _, err := store.HistoryForBuyer(t.Context(), "buyer"); !errors.Is(err, unavailable) {
+		t.Fatalf("dispute outage became a clean history: %v", err)
 	}
 }
 

@@ -8,8 +8,8 @@ import (
 
 	"kredit/internal/access"
 	"kredit/internal/audit"
-	"kredit/internal/buyers"
 	"kredit/internal/corrections"
+	"kredit/internal/db"
 	"kredit/internal/notifications"
 	"kredit/internal/reports"
 )
@@ -322,6 +322,7 @@ func (s *Server) decideCorrection(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, 409, "correction_review_failed", err.Error())
 			return
 		}
+		s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: orgID, Action: "history.correction.review_started", ResourceType: "correction", ResourceID: id, Outcome: "success", RequestID: requestIDFromContext(r.Context())})
 		writeJSON(w, 200, map[string]any{"correction": updated})
 		return
 	}
@@ -334,7 +335,7 @@ func (s *Server) decideCorrection(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 422, "correction_decision_invalid", err.Error())
 		return
 	}
-	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: orgID, Action: "history.correction.decided", ResourceType: "correction", ResourceID: id, Outcome: in.Outcome, RequestID: requestIDFromContext(r.Context())})
+	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: orgID, Action: "history.correction.decided", ResourceType: "correction", ResourceID: id, Outcome: "success", RequestID: requestIDFromContext(r.Context()), Metadata: map[string]string{"decision": in.Outcome}})
 	lookupType, lookupID := correction.SubjectType, correction.SubjectID
 	if lookupType == "payment" {
 		if payment, paymentErr := s.runtime.getPayment(r.Context(), lookupID); paymentErr == nil {
@@ -370,17 +371,10 @@ func (s *Server) supplierCustomerBusinessScope(w http.ResponseWriter, r *http.Re
 	if id == "" {
 		return "", true
 	}
-	var customers []buyers.Customer
-	if reader, ok := s.runtime.Buyers.(interface {
-		ReadCustomers(string) ([]buyers.Customer, error)
-	}); ok {
-		var err error
-		customers, err = reader.ReadCustomers(organizationID)
-		if financialReadError(w, err) {
-			return "", false
-		}
-	} else {
-		customers = s.runtime.Buyers.ListCustomers(organizationID)
+	identity, _ := db.TenantFromContext(r.Context())
+	customers, err := s.runtime.Buyers.ReadCustomers(r.Context(), identity.UserID, organizationID)
+	if financialReadError(w, err) {
+		return "", false
 	}
 	for _, customer := range customers {
 		if customer.BuyerUserID == buyerID && customer.BuyerBusinessID == id {

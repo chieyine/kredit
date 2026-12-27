@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sort"
 	"time"
+
+	"kredit/internal/access"
 )
 
 type InvitationProgress struct {
@@ -28,6 +30,9 @@ func (s *PostgresStore) InvitationPipeline(ctx context.Context, userID, organiza
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := access.LockOrganizationAuthority(ctx, tx, userID, organizationID, access.PermissionReadOrganization); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT i.id::text,i.proposed_legal_name,COALESCE(i.source_reference,''),CASE WHEN i.status='pending' AND i.expires_at<=now() THEN 'expired' ELSE i.status END,i.expires_at,i.created_at,COALESCE(i.accepted_business_id::text,''),
  (SELECT count(*) FROM app.credit_requests c WHERE c.supplier_organization_id=i.organization_id AND c.buyer_business_id=i.accepted_business_id),
  (SELECT count(*) FROM app.obligations o WHERE o.supplier_organization_id=i.organization_id AND o.buyer_business_id=i.accepted_business_id AND o.outstanding_kobo=0 AND o.principal_kobo>0)
@@ -54,6 +59,7 @@ func (s *PostgresStore) InvitationPipeline(ctx context.Context, userID, organiza
 	return result, nil
 }
 
+// The development store keeps no trades or balances, so those counts stay zero.
 func (s *Store) InvitationPipeline(ctx context.Context, userID, organizationID string) ([]InvitationProgress, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -70,7 +76,7 @@ func (s *Store) InvitationPipeline(ctx context.Context, userID, organizationID s
 		if state == "pending" && !i.ExpiresAt.After(s.now()) {
 			state = "expired"
 		}
-		result = append(result, InvitationProgress{ID: i.ID, Name: i.ProposedLegalName, State: state, CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt})
+		result = append(result, InvitationProgress{ID: i.ID, Name: i.ProposedLegalName, SourceReference: record.sourceReference, BusinessID: record.acceptedBusinessID, State: state, CreatedAt: i.CreatedAt, ExpiresAt: i.ExpiresAt})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].CreatedAt.After(result[j].CreatedAt) })
 	if len(result) > 500 {

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -25,13 +26,33 @@ func decodeJSONLimit(w http.ResponseWriter, r *http.Request, destination any, li
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
-		return err
+		return requestBodyError{err}
 	}
 	var extra any
 	if err := decoder.Decode(&extra); err != io.EOF {
 		return errors.New("request body must contain one JSON object")
 	}
 	return nil
+}
+
+// requestBodyError says what is wrong with a request without repeating the
+// decoder's own message, which names Go types and fields.
+type requestBodyError struct{ cause error }
+
+func (e requestBodyError) Unwrap() error { return e.cause }
+
+func (e requestBodyError) Error() string {
+	var size *http.MaxBytesError
+	var kind *json.UnmarshalTypeError
+	switch {
+	case errors.As(e.cause, &size):
+		return "the request is too large"
+	case errors.As(e.cause, &kind):
+		return "a field in the request has the wrong type of value"
+	case strings.HasPrefix(e.cause.Error(), "json: unknown field "):
+		return "the request contains a field that is not accepted"
+	}
+	return "the request must be one valid JSON object"
 }
 
 // decodeJSONRequest keeps request-body failures consistent across handlers.
@@ -57,6 +78,9 @@ var refusedBeforeWriting = map[string]bool{
 	"collection_not_reversed":        true,
 	"dispute_closed":                 true,
 	"feature_disabled":               true,
+	"invoice_rejected":               true,
+	"invoice_scan_pending":           true,
+	"invoice_unavailable":            true,
 	"order_conflict":                 true,
 	"order_debt_not_active":          true,
 	"organization_suspended":         true,
@@ -96,7 +120,32 @@ func rolledBack(err error) bool {
 		// Connection loss, operator shutdown and "completion unknown".
 		return !strings.HasPrefix(database.Code, "08") && !strings.HasPrefix(database.Code, "57P") && database.Code != "40003"
 	}
-	return !strings.Contains(err.Error(), "conn closed") && !strings.Contains(err.Error(), "closed pool")
+	return plainRefusal(err) && !strings.Contains(err.Error(), "conn closed") && !strings.Contains(err.Error(), "closed pool") && !strings.Contains(err.Error(), "tx is closed")
+}
+
+// plainRefusal reports whether every cause of an error is an ordinary message
+// or one of Kredit's own types. Any other type comes from a library that may
+// have failed while the change was being saved.
+func plainRefusal(err error) bool {
+	switch wrapped := err.(type) {
+	case interface{ Unwrap() error }:
+		if cause := wrapped.Unwrap(); cause != nil {
+			return plainRefusal(cause)
+		}
+	case interface{ Unwrap() []error }:
+		for _, cause := range wrapped.Unwrap() {
+			if !plainRefusal(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	kind := reflect.TypeOf(err)
+	if kind.Kind() == reflect.Pointer {
+		kind = kind.Elem()
+	}
+	from := kind.PkgPath()
+	return from == "errors" || from == "fmt" || strings.HasPrefix(from, "kredit/")
 }
 
 func sendProblem(w http.ResponseWriter, status int, code, detail string, nothingChanged bool) {

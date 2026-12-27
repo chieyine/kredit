@@ -565,6 +565,8 @@ paths:
         '422': {$ref: '#/components/responses/Problem', description: Invalid contact roster}
         '503': {$ref: '#/components/responses/Problem', description: Database or confirmed result unavailable; recover saved progress before retry}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: saveDistributorImport
       summary: Validate and save an encrypted distributor roster
       description: Current business ownership and elevated authentication required. Mutations require CSRF. Imports create no debt, credit limits or mandates.
@@ -607,6 +609,8 @@ paths:
         '422': {$ref: '#/components/responses/Problem', description: Invalid contact roster}
         '503': {$ref: '#/components/responses/Problem', description: Database or confirmed result unavailable; recover saved progress before retry}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: transitionDistributorImport
       summary: Approve or cancel remaining invitations
       description: Current business ownership and elevated authentication required. Mutations require CSRF. Imports create no debt, credit limits or mandates.
@@ -633,6 +637,8 @@ paths:
       - {name: batchID, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: rowNumber, in: path, required: true, schema: {type: integer, minimum: 1, maximum: 200}}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: createDistributorImportInvitation
       summary: Create or recover one invitation without duplicate delivery
       description: Current business ownership and elevated authentication required. Mutations require CSRF. Imports create no debt, credit limits or mandates.
@@ -976,7 +982,10 @@ paths:
   /identity/checks:
     get:
       operationId: listNativeIdentityChecks
-      summary: Read own checks; review=true requires compliance authority
+      summary: Read own checks; review=true requires compliance authority, 200 at a time
+      parameters:
+        - {name: before, in: query, required: false, description: The next_before value of the page already read. Omit for the first page., schema: {type: string}}
+        - {name: review, in: query, required: false, description: Read every person's checks for review., schema: {type: boolean}}
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
@@ -1052,6 +1061,8 @@ paths:
     get:
       operationId: listAdminSellerSettlements
       summary: Read frozen seller payout routes and bank receipts
+      parameters:
+        - {name: before, in: query, required: false, description: Attempt reference returned as next_before. Omit for the newest page., schema: {type: string, format: uuid}}
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
@@ -1067,6 +1078,8 @@ paths:
     get:
       operationId: listSupplierSellerSettlements
       summary: Read business payout routes and bank receipts
+      parameters:
+        - {name: before, in: query, required: false, description: Attempt reference returned as next_before. Omit for the newest page., schema: {type: string, format: uuid}}
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
@@ -1312,15 +1325,23 @@ paths:
     get:
       operationId: listMandateAuthorizationAttempts
       summary: List interrupted provider requests for authorized operators
+      description: Returns up to 100 attempts, oldest first. Pass the returned next value as after to continue; it is empty on the last page.
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: {type: string, maxLength: 500}
       responses:
-        '200': {description: Saved attempt identifiers and original subject references}
+        '200': {description: 'Saved attempt identifiers, original subject references, and the position of the next page'}
+        '400': {$ref: '#/components/responses/Problem', description: Invalid list position}
         '403': {$ref: '#/components/responses/Problem', description: Provider operations permission required}
   /ops/mandate-authorizations/{attemptID}:
     parameters:
       - name: attemptID
         in: path
         required: true
-        schema: {type: string, format: uuid}
+        description: 'A saved attempt UUID, or native:<account>:<reference> for a bank permission'
+        schema: {type: string}
     post:
       operationId: resolveMandateAuthorizationAttempt
       summary: Verify a provider reference or record confirmed non-creation
@@ -1381,6 +1402,8 @@ paths:
         description: Select an owned business; defaults to the latest business.
         schema: {type: string, format: uuid}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: refreshBuyerVerification
       summary: Resume saved identity checks without recreating uncertain provider sessions
       description: Authenticated account and CSRF required. Pending verification does not permit accepting a sale.
@@ -1588,6 +1611,7 @@ paths:
       operationId: resolveCustomerRegistration
       summary: Verify an existing provider reference or record confirmed non-creation to permit retry
       parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - name: attemptID
           in: path
           required: true
@@ -1675,7 +1699,7 @@ paths:
       summary: Save a draft, publish reviewed copy or restore the current publication as a draft
       description: Requires owner role, fresh MFA and CSRF. Publication must exactly match the saved draft and expected version. History remains immutable. Earlier history can be loaded and saved as a new draft.
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1789,6 +1813,8 @@ paths:
         '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
         '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: updatePlatformSetting
       summary: Propose or apply an updated platform setting
       requestBody:
@@ -1836,6 +1862,8 @@ paths:
         '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
         '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: setPlatformGovernance
       summary: Transition platform governance mode
       requestBody:
@@ -1855,6 +1883,8 @@ paths:
         '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/solo-owner/approve:
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: soloOwnerSelfApprove
       summary: Self-approve an authored proposal in solo-owner mode
       requestBody:
@@ -1874,6 +1904,8 @@ paths:
         '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/ownership/transfer:
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: transferPlatformOwnership
       summary: Transfer platform owner role to another active user
       requestBody:
@@ -2281,6 +2313,8 @@ paths:
           description: Organizations.
         '4XX': {$ref: '#/components/responses/Problem'}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: createOrganization
       summary: Create a supplier organization
       requestBody:
@@ -2308,10 +2342,15 @@ paths:
       - $ref: '#/components/parameters/OrganizationID'
     get:
       operationId: listAuditEvents
-      summary: List organization audit events
+      summary: List organization audit events, newest first, 200 at a time
+      parameters:
+        - name: before
+          in: query
+          description: The next_before value of the page already read.
+          schema: { type: string, format: uuid }
       responses:
         '200':
-          description: Audit events.
+          description: Audit events, with next_before set when older events may remain.
         '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding:
     parameters:
@@ -2446,10 +2485,10 @@ paths:
               type: object
               required: [purpose, file_name, content_type, retention_class, content_base64]
               properties:
-                purpose: {type: string}
+                purpose: {type: string, enum: [credit_invoice]}
                 file_name: {type: string}
                 content_type: {type: string, enum: [application/pdf, image/jpeg, image/png]}
-                retention_class: {type: string}
+                retention_class: {type: string, enum: [financial_agreement]}
                 content_base64: {type: string}
       responses:
         '202': {description: "Document accepted for scanning"}
@@ -2470,10 +2509,10 @@ paths:
               type: object
               required: [purpose, file_name, content_type, retention_class, size_bytes]
               properties:
-                purpose: {type: string}
+                purpose: {type: string, enum: [credit_invoice]}
                 file_name: {type: string}
                 content_type: {type: string, enum: [application/pdf, image/jpeg, image/png]}
-                retention_class: {type: string}
+                retention_class: {type: string, enum: [financial_agreement]}
                 size_bytes: {type: integer, format: int64, minimum: 1, maximum: 26214400}
       responses:
         '201': {description: "Upload slot created"}
@@ -2563,7 +2602,9 @@ paths:
   /buyer/relationships/consents:
     get:
       operationId: listBuyerConsents
-      summary: List the authenticated buyer's relationship consents and known suppliers
+      summary: List the authenticated buyer's relationship consents and known suppliers, 200 at a time
+      parameters:
+        - {name: before, in: query, required: false, description: The next_before value of the page already read. Omit for the first page., schema: {type: string}}
       responses:
         '200':
           description: Buyer consent history and supplier display names, including limits before sale activation and previous consent relationships
@@ -2576,6 +2617,11 @@ paths:
                   consents:
                     type: array
                     items: {type: object}
+                  current:
+                    type: array
+                    description: The decision now in force for each supplier and purpose. First page only.
+                    items: {type: object}
+                  next_before: {type: string, description: Set when older decisions may remain.}
                   suppliers:
                     type: array
                     items:
@@ -2588,6 +2634,8 @@ paths:
         '503': {$ref: '#/components/responses/Problem', description: Consent history or supplier directory could not be verified}
         '4XX': {$ref: '#/components/responses/Problem'}
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: recordBuyerConsent
       summary: Record a versioned buyer relationship consent decision
       requestBody:
@@ -3694,8 +3742,10 @@ paths:
     get:
       operationId: listOperationActions
       summary: List recorded financial operations for the business
+      description: Newest first, at most 200 per page. Send next_cursor as before to read the following page.
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
+        - {name: before, in: query, required: false, schema: {type: string, format: uuid}}
       responses:
         '200':
           description: Audited operational action history.
@@ -3878,6 +3928,9 @@ paths:
         '200':
           description: Current user's notification delivery history.
         '4XX': {$ref: '#/components/responses/Problem'}
+        '503':
+          $ref: '#/components/responses/Problem'
+          description: The notifications could not be loaded; an empty list is never returned in place of a failure.
 
   /organizations/{organizationID}/reports/receivables:
     get:
@@ -4345,6 +4398,8 @@ paths:
         '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/history/corrections:
     post:
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
       operationId: openHistoryCorrection
       summary: Request correction of an inaccurate fact
       responses:
@@ -4581,9 +4636,11 @@ paths:
   /me/privacy-requests:
     get:
       operationId: listMyPrivacyRequests
-      summary: List the authenticated user's privacy requests
+      summary: List the authenticated user's privacy requests, 200 at a time
+      parameters:
+        - {name: before, in: query, required: false, description: The next_before value of the page already read. Omit for the first page., schema: {type: string}}
       responses:
-        '200': { description: "Privacy requests" }
+        '200': { description: "Privacy requests, with next_before set when more may remain" }
         '4XX': {$ref: '#/components/responses/Problem'}
     post:
       operationId: createPrivacyRequest
@@ -4617,9 +4674,12 @@ paths:
   /ops/account-recovery:
     get:
       operationId: listRecoveryReviews
-      summary: List recovery cases for authorized independent review
+      summary: List recovery cases for authorized independent review, 200 at a time
+      parameters:
+        - {name: before, in: query, required: false, description: The next_before value of the page already read. Omit for the first page., schema: {type: string}}
+        - {name: state, in: query, required: false, description: Only requests in this state., schema: {type: string}}
       responses:
-        '200': { description: "Recovery review queue" }
+        '200': { description: "Recovery review queue, with next_before set when more may remain" }
         '4XX': {$ref: '#/components/responses/Problem'}
   /ops/account-recovery/{requestID}/review:
     post:
@@ -4634,9 +4694,11 @@ paths:
   /ops/privacy-requests:
     get:
       operationId: listPrivacyReviews
-      summary: List privacy requests for authorized compliance review
+      summary: List privacy requests for authorized compliance review, 200 at a time
+      parameters:
+        - {name: before, in: query, required: false, description: The next_before value of the page already read. Omit for the first page., schema: {type: string}}
       responses:
-        '200': { description: "Privacy review queue" }
+        '200': { description: "Privacy review queue, with next_before set when more may remain" }
         '4XX': {$ref: '#/components/responses/Problem'}
   /ops/privacy-requests/{requestID}/decide:
     post:

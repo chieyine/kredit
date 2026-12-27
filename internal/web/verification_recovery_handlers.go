@@ -27,6 +27,7 @@ func (s *Server) listVerificationRequests(w http.ResponseWriter, r *http.Request
 		writeProblem(w, 503, "recovery_unavailable", "Verification requests could not be loaded.")
 		return
 	}
+	s.auditPlatformRead(r, user.ID, "operations.verification_requests_viewed", "buyer_verification", "")
 	writeJSON(w, 200, map[string]any{"registrations": items})
 }
 func (s *Server) resolveVerificationRequest(w http.ResponseWriter, r *http.Request) {

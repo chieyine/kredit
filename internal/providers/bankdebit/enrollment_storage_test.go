@@ -69,6 +69,17 @@ func TestEnrollmentAbsentStorageReturnsUnavailable(t *testing.T) {
 				{name: "confirm", run: func() error {
 					return tc.store.Confirm(ctx, enrollment, Result{Reference: "synthetic-provider-reference"})
 				}},
+				{name: "pending", run: func() error {
+					_, err := tc.store.Pending(ctx, input.UserID, mandates.AttemptCursor{})
+					return err
+				}},
+				{name: "review", run: func() error {
+					_, err := tc.store.Review(ctx, input.UserID, "synthetic", input.Reference)
+					return err
+				}},
+				{name: "resolve", run: func() error {
+					return tc.store.Resolve(ctx, input.UserID, enrollment, "not_created", Result{}, "synthetic provider evidence checked")
+				}},
 				{name: "cancel draft", run: func() error { return tc.store.CancelDraft(ctx, enrollment) }},
 			}
 			for _, check := range checks {

@@ -102,7 +102,7 @@ func (s *Server) requestBuyerInvitationOTP(w http.ResponseWriter, r *http.Reques
 		writeProblem(w, http.StatusNotFound, "buyer_invitation_invalid", "This invitation has expired, or it is not valid. Ask the seller to send you a new link.")
 		return
 	}
-	challenge, code, err := s.runtime.Auth.RequestOTP(target, targetType, "buyer_invitation")
+	challenge, code, err := s.runtime.Auth.RequestOTPFrom(rateLimitClient(s.clientIP(r)), target, targetType, auth.PurposeBuyerInvitation)
 	if err != nil {
 		writeProblem(w, http.StatusTooManyRequests, "otp_unavailable", err.Error())
 		return
@@ -120,6 +120,10 @@ func (s *Server) requestBuyerInvitationOTP(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) acceptBuyerInvitation(w http.ResponseWriter, r *http.Request) {
+	// Accepting signs the person in, so it needs the same origin check as login.
+	if !s.requireSameOrigin(w, r) {
+		return
+	}
 	token := r.PathValue("token")
 	targetType, target, err := s.runtime.Buyers.InvitationTarget(token)
 	if err != nil {
@@ -145,6 +149,7 @@ func (s *Server) acceptBuyerInvitation(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusUnauthorized, "otp_invalid", err.Error())
 		return
 	}
+	s.runtime.UserControl.BindUser(user.ID, user.Email, user.Phone)
 	portal, err := s.runtime.Buyers.Accept(r.Context(), token, user.ID, buyers.AcceptInput{WorkspaceID: input.WorkspaceID, ConsentsAccepted: input.ConsentsAccepted, TermsVersion: input.TermsVersion, PrivacyVersion: input.PrivacyVersion, IdentityNoticeVersion: input.IdentityNoticeVersion, FullName: input.FullName, LegalName: input.LegalName, TradingName: input.TradingName, BusinessType: input.BusinessType, BusinessAddress: input.BusinessAddress, Industry: input.Industry})
 	if err != nil {
 		_ = s.runtime.Auth.RevokeSession(rawSessionToken)

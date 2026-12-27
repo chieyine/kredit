@@ -40,13 +40,21 @@ func TestPostgresStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, event, err := store.Transition(item.ID, userID, InProgress, "assigned"); err != nil || event.CaseID != item.ID {
+	elsewhere := "00000000-0000-4000-8000-000000000001"
+	if _, _, err := store.TransitionContext(ctx, item.ID, elsewhere, userID, InProgress, "assigned"); err == nil {
+		t.Fatal("another organization changed this case")
+	}
+	if _, event, err := store.TransitionContext(ctx, item.ID, organizationID, userID, InProgress, "assigned"); err != nil || event.CaseID != item.ID {
 		t.Fatalf("transition: %v %+v", err, event)
 	}
-	if got, ok := store.Get(item.ID); !ok || got.State != InProgress {
-		t.Fatalf("unexpected durable case: %+v %v", got, ok)
+	if _, _, err := store.Read(ctx, item.ID, elsewhere); err == nil {
+		t.Fatal("another organization read this case")
 	}
-	if timeline := store.Timeline(item.ID); len(timeline) != 2 {
+	got, timeline, err := store.Read(ctx, item.ID, organizationID)
+	if err != nil || got.State != InProgress {
+		t.Fatalf("unexpected durable case: %+v %v", got, err)
+	}
+	if len(timeline) != 2 {
 		t.Fatalf("expected open and transition events, got %d", len(timeline))
 	}
 }

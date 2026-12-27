@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { checkedJSON, record, text, publicError, errorText } from '$lib/api/reliable';
+	import { untrack } from 'svelte';
+	import { checkedJSON, LatestRequest, record, text, publicError, errorText } from '$lib/api/reliable';
 	import { formatKobo } from '$lib/money';
 	import { MutationIntent } from '$lib/api/mutation';
 	import { actualPaymentTime, positiveNaira } from '$lib/financial-input';
@@ -15,6 +15,7 @@
 		paid_kobo: number;
 		returned_kobo: number;
 		outstanding_kobo: number;
+		overpaid_kobo: number;
 		bank: string;
 		account: string;
 		last4: string;
@@ -25,7 +26,8 @@
 		busy = $state(false),
 		error = $state(''),
 		message = $state(''),
-		selected = $state<Payout | null>(null);
+		selected = $state<Payout | null>(null),
+		nextBefore = $state('');
 	let intent: MutationIntent | null = null;
 	let unconfirmed = $state(false),
 		recoveryReference = $state('');
@@ -38,18 +40,31 @@
 		if (!Number.isSafeInteger(v) || Number(v) < 0) throw new Error('Invalid settlement amount');
 		return Number(v);
 	}
-	async function load() {
+	const reads = new LatestRequest();
+	/** Payouts whose last bank evidence was sent but never confirmed. */
+	let waiting = $state<string[]>([]);
+	const intentFor = (p: Payout) =>
+		new MutationIntent(
+			'seller-settlement',
+			`/api/v1/ops/seller-settlements/${encodeURIComponent(p.organization_id)}/${encodeURIComponent(p.attempt_id)}`
+		);
+	function checkWaiting() {
+		waiting = admin ? items.filter((p) => intentFor(p).unresolved).map((p) => p.attempt_id) : [];
+	}
+	async function load(before = '') {
+		const request = reads.begin();
 		loading = true;
 		error = '';
 		try {
-			items = await checkedJSON(
-				admin
+			const page = await checkedJSON(
+				(admin
 					? '/api/v1/ops/seller-settlements'
-					: `/api/v1/organizations/${encodeURIComponent(organizationID)}/seller-settlements`,
+					: `/api/v1/organizations/${encodeURIComponent(organizationID)}/seller-settlements`) +
+					(before ? `?before=${encodeURIComponent(before)}` : ''),
 				(value) => {
 					const body = record(value);
 					if (!Array.isArray(body.settlements)) throw new Error('Incomplete settlements');
-					return body.settlements.map((value) => {
+					const rows: Payout[] = body.settlements.map((value) => {
 						const p = record(value),
 							route = record(p.route);
 						return {
@@ -61,27 +76,31 @@
 							paid_kobo: money(p.paid_kobo),
 							returned_kobo: money(p.returned_kobo),
 							outstanding_kobo: money(p.outstanding_kobo),
+							overpaid_kobo: money(p.overpaid_kobo ?? 0),
 							bank: text(route.bank_name),
 							account: text(route.account_name),
 							last4: text(route.account_last4),
 							method: text(route.method)
 						};
 					});
-				}
+					return { rows, next: text(body.next_before ?? '') };
+				},
+				{ signal: request.signal }
 			);
+			if (!request.current()) return;
+			items = before ? [...items, ...page.rows] : page.rows;
+			nextBefore = page.next;
+			checkWaiting();
 		} catch (cause) {
-			error = publicError(cause, 'Settlement records could not be loaded.');
+			if (request.current()) error = publicError(cause, 'Settlement records could not be loaded.');
 		} finally {
-			loading = false;
+			if (request.current()) loading = false;
 		}
 	}
 	function choose(p: Payout) {
-		if (busy || unconfirmed) return;
+		if (busy) return;
 		selected = p;
-		intent = new MutationIntent(
-			'seller-settlement',
-			`/api/v1/ops/seller-settlements/${encodeURIComponent(p.organization_id)}/${encodeURIComponent(p.attempt_id)}`
-		);
+		intent = intentFor(p);
 		unconfirmed = intent.unresolved;
 		recoveryReference = intent.recoveryReference;
 		amount = '';
@@ -131,13 +150,27 @@
 		} catch (cause) {
 			unconfirmed = intent.unresolved;
 			recoveryReference = intent.recoveryReference;
+			checkWaiting();
 			error = errorText(cause, 'Settlement recording was not confirmed.');
 		} finally {
 			busy = false;
 		}
 	}
 
-	onMount(load);
+	$effect(() => {
+		// Another business's settlements must never stay on screen.
+		void [organizationID, admin];
+		untrack(() => {
+			items = [];
+			nextBefore = '';
+			waiting = [];
+			selected = null;
+			unconfirmed = false;
+			message = '';
+			void load();
+		});
+		return () => reads.cancel();
+	});
 </script>
 
 <section>
@@ -148,7 +181,7 @@
 	</p>
 	{#if message}<p role="status">{message}</p>{/if}{#if error}<p role="alert">{error}</p>{/if}<button
 		disabled={busy || loading}
-		onclick={load}>Refresh settlements</button
+		onclick={() => load()}>Refresh settlements</button
 	>
 	{#if loading}<p>Loading settlements…</p>{:else if !items.length && !error}<p>
 			No collections with saved settlement destinations yet.
@@ -161,6 +194,9 @@
 					item.returned_kobo
 				)} · Awaiting settlement: {formatKobo(item.outstanding_kobo)}
 			</p>
+			{#if item.overpaid_kobo > 0}<p role="alert">
+					The seller has received {formatKobo(item.overpaid_kobo)} more than this collection earned. Check the bank records.
+				</p>{/if}
 			<p>
 				{item.payment_state === 'reversed'
 					? 'Customer payment reversed. Check any bank payout already made.'
@@ -173,10 +209,16 @@
 					? 'Provider split requested; bank receipt still requires confirmation.'
 					: 'A transfer to the saved seller bank must be completed and reconciled.'}
 			</p>
-			{#if admin && item.payment_id}<button disabled={busy || unconfirmed} onclick={() => choose(item)}
+			{#if waiting.includes(item.attempt_id)}<p role="status">
+					Bank evidence sent for this payout was not confirmed. Compare the amounts above with your bank before you
+					record anything else.
+				</p>{/if}
+			{#if admin && item.payment_id}<button disabled={busy} onclick={() => choose(item)}
 					>Record completed bank transfer</button
 				>{/if}
 		</article>{/each}
+	{#if nextBefore}<button disabled={busy || loading} onclick={() => load(nextBefore)}>Show older settlements</button
+		>{/if}
 	{#if selected}<VerifyIdentity />
 		<form
 			onsubmit={(event) => {
@@ -202,7 +244,14 @@
 					></textarea></label
 				><button disabled={busy}
 					>{busy ? 'Saving…' : unconfirmed ? 'Retry the same bank evidence' : 'Record verified bank evidence'}</button
-				><button type="button" disabled={busy || unconfirmed} onclick={() => (selected = null)}>Cancel</button>
+				><button
+					type="button"
+					disabled={busy}
+					onclick={() => {
+						selected = null;
+						unconfirmed = false;
+					}}>{unconfirmed ? 'Leave this for now' : 'Cancel'}</button
+				>
 			</fieldset>
 			{#if unconfirmed}<p role="status">
 					The result is unconfirmed. Keep the original details for a retry, or check the settlement history. Do not send

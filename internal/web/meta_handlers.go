@@ -114,6 +114,12 @@ func (s *Server) metaWebhook(w http.ResponseWriter, r *http.Request) {
 					writeProblem(w, 503, "delivery_pending", "The original send is not committed yet. Retry this event.")
 					return
 				}
+				if errors.Is(err, notifications.ErrInvalidDeliveryReceipt) {
+					// Sending the same status again can never make it valid. Skip it so
+					// that it does not hold back the rest of the batch.
+					s.logger.Warn("invalid WhatsApp delivery status skipped", "status", status.Status, "request_id", requestIDFromContext(r.Context()))
+					continue
+				}
 				if err != nil {
 					writeProblem(w, 503, "delivery_unconfirmed", "The original delivery evidence could not be confirmed.")
 					return
@@ -130,116 +136,112 @@ func (s *Server) metaWebhook(w http.ResponseWriter, r *http.Request) {
 					writeProblem(w, 401, "wrong_phone", "The WhatsApp phone identity does not match.")
 					return
 				}
-				// Meta may stop waiting while the assistant reads a message. Finish and
-				// save the first answer, so that the repeated event finds it.
-				work, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
-				defer cancel()
-				for _, message := range value.Messages {
-					if message.Type != "text" && message.Type != "audio" && message.Type != "voice" {
-						continue
-					}
-					// Meta repeats an event until it is acknowledged. One that was
-					// already answered needs no second download, model call or reply.
-					if s.runtime.Notifications != nil {
-						answered, answeredErr := s.runtime.Notifications.WhatsAppReplySubmitted(r.Context(), message.ID)
-						if answeredErr != nil {
+				answered := func() bool {
+					// Meta may stop waiting while the assistant reads a message. Finish and
+					// save the first answer, so that the repeated event finds it.
+					work, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 90*time.Second)
+					defer cancel()
+					for _, message := range value.Messages {
+						if message.Type != "text" && message.Type != "audio" && message.Type != "voice" {
+							continue
+						}
+						// Meta repeats an event until it is acknowledged. One that was
+						// already answered needs no second download, model call or reply.
+						if s.runtime.Notifications != nil {
+							answered, answeredErr := s.runtime.Notifications.WhatsAppReplySubmitted(r.Context(), message.ID)
+							if answeredErr != nil {
+								writeProblem(w, 503, "message_pending", "Incoming message tracking is unavailable.")
+								return false
+							}
+							if answered {
+								continue
+							}
+						}
+						if s.runtime.WhatsApp == nil {
 							writeProblem(w, 503, "message_pending", "Incoming message tracking is unavailable.")
-							return
+							return false
 						}
-						if answered {
-							continue
+						event := whatsapp.Event{ID: message.ID, From: message.From, Text: message.Text.Body}
+						if message.Type != "text" {
+							event.Text = "[voice note]"
 						}
-					}
-					if s.runtime.WhatsApp == nil {
-						writeProblem(w, 503, "message_pending", "Incoming message tracking is unavailable.")
-						return
-					}
-					event := whatsapp.Event{ID: message.ID, From: message.From, Text: message.Text.Body}
-					if message.Type != "text" {
-						event.Text = "[voice note]"
-					}
-					event.Signature = s.runtime.WhatsApp.Sign(event)
-					_, recordErr := s.runtime.WhatsApp.Handle(r.Context(), event)
-					var syntaxErr *whatsapp.CommandSyntaxError
-					if recordErr != nil && !errors.As(recordErr, &syntaxErr) {
-						switch {
-						case errors.Is(recordErr, whatsapp.ErrInvalidEvent):
-							writeProblem(w, 400, "invalid_message", "Invalid message identity or size.")
-						case errors.Is(recordErr, whatsapp.ErrEventConflict):
-							writeProblem(w, 409, "message_conflict", "Message identity conflicts with retained evidence.")
-						default:
-							writeProblem(w, 503, "message_pending", "Incoming message evidence could not be saved.")
+						event.Signature = s.runtime.WhatsApp.Sign(event)
+						_, recordErr := s.runtime.WhatsApp.Handle(r.Context(), event)
+						var syntaxErr *whatsapp.CommandSyntaxError
+						if recordErr != nil && !errors.As(recordErr, &syntaxErr) {
+							switch {
+							case errors.Is(recordErr, whatsapp.ErrInvalidEvent):
+								writeProblem(w, 400, "invalid_message", "Invalid message identity or size.")
+							case errors.Is(recordErr, whatsapp.ErrEventConflict):
+								writeProblem(w, 409, "message_conflict", "Message identity conflicts with retained evidence.")
+							default:
+								writeProblem(w, 503, "message_pending", "Incoming message evidence could not be saved.")
+							}
+							return false
 						}
-						return
-					}
-					var rawText string
-					var isAudio bool
-					var audioBytes []byte
-					var audioMime string
+						// Decide before downloading anything. A voice note costs a media
+						// download plus a model call, so an assistant that is switched
+						// off or over its per-sender budget must not pay either.
+						assistant := s.runtime.WhatsAppAI != nil && s.runtime.WhatsAppAI.Enabled() && s.runtime.WhatsAppAI.Allow(message.From)
+						appURL := strings.TrimRight(s.config.AppBaseURL, "/")
 
-					// Decide before downloading anything. A voice note costs a media
-					// download plus a model call, so an assistant that is switched
-					// off or over its per-sender budget must not pay either.
-					assistant := s.runtime.WhatsAppAI != nil && s.runtime.WhatsAppAI.Enabled() && s.runtime.WhatsAppAI.Allow(message.From)
-
-					if message.Type == "text" {
-						rawText = message.Text.Body
-					} else if message.Type == "audio" || message.Type == "voice" {
-						isAudio = true
-						if !assistant {
-							// Without the assistant there is nothing that can read a
-							// voice note, so say so rather than downloading it.
-							if !s.sendMetaReply(w, r, message.ID, message.From, "We cannot read voice notes right now. Send the goods, the amount and the payment day as a message, or record the sale in Kredit: "+strings.TrimRight(s.config.AppBaseURL, "/")+"/workspace/give") {
-								return
+						if message.Type != "text" {
+							if !assistant {
+								// Without the assistant there is nothing that can read a
+								// voice note, so say so rather than downloading it.
+								if !s.sendMetaReply(w, r, message.ID, message.From, voiceNotesOffReply(appURL)) {
+									return false
+								}
+								continue
+							}
+							mediaID := message.Audio.ID
+							if mediaID == "" {
+								mediaID = message.Voice.ID
+							}
+							if s.runtime.WebhookJobs != nil {
+								// The worker reads the note, so Meta gets its answer now.
+								// Only the first copy of a repeated event is queued.
+								if queueErr := s.queueVoiceNote(r.Context(), message.ID, mediaID, value.Metadata.PhoneID, message.From); queueErr != nil {
+									writeProblem(w, 503, "message_pending", "The voice note could not be queued.")
+									return false
+								}
+								continue
+							}
+							reply, _ := s.runtime.readVoiceNote(work, provider, mediaID, appURL)
+							if !s.sendMetaReply(w, r, message.ID, message.From, reply) {
+								return false
 							}
 							continue
 						}
-						mediaID := message.Audio.ID
-						if mediaID == "" {
-							mediaID = message.Voice.ID
-						}
-						var dlErr error
-						audioBytes, audioMime, dlErr = provider.DownloadMedia(work, mediaID)
-						if dlErr != nil {
-							if !s.sendMetaReply(w, r, message.ID, message.From, "Sorry, we could not retrieve that voice note. Please try sending it again.") {
-								return
+
+						var reply string
+						rawText := message.Text.Body
+
+						// The assistant is optional. When it is switched off, over its
+						// per-sender budget, or unable to read the message, the
+						// deterministic command parser below still answers.
+						if assistant {
+							aiResult, aiErr := s.runtime.WhatsAppAI.ParseText(work, rawText)
+							reply = assistantReply(aiResult, aiErr, appURL)
+						} else {
+							command, parseErr := whatsapp.ParseCommand(rawText)
+							if parseErr != nil {
+								reply = "To start a sale, send: create credit Customer name, amount, payment day. Nothing is recorded until you confirm it in Kredit: " + appURL + "/signin"
+							} else if command.RequiresConfirmation {
+								reply = whatsapp.ConfirmationSummary(command) + " Review and confirm in Kredit: " + appURL + "/signin"
+							} else {
+								reply = "Open Kredit to review your account: " + appURL + "/signin"
 							}
-							continue
-						}
-					} else {
-						continue
-					}
-
-					var reply string
-					appURL := strings.TrimRight(s.config.AppBaseURL, "/")
-
-					// The assistant is optional. When it is switched off, over its
-					// per-sender budget, or unable to read the message, the
-					// deterministic command parser below still answers.
-					if assistant {
-						var aiResult whatsapp.AIResult
-						var aiErr error
-						if isAudio {
-							aiResult, aiErr = s.runtime.WhatsAppAI.ParseAudio(work, audioBytes, audioMime)
-						} else {
-							aiResult, aiErr = s.runtime.WhatsAppAI.ParseText(work, rawText)
 						}
 
-						reply = assistantReply(aiResult, aiErr, appURL)
-					} else {
-						command, parseErr := whatsapp.ParseCommand(rawText)
-						if parseErr != nil {
-							reply = "To start a sale, send: create credit Customer name, amount, payment day. Nothing is recorded until you confirm it in Kredit: " + appURL + "/signin"
-						} else if command.RequiresConfirmation {
-							reply = whatsapp.ConfirmationSummary(command) + " Review and confirm in Kredit: " + appURL + "/signin"
-						} else {
-							reply = "Open Kredit to review your account: " + appURL + "/signin"
+						if !s.sendMetaReply(w, r, message.ID, message.From, reply) {
+							return false
 						}
 					}
-
-					if !s.sendMetaReply(w, r, message.ID, message.From, reply) {
-						return
-					}
+					return true
+				}()
+				if !answered {
+					return
 				}
 				confirmed = true
 			}

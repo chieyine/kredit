@@ -6,6 +6,7 @@
 	import {
 		checkedJSON,
 		csrfHeader,
+		customerInvitationURL,
 		LatestRequest,
 		normalizeNigerianPhone,
 		readResource,
@@ -21,7 +22,7 @@
 	import { customer, organization, saleView, dateLabel, type Customer, type Organization } from '$lib/records';
 	import { parseNaira, verbalizeNaira } from '$lib/money';
 	import { loadSaleDefaults, paymentDateAfter } from '$lib/sale-defaults';
-	import { Mutation, purchase, kobo, type Purchase } from '$lib/consumer';
+	import { Mutation, purchase, type Purchase } from '$lib/consumer';
 	import PersonalSaleOptions from '$lib/components/PersonalSaleOptions.svelte';
 	import { defaultPersonalOptions } from '$lib/personal-sale-options';
 	import SaleOptions from '$lib/components/SaleOptions.svelte';
@@ -66,6 +67,7 @@
 		invitation: MutationIntent | null = null;
 	const personMutation = new Mutation();
 	const reads = new LatestRequest();
+	let filledFromLink = false;
 
 	let options = $state(defaultSaleOptions());
 	let personal = $state(defaultPersonalOptions(RETURNS));
@@ -79,19 +81,30 @@
 	);
 	const today = paymentDateAfter(0);
 	const scope = $derived(`?organization=${encodeURIComponent(organizationID)}`);
-	const ready = $derived(
-		goods.trim().length >= 3 &&
-			amount >= 100 &&
-			/^\d{4}-\d{2}-\d{2}$/.test(dueDate) &&
-			dueDate >= today &&
-			((kind === 'business' && settingsReady && !addingNew && Boolean(buyer)) ||
-				(kind === 'person' &&
-					stockReserved &&
-					amount <= 2_500_000_000 &&
-					(personal.channel === 'phone'
-						? personPhone.trim().length >= 10
-						: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(personPhone))))
-	);
+	const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+	const deposit = $derived(personal.deposit.trim() ? parseNaira(personal.deposit) : 0);
+	/** The first thing still missing or wrong, in words, or '' when the sale can be saved. */
+	const missing = $derived.by(() => {
+		if (kind === 'person') {
+			if (personal.channel === 'phone') {
+				if (personPhone.trim().length < 10) return 'Enter the customer’s phone number.';
+			} else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(personPhone)) return 'Enter the customer’s email.';
+		}
+		if (goods.trim().length < 3) return 'Say what the goods are, in at least 3 letters.';
+		if (amount < 100) return 'Enter the amount in naira. The least is ₦1.';
+		if (kind === 'person' && amount > 2_500_000_000) return 'The most you can sell to a person is ₦25,000,000.';
+		if (!isDate(dueDate) || dueDate < today) return 'Choose a payment date from today onwards.';
+		if (kind === 'business') return settingsReady && buyer && !addingNew ? '' : 'Choose a customer.';
+		if (kind !== 'person') return 'Choose who is taking the goods.';
+		if (deposit < 0) return 'Enter the deposit in naira, or 0 if there is none.';
+		if (deposit >= amount) return 'The deposit must be less than the full amount.';
+		if (deposit > 0 && (!isDate(personal.depositDate) || personal.depositDate < today))
+			return 'Choose a deposit date from today onwards.';
+		if (deposit > 0 && personal.depositDate >= dueDate)
+			return 'The deposit date must be before the first payment date.';
+		return stockReserved ? '' : 'Confirm that you have reserved the goods.';
+	});
+	const ready = $derived(missing === '');
 
 	async function load() {
 		const request = reads.begin();
@@ -139,12 +152,15 @@
 		);
 		if (!request.current()) return;
 		customers = customerResult;
+		if (!dueDate) dueDate = paymentDateAfter(30);
 		// Coming from a customer's page, or "give again" on an old credit.
+		// Only the first time: a later refresh must not undo what the seller typed.
+		if (filledFromLink) return;
+		filledFromLink = true;
 		const params = new URLSearchParams(location.search);
 		if (params.has('goods')) goods = (params.get('goods') ?? '').slice(0, 500);
 		if (params.has('amount')) amountText = (params.get('amount') ?? '').slice(0, 40);
 		if (params.get('kind') === 'person') kind = 'person';
-		if (!dueDate) dueDate = paymentDateAfter(30);
 		if (customers.state === 'ready' && params.get('customer')) {
 			const match = customers.data.filter(
 				(item) =>
@@ -164,7 +180,7 @@
 		error = '';
 		try {
 			const path = `/api/v1/organizations/${encodeURIComponent(organizationID)}/buyer-invitations`;
-			invitation ??= new MutationIntent('give-invite', path);
+			invitation ??= new MutationIntent(`give-invite:${account.userID}:${organizationID}`, path);
 			inviteLink = await invitation.run(
 				{
 					target: normalizeNigerianPhone(newPhone),
@@ -175,12 +191,7 @@
 					business_address: newAddress.trim(),
 					industry: newIndustry.trim()
 				},
-				(value) => {
-					const url = new URL(text(record(value).invitation_url), location.origin);
-					if (!url.pathname.startsWith('/buyer-invitations/'))
-						throw new Error('The customer link could not be checked.');
-					return url.href;
-				}
+				(value) => customerInvitationURL(record(value).invitation_url)
 			);
 		} catch (cause) {
 			error = errorText(cause, 'We could not confirm the customer link. Try again.');
@@ -249,8 +260,8 @@
 					item: goods.trim(),
 					quantity: personal.quantity,
 					total_kobo: amount,
-					deposit_kobo: kobo(personal.deposit),
-					deposit_date: personal.depositDate,
+					deposit_kobo: deposit,
+					deposit_date: deposit > 0 ? personal.depositDate : '',
 					first_date: dueDate,
 					count: personal.count,
 					cadence: personal.cadence,
@@ -508,21 +519,14 @@
 						<strong>{kind === 'business' ? buyer?.trading_name || buyer?.legal_name : personPhone}</strong> will be
 						asked to pay
 						<strong><Money amountKobo={amount} /></strong>
-						{(
-							kind === 'business'
-								? options.scheduleType !== 'one_time'
-								: personal.count > 1 || parseNaira(personal.deposit) > 0
-						)
+						{(kind === 'business' ? options.scheduleType !== 'one_time' : personal.count > 1 || deposit > 0)
 							? 'starting'
 							: 'by'}
-						<strong
-							>{dateLabel(
-								kind === 'person' && parseNaira(personal.deposit) > 0 ? personal.depositDate : dueDate
-							)}</strong
-						>.
+						<strong>{dateLabel(kind === 'person' && deposit > 0 ? personal.depositDate : dueDate)}</strong>.
 					</p>{/if}
 				{#if error}<p class="error" role="alert">{error}</p>{/if}
-				<button class="primary big" disabled={busy || !ready}
+				{#if missing && !settingsError}<small id="give-missing">{missing}</small>{/if}
+				<button class="primary big" disabled={busy || !ready} aria-describedby={missing ? 'give-missing' : undefined}
 					>{busy ? 'Saving…' : kind === 'business' ? 'Review credit sale' : 'Create purchase link'}</button
 				>
 			{:else if error}<p class="error" role="alert">{error}</p>{/if}

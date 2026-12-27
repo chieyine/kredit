@@ -224,28 +224,33 @@
 		blocked = row.blocked ?? false;
 		void tick().then(() => document.getElementById('dsa-review')?.focus());
 	}
+	// Each action sends only its own fields. The server keeps what it is sent in
+	// a permanent record, so an unsaved draft must not travel with it.
+	function actionDetails(): Record<string, unknown> {
+		if (action === 'agent') return { status, onboarding_limit: limit };
+		if (action === 'referral') return { blocked };
+		if (action === 'paid') return { bank_reference: reference };
+		if (action !== 'rules') return {};
+		if (typeof share !== 'number' || !Number.isFinite(share) || share < 0 || share > 50)
+			throw new Error('Enter a fee share from 0% to 50%.');
+		if (!Number.isInteger(months) || !Number.isInteger(initial))
+			throw new Error('Enter whole numbers for the months and the reward limit.');
+		return {
+			rules: {
+				version: data?.rules.version,
+				enabled,
+				onboarding_kobo: kobo(onboarding),
+				activation_kobo: kobo(activation),
+				threshold_kobo: kobo(threshold),
+				share_bps: Math.round(share * 100),
+				share_months: months,
+				initial_limit: initial
+			}
+		};
+	}
 	async function confirm() {
 		try {
-			await send({
-				action,
-				id: selected?.id,
-				version: selected?.version,
-				reason,
-				bank_reference: reference,
-				status,
-				onboarding_limit: limit,
-				blocked,
-				rules: {
-					version: data?.rules.version,
-					enabled,
-					onboarding_kobo: kobo(onboarding),
-					activation_kobo: kobo(activation),
-					threshold_kobo: kobo(threshold),
-					share_bps: Math.round(share * 100),
-					share_months: months,
-					initial_limit: initial
-				}
-			});
+			await send({ action, id: selected?.id, version: selected?.version, reason, ...actionDetails() });
 		} catch (e) {
 			error = errorText(e, 'Check the reward amounts.');
 		}

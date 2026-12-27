@@ -23,8 +23,11 @@ import (
 func TestCompletionReportsReadDurableBalancesAndFailOnReadErrors(t *testing.T) {
 	f := financialFixture(t)
 	pg := credit.NewPostgresStore(f.pool, credit.NewStore(nil, nil))
-	if _, err := pg.ReadForSupplier(context.Background(), f.organization); err != nil {
+	if _, err := pg.ReadForSupplier(f.ctx, f.organization); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := pg.ReadForSupplier(context.Background(), f.organization); err == nil {
+		t.Fatal("sales were read without an authorized business")
 	}
 	reportStore := reports.NewPostgresStore(f.pool, reports.Source{})
 	if _, _, err := f.payments.Record(payments.RecordInput{ObligationID: f.id, AmountKobo: 1000, SourceType: payments.SourceSupplierTransfer, RecordedBy: f.user, IdempotencyKey: "report-check:" + f.id}); err != nil {
@@ -43,7 +46,7 @@ func TestCompletionReportsReadDurableBalancesAndFailOnReadErrors(t *testing.T) {
 		t.Fatalf("report failed after forgiveness: %+v %v", report, err)
 	}
 	f.pool.Close()
-	if _, err = pg.ReadForSupplier(context.Background(), f.organization); err == nil {
+	if _, err = pg.ReadForSupplier(f.ctx, f.organization); err == nil {
 		t.Fatal("closed database returned cached credit views")
 	}
 	if _, err = reportStore.ReceivablesForSupplier(context.Background(), f.organization); err == nil {
@@ -215,6 +218,11 @@ func TestCompletionReconciliationCannotCloseUnresolvedDifference(t *testing.T) {
 	var state string
 	if err := f.pool.QueryRow(ctx, `SELECT state FROM app.financial_review_cases WHERE id=$1::uuid`, id).Scan(&state); err != nil || state != "OPEN" {
 		t.Fatalf("recurrent case failed to reopen: %s %v", state, err)
+	}
+	var unassigned bool
+	var last string
+	if err := f.pool.QueryRow(ctx, `SELECT owner_id IS NULL,(SELECT action FROM app.financial_review_events e WHERE e.case_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1) FROM app.financial_review_cases c WHERE id=$1::uuid`, id).Scan(&unassigned, &last); err != nil || !unassigned || last != "REOPENED" {
+		t.Fatalf("a returned case kept its old reviewer or history: unassigned=%v last=%s %v", unassigned, last, err)
 	}
 }
 

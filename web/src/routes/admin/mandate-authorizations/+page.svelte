@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { checkedJSON, record, rows, text, publicError } from '$lib/api/reliable';
+	import { checkedJSON, optionalText, record, rows, text, publicError } from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
 	import { localTime } from '$lib/admin-client';
 	type Registration = { id: string; business_id: string; created_at: string; reference: string };
 	let items = $state<Registration[]>([]);
+	let next = $state('');
 	let loading = $state(true);
 	let busy = $state(false);
 	let error = $state('');
@@ -14,22 +15,25 @@
 	let reference = $state('');
 	let reason = $state('');
 	let intent: MutationIntent | null = null;
-	async function load() {
+	const registrations = rows('registrations', (value) => {
+		const row = record(value);
+		return {
+			id: text(row.id),
+			business_id: text(row.business_id),
+			created_at: text(row.created_at),
+			reference: text(row.reference)
+		};
+	});
+	async function load(after = '') {
 		loading = true;
 		error = '';
 		try {
-			items = await checkedJSON(
-				'/api/v1/ops/mandate-authorizations',
-				rows('registrations', (value) => {
-					const row = record(value);
-					return {
-						id: text(row.id),
-						business_id: text(row.business_id),
-						created_at: text(row.created_at),
-						reference: text(row.reference)
-					};
-				})
+			const page = await checkedJSON(
+				'/api/v1/ops/mandate-authorizations' + (after ? `?after=${encodeURIComponent(after)}` : ''),
+				(body) => ({ items: registrations(body), next: optionalText(record(body).next) })
 			);
+			items = after ? [...items, ...page.items] : page.items;
+			next = page.next;
 		} catch (cause) {
 			error = publicError(cause, 'Registrations could not be loaded.');
 		} finally {
@@ -65,7 +69,7 @@
 			busy = false;
 		}
 	}
-	onMount(load);
+	onMount(() => void load());
 </script>
 
 <svelte:head><title>Mandate authorization recovery — Kredit</title></svelte:head>
@@ -79,7 +83,7 @@
 	</p>
 	<a href="/admin/setup">Back to provider setup</a>
 	{#if message}<p role="status">{message}</p>{/if}{#if error}<p role="alert">{error}</p>
-		<button disabled={busy} onclick={load}>Check current records</button>{/if}
+		<button disabled={busy} onclick={() => load()}>Check current records</button>{/if}
 	{#if loading}<p role="status">Loading authorizations…</p>{:else if !items.length && !error}<p>
 			No authorizations need recovery.
 		</p>{:else}<ul>
@@ -89,7 +93,8 @@
 					<p>Started {localTime(item.created_at)}</p>
 					<button disabled={busy} onclick={() => choose(item)}>Review attempt</button>
 				</li>{/each}
-		</ul>{/if}
+		</ul>
+		{#if next}<button disabled={busy} onclick={() => load(next)}>Show more attempts</button>{/if}{/if}
 	{#if selected}<form
 			onsubmit={(event) => {
 				event.preventDefault();

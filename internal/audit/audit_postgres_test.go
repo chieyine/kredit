@@ -4,10 +4,12 @@ package audit
 
 import (
 	"context"
+	"errors"
 	"kredit/internal/db"
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -36,8 +38,22 @@ func TestPostgresActivityAllowsMissingRequestID(t *testing.T) {
 	if e.ID == "" {
 		t.Fatal("event with no request id was dropped")
 	}
-	items := s.ListForOrganization(org)
-	if len(items) < 1 || items[0].ID != e.ID || items[0].RequestID != "" {
-		t.Fatalf("events=%+v", items)
+	if _, err = s.ReadForOrganization(ctx, org, ""); err == nil {
+		t.Fatal("events were returned to an unidentified reader")
+	}
+	reader := db.WithTenantContext(ctx, uuid.NewString(), org)
+	items, err := s.ReadForOrganization(reader, org, "")
+	if err != nil || len(items) < 1 || items[0].ID != e.ID || items[0].RequestID != "" {
+		t.Fatalf("events=%+v %v", items, err)
+	}
+	older, err := s.ReadForOrganization(reader, org, e.ID)
+	if err != nil || len(older) != len(items)-1 {
+		t.Fatalf("next page=%+v %v", older, err)
+	}
+	if _, err = s.ReadForOrganization(reader, org, uuid.NewString()); !errors.Is(err, ErrPageNotFound) {
+		t.Fatalf("unknown page: %v", err)
+	}
+	if _, err = s.Record(ctx, Event{OrganizationID: "not-an-id", Action: "system.reconciled", ResourceType: "system"}); err == nil {
+		t.Fatal("an unsaved event was reported as recorded")
 	}
 }

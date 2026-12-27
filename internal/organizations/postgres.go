@@ -109,7 +109,9 @@ func (s *PostgresStore) Create(ownerUserID string, input CreateInput) (Organizat
 		return Organization{}, Membership{}, fmt.Errorf("create owner membership: %w", err)
 	}
 	var emailVerified, phoneVerified bool
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(normalized_email,'')<>'',COALESCE(normalized_phone,'')<>'' FROM app.users WHERE id=$1::uuid`, ownerUserID).Scan(&emailVerified, &phoneVerified); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(normalized_email,'')<>'',COALESCE(normalized_phone,'')<>'' FROM app.users WHERE id=$1::uuid AND status='active' FOR SHARE`, ownerUserID).Scan(&emailVerified, &phoneVerified); errors.Is(err, pgx.ErrNoRows) {
+		return Organization{}, Membership{}, errors.New("an active account is required to create a business")
+	} else if err != nil {
 		return Organization{}, Membership{}, fmt.Errorf("read owner contact evidence: %w", err)
 	}
 	if _, err := onboarding.EnsureProfileTx(ctx, tx, organizationID, ownerUserID, emailVerified, phoneVerified, now); err != nil {
@@ -149,14 +151,6 @@ func (s *PostgresStore) Read(ctx context.Context, organizationID string) (Organi
 		return Organization{}, err
 	}
 	return organization, nil
-}
-
-func (s *PostgresStore) ListForUser(userID string) []Organization {
-	result, err := s.ReadForUser(context.Background(), userID)
-	if err != nil {
-		panic(fmt.Errorf("organizations: failed to read organizations for user %s: %w", userID, err))
-	}
-	return result
 }
 
 func (s *PostgresStore) ReadForUser(ctx context.Context, userID string) ([]Organization, error) {

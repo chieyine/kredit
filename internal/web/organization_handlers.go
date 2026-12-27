@@ -99,12 +99,20 @@ func (s *Server) listAuditEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	events, err := s.runtime.Audit.ReadForOrganization(ctx, organizationID)
+	events, err := s.runtime.Audit.ReadForOrganization(ctx, organizationID, r.URL.Query().Get("before"))
+	if errors.Is(err, audit.ErrPageNotFound) {
+		writeProblem(w, http.StatusBadRequest, "invalid_page", "That page of the activity history does not exist.")
+		return
+	}
 	if err != nil {
 		writeProblem(w, http.StatusServiceUnavailable, "audit_unavailable", "The activity history could not be loaded. Try again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": events})
+	next := ""
+	if len(events) == audit.PageSize {
+		next = events[len(events)-1].ID
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": events, "next_before": next})
 }
 
 func (s *Server) requireOrganizationAccess(w http.ResponseWriter, r *http.Request, organizationID string, permission access.Permission) (auth.Session, auth.User, organizations.Membership, bool) {

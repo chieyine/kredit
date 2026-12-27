@@ -153,8 +153,11 @@ func TestDSAPermissionsRewardsAndPayouts(t *testing.T) {
 		t.Fatal("accepted sale generated cash reward")
 	}
 	credit, agreement, obligation, fee, invoice := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	// The fixture uses the buyer's own id for their business too.
+	exec(`INSERT INTO app.businesses(id,owner_user_id,legal_name,business_type,business_address,industry) VALUES($1::uuid,$2::uuid,'Fixture buyer','limited_company','test','retail')`, outsider, outsider)
 	exec(`INSERT INTO app.credit_requests(id,supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,$3::uuid,$3::uuid,10000000,'Synthetic goods',current_date+30,now()+interval '30 days','DRAFT',$4::uuid)`, credit, org, outsider, owner)
 	exec(`INSERT INTO app.agreement_versions(id,credit_request_id,version,canonical_json,document_hash,terms_version,privacy_version,created_by) VALUES($1::uuid,$2::uuid,1,'{}',$1,'synthetic','synthetic',$3::uuid)`, agreement, credit, owner)
+	exec(`INSERT INTO ledger.transactions(id,event_type,reference_type,reference_id,idempotency_key,effective_at) VALUES($1::uuid,'test','credit_request',$2,$3,now())`, obligation, credit, "referral-fixture-"+obligation)
 	exec(`INSERT INTO app.obligations(id,credit_request_id,agreement_version_id,supplier_organization_id,buyer_business_id,principal_kobo,currency,lifecycle_status,payment_status,outstanding_kobo,base_fee_kobo,ledger_transaction_id,activated_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,10000000,'NGN','ACTIVE','UNPAID',10000000,1000000,$1::uuid,now())`, obligation, credit, agreement, org, outsider)
 	exec(`INSERT INTO app.fees(id,supplier_organization_id,obligation_id,fee_type,basis_amount_kobo,rate_basis_points,amount_kobo,currency,state) VALUES($1::uuid,$2::uuid,$3::uuid,'base_service',10000000,1000,1000000,'NGN','accrued')`, fee, org, obligation)
 	exec(`INSERT INTO app.fee_invoices(id,organization_id,billing_reference,cycle,period_end,due_at,business_name,business_address,payment_instructions) VALUES($1::uuid,$2::uuid,'synthetic','monthly',now(),now()+interval '7 days','Synthetic','Synthetic address','Synthetic bank instructions')`, invoice, org)

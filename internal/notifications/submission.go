@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 
+	"kredit/internal/db"
+
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -59,7 +62,14 @@ func sendWithSubmission(ctx context.Context, pool *pgxpool.Pool, key []byte, pro
 		Message  Message
 	}{native.SubmissionIdentity(), m})
 	fingerprint := hash(payload)
-	result, err := pool.Exec(ctx, `INSERT INTO app.message_submissions(event_key,channel,payload_hash,state,notification_id) VALUES($1,$2,$3,'STARTED',app.notification_for_submission($2,$4)) ON CONFLICT(event_key) DO NOTHING`, event, m.Channel, fingerprint, m.EventID)
+	// The notice is matched on its recipient's behalf. Links sent to an address
+	// have no account and no saved notice.
+	recipient := ""
+	if _, err := uuid.Parse(m.RecipientID); err == nil {
+		recipient = m.RecipientID
+	}
+	scoped := &db.ScopedDatabase{Pool: pool}
+	result, err := scoped.Exec(db.WithTenantContext(ctx, recipient, ""), `INSERT INTO app.message_submissions(event_key,channel,payload_hash,state,notification_id) VALUES($1,$2,$3,'STARTED',app.notification_for_submission($2,$4)) ON CONFLICT(event_key) DO NOTHING`, event, m.Channel, fingerprint, m.EventID)
 	if err != nil {
 		return "", err
 	}

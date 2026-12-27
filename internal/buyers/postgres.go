@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"kredit/internal/access"
 	"kredit/internal/db"
 	"kredit/internal/identity"
 	"kredit/internal/onboarding"
@@ -254,7 +255,7 @@ func (s *PostgresStore) Accept(ctx context.Context, rawToken, userID string, inp
 	}
 	// Serialize identity reuse for concurrent invitations for the same user.
 	var lockedUser string
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM app.users WHERE id=$1::uuid FOR UPDATE`, userID).Scan(&lockedUser); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT id::text FROM app.users WHERE id=$1::uuid AND status='active' FOR UPDATE`, userID).Scan(&lockedUser); err != nil {
 		return Portal{}, err
 	}
 	if input.WorkspaceID != "" {
@@ -267,7 +268,7 @@ func (s *PostgresStore) Accept(ctx context.Context, rawToken, userID string, inp
 		if _, err := tx.Exec(ctx, `SELECT set_config('app.current_organization_id',$1,true)`, input.WorkspaceID); err != nil {
 			return Portal{}, err
 		}
-		err := tx.QueryRow(ctx, `SELECT o.legal_name,COALESCE(o.trading_name,''),o.business_type,o.business_address,o.industry FROM app.organizations o JOIN app.memberships m ON m.organization_id=o.id WHERE o.id=$1::uuid AND m.user_id=$2::uuid AND m.role='owner' AND m.status='active' AND o.status NOT IN ('suspended','closed') FOR UPDATE OF m`, input.WorkspaceID, userID).Scan(&legalName, &tradingName, &businessType, &address, &industry)
+		err := tx.QueryRow(ctx, `SELECT o.legal_name,COALESCE(o.trading_name,''),o.business_type,o.business_address,o.industry FROM app.organizations o JOIN app.memberships m ON m.organization_id=o.id WHERE o.id=$1::uuid AND m.user_id=$2::uuid AND m.role='owner' AND m.status='active' AND o.status NOT IN ('suspended','closed') FOR UPDATE OF m FOR SHARE OF o`, input.WorkspaceID, userID).Scan(&legalName, &tradingName, &businessType, &address, &industry)
 		if err != nil {
 			return Portal{}, errors.New("current owner authority for this business is required")
 		}
@@ -367,35 +368,6 @@ func (s *PostgresStore) Accept(ctx context.Context, rawToken, userID string, inp
 	// Verification starts through the saved account's explicit refresh action.
 	// Do not delay the sign-in response behind three remote provider requests.
 	return s.ReadBusinessPortal(ctx, userID, businessID)
-}
-
-func (s *PostgresStore) ListCustomers(organizationID string) []Customer {
-	if s == nil || s.pool == nil || strings.TrimSpace(organizationID) == "" {
-		return []Customer{}
-	}
-	ctx := context.Background()
-	tx, err := s.beginTx("", organizationID)
-	if err != nil {
-		return []Customer{}
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	rows, err := tx.Query(ctx, `SELECT buyer_user_id::text,buyer_business_id::text,legal_name,COALESCE(trading_name,''),industry,status FROM app.supplier_customers($1::uuid)`, organizationID)
-	if err != nil {
-		return []Customer{}
-	}
-	defer rows.Close()
-	result := []Customer{}
-	for rows.Next() {
-		var customer Customer
-		if err := rows.Scan(&customer.BuyerUserID, &customer.BuyerBusinessID, &customer.LegalName, &customer.TradingName, &customer.Industry, &customer.Status); err != nil {
-			return []Customer{}
-		}
-		result = append(result, customer)
-	}
-	if rows.Err() != nil {
-		return []Customer{}
-	}
-	return result
 }
 
 func (s *PostgresStore) Portal(userID string) (Portal, error) {
@@ -521,7 +493,7 @@ func (s *PostgresStore) AddBankAccountReference(userID, ownerType, ownerID strin
 	if ownerType != "person" && ownerType != "business" {
 		return BankAccountReference{}, errors.New("invalid bank account owner type")
 	}
-	tx, err := s.beginTx(userID, "")
+	tx, err := s.beginTxContext(context.Background(), userID, "")
 	if err != nil {
 		return BankAccountReference{}, err
 	}
@@ -597,10 +569,6 @@ func (s *PostgresStore) recordLookup(id string) error {
 	return nil
 }
 
-func (s *PostgresStore) beginTx(userID, organizationID string) (pgx.Tx, error) {
-	return s.beginTxContext(context.Background(), userID, organizationID)
-}
-
 func (s *PostgresStore) beginTxContext(ctx context.Context, userID, organizationID string) (pgx.Tx, error) {
 	if userID == "" {
 		identity, _ := db.TenantFromContext(ctx)
@@ -647,16 +615,19 @@ func newUUID() string {
 	return uuid.New().String()
 }
 
-func (s *PostgresStore) ReadCustomers(organizationID string) ([]Customer, error) {
+// ReadCustomers lists a seller's customers for a current member of that business.
+func (s *PostgresStore) ReadCustomers(ctx context.Context, actorUserID, organizationID string) ([]Customer, error) {
 	if s == nil || s.pool == nil || strings.TrimSpace(organizationID) == "" {
 		return nil, errors.New("customer database or organization is unavailable")
 	}
-	ctx := context.Background()
-	tx, err := s.beginTx("", organizationID)
+	tx, err := s.beginTxContext(ctx, actorUserID, organizationID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := access.LockOrganizationAuthority(ctx, tx, actorUserID, organizationID, access.PermissionReadOrganization); err != nil {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, `SELECT buyer_user_id::text,buyer_business_id::text,legal_name,COALESCE(trading_name,''),industry,status FROM app.supplier_customers($1::uuid)`, organizationID)
 	if err != nil {
 		return nil, err

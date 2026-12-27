@@ -22,6 +22,9 @@ import (
 	"kredit/internal/providers/bankdebit"
 )
 
+// maximumPermission is the longest bank permission Flutterwave accepts.
+const maximumPermission = 364 * 24 * time.Hour
+
 type Client struct {
 	name, secret, webhookSecret, endpoint string
 	store                                 bankdebit.RecoveryStore
@@ -75,7 +78,7 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	return nil
 }
 func (c *Client) CreateAuthorizationSession(ctx context.Context, in mandates.AuthorizationInput) (mandates.Mandate, error) {
-	if in.RequiredUntil.After(time.Now().Add(364 * 24 * time.Hour)) {
+	if in.RequiredUntil.After(time.Now().Add(maximumPermission)) {
 		return mandates.Mandate{}, errors.New("flutterwave bank permission cannot cover this sale's repayment period")
 	}
 	m, e := c.store.Create(ctx, c.name, in)
@@ -105,6 +108,11 @@ func (c *Client) CompleteEnrollment(ctx context.Context, ref, user string, d ban
 	if end.Before(time.Now().Add(30 * 24 * time.Hour)) {
 		end = time.Now().Add(30 * 24 * time.Hour)
 	}
+	// The extra day must not pass the longest permission checked when the
+	// request was made. The repayment period itself always fits inside it.
+	if longest := time.Now().Add(maximumPermission); end.After(longest) {
+		end = longest
+	}
 	var data struct {
 		Reference string      `json:"reference"`
 		Currency  string      `json:"currency"`
@@ -122,7 +130,7 @@ func (c *Client) CompleteEnrollment(ctx context.Context, ref, user string, d ban
 	}
 	amount, e := bankdebit.Kobo(data.Amount)
 	fee, feeErr := bankdebit.Kobo(data.Consent.Amount)
-	if e != nil || feeErr != nil || amount != v.Input.AmountCeiling || data.Currency != "NGN" || data.Reference == "" || fee <= 0 || data.Consent.BankName == "" || len(data.Consent.AccountNumber) != 10 {
+	if e != nil || feeErr != nil || amount != v.Input.AmountCeiling || data.Currency != "NGN" || !bankdebit.PathSegment(data.Reference) || fee <= 0 || data.Consent.BankName == "" || len(data.Consent.AccountNumber) != 10 {
 		return v, errors.New("flutterwave returned incomplete activation instructions")
 	}
 	result := bankdebit.Result{Reference: data.Reference, Transfer: &bankdebit.ConsentTransfer{BankName: data.Consent.BankName, AccountName: data.Consent.AccountName, AccountNumber: data.Consent.AccountNumber, AmountKobo: fee, ExpiresAt: time.Now().Add(10 * time.Minute)}}
@@ -148,7 +156,7 @@ type token struct {
 
 func (c *Client) readToken(ctx context.Context, v bankdebit.Enrollment) (token, error) {
 	var t token
-	if v.State != "CONFIRMED" || v.Result.Reference == "" {
+	if v.State != "CONFIRMED" || !bankdebit.PathSegment(v.Result.Reference) {
 		return t, errors.New("bank authorization needs completion")
 	}
 	e := c.call(ctx, "GET", "/accounts/token/"+url.PathEscape(v.Result.Reference), nil, &t)
@@ -203,6 +211,9 @@ func (c *Client) CancelMandate(ctx context.Context, ref, reason string) (mandate
 	case "DRAFT", "CANCELLED":
 		e = c.store.CancelDraft(ctx, v)
 	case "CONFIRMED":
+		if !bankdebit.PathSegment(v.Result.Reference) {
+			return mandates.Mandate{}, errors.New("saved bank permission reference is invalid")
+		}
 		e = c.call(ctx, "PUT", "/accounts/token/"+url.PathEscape(v.Result.Reference), map[string]string{"status": "DELETED"}, nil)
 	default:
 		e = errors.New("authorization outcome must be confirmed before cancellation")
@@ -335,7 +346,11 @@ func (c *Client) ParseNotice(headers http.Header, raw []byte) (bankdebit.Notice,
 			return bankdebit.Notice{}, errors.New("payment reference missing")
 		}
 	case "account.tokenize":
-		n.MandateReference = strings.TrimPrefix(data.Data.Narration, "Kredit bank permission ")
+		ref, ours := strings.CutPrefix(data.Data.Narration, "Kredit bank permission ")
+		if !ours {
+			return bankdebit.Notice{}, nil // Another product on the same account.
+		}
+		n.MandateReference = ref
 		if n.MandateReference == "" {
 			return bankdebit.Notice{}, errors.New("mandate reference missing")
 		}
@@ -372,7 +387,7 @@ func (c *Client) Recover(ctx context.Context, actor, ref, action, providerRef, r
 }
 
 func (c *Client) ValidateAuthorization(_ context.Context, in mandates.AuthorizationInput) error {
-	if in.RequiredUntil.After(time.Now().Add(364 * 24 * time.Hour)) {
+	if in.RequiredUntil.After(time.Now().Add(maximumPermission)) {
 		return errors.New("flutterwave bank permission cannot cover this repayment period; choose another collector")
 	}
 	return nil

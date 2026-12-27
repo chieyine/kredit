@@ -61,6 +61,8 @@ func (c *Client) ParseWebhook(secret string, raw []byte) (Notice, error) {
 	digest := hex.EncodeToString(hash[:])
 	if event.ID == "" {
 		event.ID = "sha256:" + digest
+	} else if !validReference(event.ID) {
+		return Notice{}, errors.New("invalid Mono event identity")
 	}
 	if len(event.ID) > 256 {
 		return Notice{}, errors.New("invalid Mono event identity")

@@ -381,3 +381,30 @@ func TestWorkerRunsWithoutTheWebTierKeys(t *testing.T) {
 		t.Fatal("the worker must still refuse a weak shared key")
 	}
 }
+
+func TestProductionAddressesCannotReachPrivateOrMetadataServices(t *testing.T) {
+	for _, value := range []string{"https://169.254.169.254/latest", "https://[fe80::1]/x", "https://224.0.0.1/x"} {
+		if validateProductionURL("SERVICE_URL", value) == nil {
+			t.Errorf("%s was accepted", value)
+		}
+	}
+	for _, value := range []string{"https://10.0.0.5/x", "https://192.168.1.2/x", "https://[fd00::1]/x"} {
+		if validateExternalURL("PROVIDER_URL", value) == nil {
+			t.Errorf("%s was accepted for an outside company", value)
+		}
+		// Kredit's own services may run on its private network.
+		if err := validateProductionURL("SERVICE_URL", value); err != nil {
+			t.Errorf("%s: %v", value, err)
+		}
+	}
+	for _, value := range []string{
+		"postgres://db.internal/kredit?sslmode=verify-full&host=localhost",
+		"postgres://db.internal/kredit?sslmode=verify-full&hostaddr=127.0.0.1",
+		"postgres://db.internal/kredit?sslmode=verify-full&sslmode=disable",
+		"postgres://db.internal,localhost/kredit?sslmode=verify-full",
+	} {
+		if validateProductionDatabaseURL("DATABASE_URL", value) == nil {
+			t.Errorf("%s was accepted", value)
+		}
+	}
+}

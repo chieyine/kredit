@@ -88,9 +88,25 @@ func TestPostgresStoreRoundTrip(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM app.outbox_events WHERE aggregate_type='trade_line_drawdown' AND aggregate_id=$1`, drawdown.ID).Scan(&eventCount); err != nil || eventCount != 6 {
 		t.Fatalf("drawdown outbox count=%d err=%v", eventCount, err)
 	}
+	rowVersion := func(id string) (version string) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT xmin::text FROM app.drawdowns WHERE id=$1::uuid`, id).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		return version
+	}
+	untouched := rowVersion(drawdown.ID)
 	expiring, _, _, err := store.ReserveDrawdown(CreateDrawdownInput{LineID: line.ID, PrincipalKobo: 10000, GoodsDescription: "expiring stock", IdempotencyKey: "expiring-" + line.ID})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if rowVersion(drawdown.ID) != untouched {
+		t.Fatal("reserving one drawdown rewrote another")
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, _, err := NewPostgresStore(pool).ForContext(cancelled).(*PostgresStore).ReadLine(line.ID); err == nil {
+		t.Fatal("a failed read was reported as a missing trade line")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE app.drawdown_reservations SET expires_at=now()-interval '1 minute' WHERE drawdown_id=$1::uuid`, expiring.ID); err != nil {
 		t.Fatal(err)

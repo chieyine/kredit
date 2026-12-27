@@ -10,6 +10,7 @@
 		profile: Record<string, unknown> = {},
 		permissions: Record<string, unknown> = {},
 		message = '',
+		saveError = '',
 		loadError = '',
 		busy = false,
 		loading = true;
@@ -40,6 +41,7 @@
 		if (busy || loading || loadError || !orgID) return;
 		busy = true;
 		message = '';
+		saveError = '';
 		try {
 			const result = await adminPost(
 				`/api/v1/organizations/${encodeURIComponent(orgID)}/onboarding/credit-policy`,
@@ -54,7 +56,7 @@
 			profile = settingsProfile(result.profile);
 			message = 'Saved. We will use these on your next sale.';
 		} catch (cause) {
-			message = errorText(cause, 'We could not confirm this change.');
+			saveError = errorText(cause, 'We could not confirm this change.');
 		} finally {
 			busy = false;
 		}
@@ -70,6 +72,7 @@
 		We put these in automatically each time you add a sale, so you type less. You can still change them for any
 		customer.
 	</p>
+	{#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
 	{#if message}<p class="notice" role="status">{message}</p>{/if}{#if loading}<p role="status">
 			Loading your settings…
 		</p>{:else if loadError}<p class="error" role="alert">{loadError}</p>

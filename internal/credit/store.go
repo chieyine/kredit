@@ -191,6 +191,19 @@ func NewStore(mandateProvider mandates.Provider, ledgerStore ledger.Service) *St
 	return &Store{mandates: mandateProvider, ledger: ledgerStore, requests: make(map[string]*CreditRequest), agreements: make(map[string]*AgreementVersion), acceptances: make(map[string]*Acceptance), mandateMap: make(map[string]*mandates.Mandate), releases: make(map[string]*GoodsRelease), receipts: make(map[string][]*ReceiptConfirmation), obligations: make(map[string]*Obligation), now: func() time.Time { return time.Now().UTC() }, newID: newIdentifier}
 }
 
+// sameDrawdown refuses to answer a repeated activation with a sale made under
+// different terms.
+func sameDrawdown(existing View, input TradeLineActivationInput) error {
+	if existing.Obligation == nil || existing.Acceptance == nil {
+		return errors.New("drawdown activation is incomplete")
+	}
+	r := existing.Request
+	if r.SupplierOrganizationID != input.SupplierOrganizationID || r.BuyerUserID != input.BuyerUserID || r.BuyerBusinessID != input.BuyerBusinessID || r.PrincipalKobo != input.PrincipalKobo || r.DueDate != input.DueDate || !r.CollectionAt.Truncate(time.Microsecond).Equal(input.CollectionAt.Truncate(time.Microsecond)) || existing.Acceptance.AgreementHash != input.DrawdownAgreementHash {
+		return errors.New("this drawdown was already activated with different terms")
+	}
+	return nil
+}
+
 func (s *Store) ActivateTradeLineDrawdown(input TradeLineActivationInput) (View, *ledger.Transaction, error) {
 	if err := input.FeeTerms.Validate(); err != nil {
 		return View{}, nil, err
@@ -205,16 +218,19 @@ func (s *Store) ActivateTradeLineDrawdown(input TradeLineActivationInput) (View,
 	defer s.mu.Unlock()
 	if existing := s.requests[input.DrawdownID]; existing != nil {
 		view := s.viewLocked(existing)
-		if view.Obligation == nil {
-			return View{}, nil, errors.New("drawdown activation is incomplete")
+		if err := sameDrawdown(view, input); err != nil {
+			return View{}, nil, err
 		}
 		return view, nil, nil
+	}
+	if strings.TrimSpace(input.SupplierLegalName) == "" || strings.TrimSpace(input.BuyerLegalName) == "" || strings.TrimSpace(input.BuyerPersonID) == "" {
+		return View{}, nil, errors.New("the legal names of both businesses and the buyer's verified person are required")
 	}
 	if s.ledger == nil {
 		return View{}, nil, errors.New("ledger unavailable")
 	}
 	now := s.now()
-	request := &CreditRequest{FeeTerms: input.FeeTerms.Clone(), ID: input.DrawdownID, SupplierOrganizationID: input.SupplierOrganizationID, SupplierLegalName: input.SupplierOrganizationID, BuyerUserID: input.BuyerUserID, BuyerBusinessID: input.BuyerBusinessID, BuyerLegalName: input.BuyerBusinessID, PrincipalKobo: input.PrincipalKobo, Currency: "NGN", GoodsDescription: strings.TrimSpace(input.GoodsDescription), InvoiceReference: strings.TrimSpace(input.InvoiceReference), InvoiceDocumentHash: strings.TrimSpace(input.InvoiceDocumentHash), InvoiceDocumentID: strings.TrimSpace(input.InvoiceDocumentID), DueDate: input.DueDate, CollectionPolicy: input.CollectionPolicy, GraceHours: input.GraceHours, CollectionAt: input.CollectionAt, ScheduleType: "one_time", ScheduleCount: 1, ScheduleCadence: "custom", State: Active, MandateID: input.MandateID, CreatedBy: input.ReleaseActorID, CreatedAt: now, UpdatedAt: now, Version: 1}
+	request := &CreditRequest{FeeTerms: input.FeeTerms.Clone(), ID: input.DrawdownID, SupplierOrganizationID: input.SupplierOrganizationID, SupplierLegalName: strings.TrimSpace(input.SupplierLegalName), BuyerUserID: input.BuyerUserID, BuyerBusinessID: input.BuyerBusinessID, BuyerLegalName: strings.TrimSpace(input.BuyerLegalName), PrincipalKobo: input.PrincipalKobo, Currency: "NGN", GoodsDescription: strings.TrimSpace(input.GoodsDescription), InvoiceReference: strings.TrimSpace(input.InvoiceReference), InvoiceDocumentHash: strings.TrimSpace(input.InvoiceDocumentHash), InvoiceDocumentID: strings.TrimSpace(input.InvoiceDocumentID), DueDate: input.DueDate, CollectionPolicy: input.CollectionPolicy, GraceHours: input.GraceHours, CollectionAt: input.CollectionAt, ScheduleType: "one_time", ScheduleCount: 1, ScheduleCadence: "custom", State: Active, MandateID: input.MandateID, CreatedBy: input.ReleaseActorID, CreatedAt: now, UpdatedAt: now, Version: 1}
 	canonical := agreementCanonical{FeeTerms: request.FeeTerms.Clone(), SourceType: "trade_line_drawdown", SourceID: input.DrawdownID, TradeLineID: input.TradeLineID, AcceptedSourceHash: input.DrawdownAgreementHash, SupplierLegalName: request.SupplierLegalName, BuyerLegalName: request.BuyerLegalName, BuyerBusinessID: request.BuyerBusinessID, GoodsDescription: request.GoodsDescription, InvoiceReference: request.InvoiceReference, InvoiceDocumentHash: request.InvoiceDocumentHash, InvoiceDocumentID: request.InvoiceDocumentID, PrincipalKobo: request.PrincipalKobo, Currency: request.Currency, DueDate: request.DueDate, GraceHours: request.GraceHours, CollectionAt: request.CollectionAt, ScheduleType: request.ScheduleType, ScheduleCount: 1, ScheduleCadence: request.ScheduleCadence, MandateDisclosure: "Buyer confirmed this drawdown under the active trade-line mandate.", BaseFeeDisclosure: request.FeeTerms.Disclosure(), TermsVersion: scheduleDefault(input.TermsVersion, legalpublication.TermsVersion), PrivacyVersion: legalpublication.PrivacyVersion}
 	if input.LegalVersions != nil {
 		if input.LegalVersions.Terms == "" || input.LegalVersions.Privacy == "" {
@@ -231,7 +247,7 @@ func (s *Store) ActivateTradeLineDrawdown(input TradeLineActivationInput) (View,
 	}
 	hash := sha256.Sum256(data)
 	agreement := &AgreementVersion{ID: s.newID(), CreditRequestID: request.ID, Version: 1, CanonicalJSON: data, CanonicalBytes: append([]byte(nil), data...), DocumentHash: hex.EncodeToString(hash[:]), PrincipalKobo: request.PrincipalKobo, DueDate: request.DueDate, GraceHours: request.GraceHours, CollectionAt: request.CollectionAt, TermsVersion: canonical.TermsVersion, PrivacyVersion: canonical.PrivacyVersion, CreatedBy: input.ReleaseActorID, CreatedAt: now}
-	acceptance := &Acceptance{ID: s.newID(), AgreementVersionID: agreement.ID, CreditRequestID: request.ID, AcceptingUserID: input.BuyerUserID, PersonID: input.BuyerUserID, BusinessID: input.BuyerBusinessID, AcceptanceMethod: "trade_line_drawdown_confirmation", AuthenticationLevel: "aal1", AgreementHash: input.DrawdownAgreementHash, MandateProviderID: input.MandateID, AcceptedAt: input.BuyerConfirmedAt}
+	acceptance := &Acceptance{ID: s.newID(), AgreementVersionID: agreement.ID, CreditRequestID: request.ID, AcceptingUserID: input.BuyerUserID, PersonID: input.BuyerPersonID, BusinessID: input.BuyerBusinessID, AcceptanceMethod: "trade_line_drawdown_confirmation", AuthenticationLevel: "aal1", AgreementHash: input.DrawdownAgreementHash, MandateProviderID: input.MandateID, AcceptedAt: input.BuyerConfirmedAt}
 	release := &GoodsRelease{ID: s.newID(), CreditRequestID: request.ID, SupplierActorID: input.ReleaseActorID, DeliveryMethod: input.DeliveryMethod, Notes: input.ReleaseNotes, ReleasedAt: input.ReleasedAt}
 	receipt := &ReceiptConfirmation{ID: s.newID(), CreditRequestID: request.ID, BuyerUserID: input.ReceiptActorID, State: "confirmed", ReceivedAt: input.ReceiptAt}
 	fee, err := request.FeeTerms.Base(request.PrincipalKobo)
@@ -481,7 +497,7 @@ func (s *Store) AuthorizeMandate(ctx context.Context, requestID, buyerUserID str
 	}
 	if r.MandateID != "" {
 		existing := s.mandateMap[r.MandateID]
-		if existing != nil && (existing.Status == mandates.Pending || existing.Status == mandates.Active) {
+		if existing != nil && (existing.Status == mandates.Pending || existing.Status == mandates.Active) && existing.AmountCeiling >= ceiling && (existing.EndsAt.IsZero() || s.now().Before(existing.EndsAt)) {
 			return s.viewLocked(r), nil
 		}
 	}
@@ -710,7 +726,9 @@ func (s *Store) recordReceiptLocked(requestID, buyerUserID, state, issueReason, 
 			return View{}, nil, errors.New("buyer active exposure exceeds configured pilot limit")
 		}
 	}
-	tx, err := ledger.ActivateWithFee(s.ledger, r.ID, r.PrincipalKobo, fee, s.now(), r.ID+":activation")
+	// Journals saved before this change name the credit request instead of the
+	// obligation; ledger.reference_organization resolves both.
+	tx, err := ledger.ActivateWithFee(s.ledger, prospective.ID, r.PrincipalKobo, fee, s.now(), r.ID+":activation")
 	if err != nil {
 		return View{}, nil, err
 	}

@@ -43,11 +43,11 @@
 			});
 			if (!request.current()) return;
 			const next: Row[] = firms.map((firm) => ({
-				key: `b:${firm.buyer_business_id}`,
+				key: `b:${firm.buyer_business_id}:${firm.buyer_user_id}`,
 				name: firm.trading_name || firm.legal_name,
 				kind: 'Business',
 				owed: exactKobo(firm.outstanding_kobo)!,
-				href: `/workspace/partners/customers/${encodeURIComponent(firm.buyer_business_id)}${q}`,
+				href: `/workspace/partners/customers/${encodeURIComponent(firm.buyer_business_id)}${q}&buyer=${encodeURIComponent(firm.buyer_user_id)}`,
 				note: ['invited', 'pending'].includes(firm.state.toLowerCase()) ? 'Has not finished joining' : ''
 			}));
 			try {

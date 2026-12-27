@@ -13,6 +13,7 @@
 		profile: Record<string, unknown> = {},
 		permissions: Record<string, unknown> = {},
 		message = '',
+		saveError = '',
 		loadError = '',
 		busy = false,
 		loading = true;
@@ -41,6 +42,7 @@
 		if (busy || loading || loadError || !orgID) return;
 		busy = true;
 		message = '';
+		saveError = '';
 		try {
 			const result = await adminPost(
 				`/api/v1/organizations/${encodeURIComponent(orgID)}/onboarding/billing`,
@@ -50,7 +52,7 @@
 			profile = settingsProfile(result.profile);
 			message = 'Preference saved. Kredit will review the arrangement before it becomes active.';
 		} catch (cause) {
-			message = errorText(cause, 'We could not confirm this change.');
+			saveError = errorText(cause, 'We could not confirm this change.');
 		} finally {
 			busy = false;
 		}
@@ -63,6 +65,7 @@
 	<p class="eyebrow">Settings / Kredit fees</p>
 	<h1>Kredit fees</h1>
 	<p class="lede">Save your preferred arrangement. Kredit must verify the payment setup before it becomes active.</p>
+	{#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
 	{#if message}<p class="notice" role="status">{message}</p>{/if}{#if loading}<p role="status">
 			Loading your settings…
 		</p>{:else if loadError}<p class="error" role="alert">{loadError}</p>

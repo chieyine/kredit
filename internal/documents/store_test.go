@@ -13,7 +13,7 @@ import (
 func TestDocumentRequiresCleanScanBeforeDownload(t *testing.T) {
 	objects := NewMemoryObjectStore()
 	store := NewStore(objects)
-	doc, err := store.Add(context.Background(), "org-1", "user-1", "invoice", "invoice.pdf", "application/pdf", "financial", 3, bytes.NewReader([]byte("pdf")))
+	doc, err := store.Add(context.Background(), "org-1", "user-1", "invoice", "invoice.pdf", "application/pdf", "financial", 8, bytes.NewReader([]byte("%PDF-1.7")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestDirectUploadSlotCreatesQuarantinedMetadata(t *testing.T) {
 func TestDocumentReadsKeepTenantAndOutageOutcomesDistinct(t *testing.T) {
 	ctx := context.Background()
 	s := NewStore(NewMemoryObjectStore())
-	doc, err := s.Add(ctx, "org", "actor", "invoice", "invoice.pdf", "application/pdf", "financial", 3, bytes.NewReader([]byte("pdf")))
+	doc, err := s.Add(ctx, "org", "actor", "invoice", "invoice.pdf", "application/pdf", "financial", 8, bytes.NewReader([]byte("%PDF-1.7")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestDocumentMetadataIsValidatedBeforeCreatingObject(t *testing.T) {
 	objects := NewMemoryObjectStore()
 	s := NewStore(objects)
 	for _, metadata := range []struct{ purpose, name, retention string }{{"../other-organization", "invoice.pdf", "financial"}, {"invoice", "receipt\nInjected.pdf", "financial"}, {"invoice", strings.Repeat("x", 256), "financial"}, {"invoice", "invoice.pdf", ""}} {
-		if _, err := s.Add(context.Background(), "org", "actor", metadata.purpose, metadata.name, "application/pdf", metadata.retention, 3, bytes.NewReader([]byte("pdf"))); err == nil {
+		if _, err := s.Add(context.Background(), "org", "actor", metadata.purpose, metadata.name, "application/pdf", metadata.retention, 3, bytes.NewReader([]byte("%PDF-1.7"))); err == nil {
 			t.Fatalf("invalid metadata accepted: %+v", metadata)
 		}
 	}
@@ -100,11 +100,11 @@ func TestDirectUploadRecordsStoredContentDigest(t *testing.T) {
 	objects := NewMemoryObjectStore()
 	store := NewStore(objects)
 	ctx := context.Background()
-	doc, _, err := store.CreateUpload(ctx, "org-1", "user-1", "invoice", "direct.pdf", "application/pdf", "financial", 3, time.Minute)
+	doc, _, err := store.CreateUpload(ctx, "org-1", "user-1", "invoice", "direct.pdf", "application/pdf", "financial", 8, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = objects.Put(ctx, doc.ObjectKey, strings.NewReader("pdf"), 3, "application/pdf"); err != nil {
+	if err = objects.Put(ctx, doc.ObjectKey, strings.NewReader("%PDF-1.7"), 8, "application/pdf"); err != nil {
 		t.Fatal(err)
 	}
 	completed, err := store.CompleteUploadForTenant(ctx, doc.ID, "user-1", "org-1")
@@ -114,5 +114,17 @@ func TestDirectUploadRecordsStoredContentDigest(t *testing.T) {
 	again, err := store.CompleteUploadForTenant(ctx, doc.ID, "user-1", "org-1")
 	if err != nil || again.SHA256 != completed.SHA256 {
 		t.Fatalf("retry changed digest: %+v %v", again, err)
+	}
+}
+
+func TestUploadsMustBeTheTypeTheyClaim(t *testing.T) {
+	store := NewStore(NewMemoryObjectStore())
+	for contentType, good := range map[string]string{"application/pdf": "%PDF-1.7", "image/png": "\x89PNG\r\n\x1a\n", "image/jpeg": "\xff\xd8\xff\xe0abcd"} {
+		if _, err := store.Add(context.Background(), "org", "user", "invoice", "file", contentType, "financial", int64(len(good)), strings.NewReader(good)); err != nil {
+			t.Errorf("%s: %v", contentType, err)
+		}
+		if _, err := store.Add(context.Background(), "org", "user", "invoice", "file", contentType, "financial", 14, strings.NewReader("<html></html>\n")); err != ErrContentMismatch {
+			t.Errorf("a web page was saved as %s: %v", contentType, err)
+		}
 	}
 }

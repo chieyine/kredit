@@ -18,6 +18,7 @@ import (
 )
 
 type PostgresStore struct {
+	ctx        context.Context
 	pool       *pgxpool.Pool
 	outbox     *outbox.Store
 	invalidate func(string)
@@ -29,6 +30,14 @@ var _ IdempotentService = (*PostgresStore)(nil)
 func NewPostgresStore(pool *pgxpool.Pool, events *outbox.Store, invalidate func(string)) *PostgresStore {
 	return &PostgresStore{pool: pool, outbox: events, invalidate: invalidate}
 }
+
+// ForContext ties changes to one request, so that cancelling it releases its locks.
+func (s *PostgresStore) ForContext(ctx context.Context) Service {
+	scoped := *s
+	scoped.ctx = ctx
+	return &scoped
+}
+
 func (s *PostgresStore) WriteOff(actor, org, obligation string, amount ledger.Money, reason, approvedBy string) (Action, error) {
 	return s.WriteOffWithKey(actor, org, obligation, amount, reason, approvedBy, identifier.New())
 }
@@ -54,7 +63,11 @@ func (s *PostgresStore) adjust(actor, org, obligation string, amount ledger.Mone
 		return Action{}, errors.New("a caller-supplied approver is not evidence of approval")
 	}
 	actionID := identifier.FromKey("operation:"+kind+":"+obligation, key)
-	ctx := db.WithTenantContext(context.Background(), actor, org)
+	base := s.ctx
+	if base == nil {
+		base = context.Background()
+	}
+	ctx := db.WithTenantContext(base, actor, org)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Action{}, err
@@ -93,7 +106,7 @@ func (s *PostgresStore) adjustTx(ctx context.Context, tx pgx.Tx, actor, org, obl
 	if existing, found, err := loadOperationTx(ctx, tx, actionID); err != nil {
 		return Action{}, err
 	} else if found {
-		if existing.ActorUserID != actor || existing.OrganizationID != org || existing.AmountKobo != amount || existing.Reason != strings.TrimSpace(reason) || existing.ApprovedBy != approvedBy {
+		if existing.ActionType != kind || existing.ActorUserID != actor || existing.OrganizationID != org || existing.AmountKobo != amount || existing.Reason != strings.TrimSpace(reason) || existing.ApprovedBy != approvedBy {
 			return Action{}, errors.New("idempotency key was reused for a different operation")
 		}
 		return existing, nil
@@ -223,11 +236,11 @@ func loadOperationTx(ctx context.Context, tx pgx.Tx, id string) (Action, bool, e
 	a.LedgerTransactionID = m.Ledger
 	return a, true, nil
 }
-func (s *PostgresStore) ListForOrganization(ctx context.Context, org string) ([]Action, error) {
+func (s *PostgresStore) ListForOrganization(ctx context.Context, org, before string) ([]Action, error) {
 	if s == nil || s.pool == nil {
 		return nil, errors.New("operations database is not configured")
 	}
-	rows, err := (&db.ScopedDatabase{Pool: s.pool}).Query(db.WithOrganizationContext(ctx, org), `SELECT id::text,actor_user_id::text,organization_id::text,action,resource_id::text,reason,COALESCE((metadata->>'amount_kobo')::bigint,0),COALESCE(metadata->>'approved_by',''),COALESCE(metadata->>'ledger_transaction_id',''),created_at FROM app.operation_actions WHERE organization_id=$1::uuid ORDER BY created_at DESC,id DESC`, org)
+	rows, err := (&db.ScopedDatabase{Pool: s.pool}).Query(db.WithOrganizationContext(ctx, org), `SELECT id::text,actor_user_id::text,organization_id::text,action,resource_id::text,reason,COALESCE((metadata->>'amount_kobo')::bigint,0),COALESCE(metadata->>'approved_by',''),COALESCE(metadata->>'ledger_transaction_id',''),created_at FROM app.operation_actions WHERE organization_id=$1::uuid AND ($2='' OR (created_at,id)<(SELECT b.created_at,b.id FROM app.operation_actions b WHERE b.id=NULLIF($2,'')::uuid AND b.organization_id=$1::uuid)) ORDER BY created_at DESC,id DESC LIMIT $3`, org, before, PageSize)
 	if err != nil {
 		return nil, err
 	}

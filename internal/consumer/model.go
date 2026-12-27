@@ -97,6 +97,8 @@ type Action struct {
 	At        time.Time `json:"occurred_at"`
 }
 
+// ErrRecorded means the same reference or decision is already saved.
+var ErrRecorded = errors.New("this payment reference or decision is already recorded; refresh before retrying")
 var ErrUnavailable = errors.New("this purchase is unavailable for your account")
 
 func Prepare(t Terms, now time.Time) (Terms, string, error) {
@@ -188,7 +190,7 @@ func (s *Sale) Calculate() {
 		}
 	}
 	s.calculateBalances()
-	if eligibleAt != nil {
+	if eligibleAt != nil && s.State != "cancelled" {
 		d := eligibleAt.AddDate(0, 0, s.Terms.DeliveryDays)
 		s.DeliveryDue = &d
 	}

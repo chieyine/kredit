@@ -26,7 +26,7 @@ func (s *Store) requestRecovery(ctx context.Context, reference string) ([]Search
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err = access.LockPlatformAuthority(ctx, tx, identity.UserID, access.PermissionSupportSearch); err != nil {
+	if err = access.LockPlatformReadAuthority(ctx, tx, identity.UserID, access.PermissionSupportSearch); err != nil {
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `SELECT id::text,idempotency_key,

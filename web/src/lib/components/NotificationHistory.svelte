@@ -91,7 +91,7 @@
 	function sentTime(item: HistoryItem): string {
 		const value = timestamp(item);
 		return value
-			? new Date(value).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' })
+			? new Date(value).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' })
 			: 'Time unavailable';
 	}
 	async function load() {

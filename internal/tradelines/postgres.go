@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"time"
 
 	"kredit/internal/businesspolicy"
@@ -44,10 +45,27 @@ func (s *PostgresStore) SetTransactionalActivationHandler(handler func(context.C
 	s.transactionalActivationHandler = handler
 }
 
+// loadedRows is what the database held when a mutation loaded its trade line.
+// Only rows the mutation changed are written back.
+type loadedRows struct {
+	drawdowns    map[string]Drawdown
+	reservations map[string]Reservation
+}
+
+func (l *loadedRows) drawdownChanged(d *Drawdown) bool {
+	before, ok := l.drawdowns[d.ID]
+	return !ok || !reflect.DeepEqual(before, *d)
+}
+
+func (l *loadedRows) reservationChanged(r *Reservation) bool {
+	before, ok := l.reservations[r.ID]
+	return !ok || before != *r
+}
+
 func (s *PostgresStore) local() *Store {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return &Store{lines: map[string]*TradeLine{}, drawdowns: map[string]*Drawdown{}, reservations: map[string]*Reservation{}, byKey: map[string]string{}, byLine: map[string][]string{}, now: s.now, newID: s.newID, lineGuard: s.lineGuard, maxDrawdownsPerLineDay: s.maxDrawdownsPerLineDay, maxActiveExposureKobo: s.maxActiveExposureKobo, activationHandler: s.activationHandler}
+	return &Store{lines: map[string]*TradeLine{}, drawdowns: map[string]*Drawdown{}, reservations: map[string]*Reservation{}, byKey: map[string]string{}, byLine: map[string][]string{}, loaded: &loadedRows{drawdowns: map[string]Drawdown{}, reservations: map[string]Reservation{}}, now: s.now, newID: s.newID, lineGuard: s.lineGuard, maxDrawdownsPerLineDay: s.maxDrawdownsPerLineDay, maxActiveExposureKobo: s.maxActiveExposureKobo, activationHandler: s.activationHandler}
 }
 
 func (s *PostgresStore) CreateLine(input CreateLineInput) (TradeLine, error) {
@@ -86,21 +104,31 @@ func (s *PostgresStore) CreateLine(input CreateLineInput) (TradeLine, error) {
 	return line, nil
 }
 
+// Get reports a failed read as a missing line. Callers that answer a person
+// use ReadLine, which tells the two apart.
 func (s *PostgresStore) Get(id string) (TradeLine, bool) {
+	line, found, err := s.ReadLine(id)
+	return line, found && err == nil
+}
+
+func (s *PostgresStore) ReadLine(id string) (TradeLine, bool, error) {
 	if s == nil || s.pool == nil {
-		return TradeLine{}, false
+		return TradeLine{}, false, errors.New("trade-line database is not configured")
 	}
 	ctx := s.context()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return TradeLine{}, false
+		return TradeLine{}, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err = db.SetTenantContext(ctx, tx); err != nil {
-		return TradeLine{}, false
+		return TradeLine{}, false, err
 	}
 	line, err := scanLine(tx.QueryRow(ctx, lineSelect+` WHERE id=$1::uuid`, id))
-	return line, err == nil
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TradeLine{}, false, nil
+	}
+	return line, err == nil, err
 }
 func (s *PostgresStore) ListForSupplier(org string) []TradeLine {
 	return s.list(`supplier_organization_id=$1::uuid`, org)
@@ -151,6 +179,21 @@ func (s *PostgresStore) ReserveDrawdown(input CreateDrawdownInput) (Drawdown, Re
 	}
 	return drawdown, reservation, line, nil
 }
+
+// checkPurchasePermission lets another authorized person act for the buyer and
+// keeps a failed check apart from a refusal.
+func checkPurchasePermission(ctx context.Context, tx pgx.Tx, local *Store) *error {
+	failure := new(error)
+	local.SetAuthorizedBuyerCheck(func(businessID, _, action string, amount ledger.Money) bool {
+		var allowed bool
+		if err := tx.QueryRow(ctx, `SELECT app.can_purchase($1::uuid, $2, $3)`, businessID, action, int64(amount)).Scan(&allowed); err != nil {
+			*failure = fmt.Errorf("check purchasing permission: %w", err)
+			return false
+		}
+		return allowed
+	})
+	return failure
+}
 func (s *PostgresStore) ConfirmDrawdown(drawdownID, buyer, agreementHash string) (Drawdown, TradeLine, error) {
 	ctx := s.context()
 	tx, local, lineID, err := s.loadForMutation(ctx, "", drawdownID)
@@ -158,12 +201,11 @@ func (s *PostgresStore) ConfirmDrawdown(drawdownID, buyer, agreementHash string)
 		return Drawdown{}, TradeLine{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	local.SetAuthorizedBuyerCheck(func(businessID, userID, action string, amount ledger.Money) bool {
-		var allowed bool
-		_ = tx.QueryRow(ctx, `SELECT app.can_purchase($1::uuid, $2, $3)`, businessID, action, int64(amount)).Scan(&allowed)
-		return allowed
-	})
+	permissionError := checkPurchasePermission(ctx, tx, local)
 	drawdown, line, err := local.ConfirmDrawdown(drawdownID, buyer, agreementHash)
+	if *permissionError != nil {
+		return Drawdown{}, TradeLine{}, *permissionError
+	}
 	if err != nil {
 		return Drawdown{}, TradeLine{}, err
 	}
@@ -207,11 +249,7 @@ func (s *PostgresStore) RecordDrawdownReceipt(input ReceiptInput) (Drawdown, Tra
 		return Drawdown{}, TradeLine{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	local.SetAuthorizedBuyerCheck(func(businessID, userID, action string, amount ledger.Money) bool {
-		var allowed bool
-		_ = tx.QueryRow(ctx, `SELECT app.can_purchase($1::uuid, $2, $3)`, businessID, action, int64(amount)).Scan(&allowed)
-		return allowed
-	})
+	permissionError := checkPurchasePermission(ctx, tx, local)
 	var finalize func()
 	s.mu.RLock()
 	transactionalHandler := s.transactionalActivationHandler
@@ -229,6 +267,9 @@ func (s *PostgresStore) RecordDrawdownReceipt(input ReceiptInput) (Drawdown, Tra
 		})
 	}
 	drawdown, line, err := local.RecordDrawdownReceipt(input)
+	if *permissionError != nil {
+		return Drawdown{}, TradeLine{}, *permissionError
+	}
 	if err != nil {
 		return Drawdown{}, TradeLine{}, err
 	}
@@ -353,7 +394,10 @@ func (s *PostgresStore) loadForMutation(ctx context.Context, lineID, drawdownID 
 	if lineID == "" {
 		if err := tx.QueryRow(ctx, `SELECT trade_line_id::text FROM app.drawdowns WHERE id=$1::uuid`, drawdownID).Scan(&lineID); err != nil {
 			_ = tx.Rollback(ctx)
-			return nil, nil, "", errors.New("drawdown not found")
+			if errors.Is(err, pgx.ErrNoRows) {
+				err = errors.New("drawdown not found")
+			}
+			return nil, nil, "", err
 		}
 	}
 	local := s.local()
@@ -410,6 +454,7 @@ func loadAggregateTx(ctx context.Context, tx pgx.Tx, local *Store, lineID string
 			d.ReceiptAt = *receiptAt
 		}
 		local.drawdowns[d.ID] = &d
+		local.loaded.drawdowns[d.ID] = cloneDrawdown(d)
 		local.byLine[lineID] = append(local.byLine[lineID], d.ID)
 	}
 	if err := rows.Err(); err != nil {
@@ -428,6 +473,7 @@ func loadAggregateTx(ctx context.Context, tx pgx.Tx, local *Store, lineID string
 			return err
 		}
 		local.reservations[r.ID] = &r
+		local.loaded.reservations[r.ID] = r
 		local.byKey[r.IdempotencyKey] = r.DrawdownID
 	}
 	err = rows.Err()
@@ -445,7 +491,7 @@ func persistAggregateTx(ctx context.Context, tx pgx.Tx, local *Store, lineID str
 	}
 	for _, id := range local.byLine[lineID] {
 		d := local.drawdowns[id]
-		if d == nil {
+		if d == nil || !local.loaded.drawdownChanged(d) {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO app.drawdowns(fee_terms,id,trade_line_id,principal_kobo,goods_description,invoice_reference,invoice_document_hash,due_date,collection_at,grace_hours,terms_version,agreement_hash,state,reservation_id,obligation_id,buyer_confirmed_at,release_actor_id,delivery_method,release_notes,release_evidence_reference,released_at,receipt_state,receipt_actor_id,receipt_issue_reason,receipt_dispute_id,receipt_at,activated_at,created_at,legal_versions) VALUES($28::jsonb,$1::uuid,$2::uuid,$3,$4,NULLIF($5,''),NULLIF($6,''),$7::date,$8,$9,$10,$11,$12,NULLIF($13,'')::uuid,NULLIF($14,'')::uuid,$15,NULLIF($16,'')::uuid,NULLIF($17,''),NULLIF($18,''),NULLIF($19,''),$20,NULLIF($21,''),NULLIF($22,'')::uuid,NULLIF($23,''),NULLIF($24,'')::uuid,$25,$26,$27,$29::jsonb) ON CONFLICT(id) DO UPDATE SET state=EXCLUDED.state,reservation_id=EXCLUDED.reservation_id,obligation_id=EXCLUDED.obligation_id,buyer_confirmed_at=EXCLUDED.buyer_confirmed_at,release_actor_id=EXCLUDED.release_actor_id,delivery_method=EXCLUDED.delivery_method,release_notes=EXCLUDED.release_notes,release_evidence_reference=EXCLUDED.release_evidence_reference,released_at=EXCLUDED.released_at,receipt_state=EXCLUDED.receipt_state,receipt_actor_id=EXCLUDED.receipt_actor_id,receipt_issue_reason=EXCLUDED.receipt_issue_reason,receipt_dispute_id=EXCLUDED.receipt_dispute_id,receipt_at=EXCLUDED.receipt_at,activated_at=EXCLUDED.activated_at`, d.ID, d.TradeLineID, int64(d.PrincipalKobo), d.GoodsDescription, d.InvoiceReference, d.InvoiceDocumentHash, d.DueDate, d.CollectionAt, d.GraceHours, d.TermsVersion, d.AgreementHash, d.State, d.ReservationID, d.ObligationID, nullableTime(d.BuyerConfirmedAt), d.ReleaseActorID, d.DeliveryMethod, d.ReleaseNotes, d.ReleaseEvidenceReference, nullableTime(d.ReleasedAt), d.ReceiptState, d.ReceiptActorID, d.ReceiptIssueReason, d.ReceiptDisputeID, nullableTime(d.ReceiptAt), nullableTime(d.ActivatedAt), d.CreatedAt, feeTermsJSON(d.FeeTerms), legalVersionsJSON(d.LegalVersions)); err != nil {
@@ -468,12 +514,17 @@ func persistAggregateTx(ctx context.Context, tx pgx.Tx, local *Store, lineID str
 					return err
 				}
 				if changed.RowsAffected() > 0 {
-					// The aggregate was already loaded under the caller's RLS context.
-					// Buyer requests do not carry a supplier organization context.
-					if _, err = tx.Exec(ctx, `SELECT set_config('app.current_organization_id',$1,true)`, line.SupplierOrganizationID); err != nil {
+					// Buyer requests do not carry a supplier organization context, so
+					// only this audit row is written as the supplier.
+					identity, _ := db.TenantFromContext(ctx)
+					restore, err := db.SwapScope(ctx, tx, identity.UserID, line.SupplierOrganizationID)
+					if err != nil {
 						return err
 					}
 					if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES(app.current_user_id(),$1::uuid,'trade_line.receipt_issue_resolved','drawdown',$2,'success','notice',jsonb_build_object('dispute_id',$3::text,'resolution',$4::text))`, line.SupplierOrganizationID, d.ID, d.ReceiptDisputeID, disputeState); err != nil {
+						return err
+					}
+					if err = restore(); err != nil {
 						return err
 					}
 				}
@@ -481,7 +532,7 @@ func persistAggregateTx(ctx context.Context, tx pgx.Tx, local *Store, lineID str
 		}
 	}
 	for _, r := range local.reservations {
-		if r.TradeLineID != lineID {
+		if r.TradeLineID != lineID || !local.loaded.reservationChanged(r) {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO app.drawdown_reservations(id,trade_line_id,drawdown_id,amount_kobo,state,expires_at,idempotency_key,created_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8) ON CONFLICT(id) DO UPDATE SET state=EXCLUDED.state`, r.ID, r.TradeLineID, r.DrawdownID, int64(r.AmountKobo), r.State, r.ExpiresAt, r.IdempotencyKey, r.CreatedAt); err != nil {
@@ -520,7 +571,7 @@ func (s *PostgresStore) appendAggregateEventsTx(ctx context.Context, tx pgx.Tx, 
 	}
 	for _, drawdownID := range local.byLine[lineID] {
 		drawdown := local.drawdowns[drawdownID]
-		if drawdown == nil {
+		if drawdown == nil || !local.loaded.drawdownChanged(drawdown) {
 			continue
 		}
 		events := []string{}
@@ -610,6 +661,8 @@ func legalVersionsJSON(versions *legalpublication.Versions) []byte {
 // ForContext returns an immutable request-scoped facade. Shared configuration
 // remains in Store; no request can overwrite another request's tenant identity.
 func (s *PostgresStore) ForContext(ctx context.Context) Service {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return &PostgresStore{Store: s.Store, pool: s.pool, outbox: s.outbox, transactionalActivationHandler: s.transactionalActivationHandler, requestContext: ctx}
 }
 func (s *PostgresStore) context() context.Context {

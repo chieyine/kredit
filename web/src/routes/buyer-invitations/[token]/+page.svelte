@@ -2,7 +2,16 @@
 	import { page } from '$app/state';
 	import { untrack, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { checkedJSON, LatestRequest, record, text, publicError, RequestError, errorText } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		LatestRequest,
+		optionalText,
+		record,
+		text,
+		publicError,
+		RequestError,
+		errorText
+	} from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
 	import { productLabel } from '$lib/product-language';
 
@@ -31,7 +40,7 @@
 				if (!Array.isArray(items)) throw new Error('Invalid businesses');
 				return items.map((v) => {
 					const r = record(v);
-					return { id: text(r.id), name: text(r.trading_name) || text(r.legal_name) };
+					return { id: text(r.id), name: optionalText(r.trading_name) || text(r.legal_name) };
 				});
 			},
 			{ signal: abort.signal }
@@ -78,7 +87,7 @@
 						text(invitation[key]);
 					if (!Number.isFinite(Date.parse(String(invitation.expires_at)))) throw new Error('Invalid invitation');
 					text(supplier.legal_name);
-					text(supplier.trading_name);
+					supplier.trading_name = optionalText(supplier.trading_name);
 					text(record(row.legal_versions).terms_version);
 					text(record(row.legal_versions).privacy_version);
 					text(row.identity_notice);

@@ -6,11 +6,13 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"kredit/internal/collections"
 	"kredit/internal/mandates"
 	"kredit/internal/providers/bankdebit"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -119,5 +121,101 @@ func TestReversalEventsNameKreditsOwnDebit(t *testing.T) {
 		if err != nil || n.PaymentReference != test.want {
 			t.Errorf("%s: %+v %v", test.body, n, err)
 		}
+	}
+}
+
+func TestKeyForTheOtherEnvironmentIsRefused(t *testing.T) {
+	for _, test := range []struct {
+		key, callback string
+		live, ok      bool
+	}{
+		{"MK_TEST_A", "https://kredit.ng/x", false, true},
+		{"MK_PROD_A", "https://kredit.ng/x", true, true},
+		{"MK_TEST_A", "https://kredit.ng/x", true, false},
+		{"MK_PROD_A", "https://kredit.ng/x", false, false},
+		{"MK_TEST_A", "https://:443/x", false, false},
+		{"MK_TEST_A", "https://kredit.ng/x#part", false, false},
+	} {
+		if _, err := New("m", test.key, "secret", "contract", test.callback, test.live, &storeFixture{}); (err == nil) != test.ok {
+			t.Errorf("%+v: %v", test, err)
+		}
+	}
+}
+
+func TestRefusedTokenIsReplacedOnlyForReads(t *testing.T) {
+	logins, reads, debits := 0, 0, 0
+	c := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/login" {
+			logins++
+			_, _ = w.Write([]byte(`{"requestSuccessful":true,"responseCode":"0","responseBody":{"accessToken":"fresh","expiresIn":3600}}`))
+			return
+		}
+		if r.Method == "GET" {
+			reads++
+			if r.Header.Get("Authorization") != "Bearer fresh" {
+				w.WriteHeader(401)
+				return
+			}
+			mandateJSON(w)
+			return
+		}
+		debits++
+		w.WriteHeader(401)
+	})
+	if _, err := c.GetMandate(t.Context(), "local"); err != nil || logins != 1 || reads != 2 {
+		t.Fatalf("read was not retried once: %v logins=%d reads=%d", err, logins, reads)
+	}
+	_, err := c.Submit(t.Context(), collections.Request{MandateReference: "local", ExternalReference: "saved-ref", AmountKobo: 12345, Currency: "NGN"})
+	if err == nil || debits != 1 {
+		t.Fatalf("debit was sent %d times: %v", debits, err)
+	}
+}
+
+func TestSlowSignInDoesNotHoldOtherCallers(t *testing.T) {
+	release, logins := make(chan struct{}), atomic.Int32{}
+	c := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/login" {
+			logins.Add(1)
+			<-release
+			_, _ = w.Write([]byte(`{"requestSuccessful":true,"responseCode":"0","responseBody":{"accessToken":"fresh","expiresIn":3600}}`))
+			return
+		}
+		mandateJSON(w)
+	})
+	c.token = ""
+	first := make(chan error, 1)
+	go func() { _, err := c.GetMandate(context.Background(), "local"); first <- err }()
+	hurried, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := c.GetMandate(hurried, "local"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("caller waited past its deadline: %v", err)
+	}
+	close(release)
+	if err := <-first; err != nil || logins.Load() != 1 {
+		t.Fatalf("shared sign-in: %v logins=%d", err, logins.Load())
+	}
+}
+
+func TestUnknownBankIsRefusedBeforeTheSavedRequestStarts(t *testing.T) {
+	c := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/banks" {
+			t.Errorf("called %s", r.URL)
+		}
+		_, _ = w.Write([]byte(`{"requestSuccessful":true,"responseCode":"0","responseBody":[{"code":"058","name":"GTBank"}]}`))
+	})
+	// The store has no Begin, so reaching it would panic.
+	if _, err := c.CompleteEnrollment(t.Context(), "local", "buyer", bankdebit.Details{BankCode: "999"}); err == nil {
+		t.Fatal("unlisted bank accepted")
+	}
+}
+
+func TestDatesWithoutOffsetNeverLengthenPermission(t *testing.T) {
+	start, e1 := startDate("2026-01-02T10:00:00")
+	end, e2 := endDate("2026-01-02T10:00:00")
+	if e1 != nil || e2 != nil || !start.Equal(time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)) || !end.Equal(time.Date(2026, 1, 2, 9, 0, 0, 0, time.UTC)) {
+		t.Fatalf("start=%v end=%v %v %v", start, end, e1, e2)
+	}
+	if exact, err := endDate("2026-01-02T10:00:00Z"); err != nil || !exact.Equal(start) {
+		t.Fatalf("a stated offset was changed: %v %v", exact, err)
 	}
 }

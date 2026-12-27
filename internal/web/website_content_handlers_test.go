@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"kredit/internal/platformsettings"
+
+	"github.com/google/uuid"
 )
 
 func verifyWebsitePublication(t *testing.T, server *Server, ownerToken, aal1Token string) {
@@ -19,6 +21,7 @@ func verifyWebsitePublication(t *testing.T, server *Server, ownerToken, aal1Toke
 			req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
 		}
 		if method != "GET" {
+			req.Header.Set("Idempotency-Key", uuid.NewString())
 			req.Header.Set("Origin", "http://localhost")
 			req.Header.Set("Sec-Fetch-Site", "same-origin")
 			req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "website-csrf-fixture"})

@@ -53,14 +53,17 @@ func (s *Store) AppendTx(ctx context.Context, tx pgx.Tx, event Event) (string, e
 	err := tx.QueryRow(ctx, `
 		INSERT INTO app.outbox_events (aggregate_type, aggregate_id, event_type, payload, idempotency_key)
 		VALUES ($1,$2,$3,$4::jsonb,$5)
-		ON CONFLICT (idempotency_key) DO UPDATE SET id = app.outbox_events.id
-		WHERE app.outbox_events.aggregate_type=EXCLUDED.aggregate_type
-		  AND app.outbox_events.aggregate_id=EXCLUDED.aggregate_id
-		  AND app.outbox_events.event_type=EXCLUDED.event_type
-		  AND app.outbox_events.payload=EXCLUDED.payload
+		ON CONFLICT (idempotency_key) DO NOTHING
 		RETURNING id::text`, event.AggregateType, event.AggregateID, event.EventType, event.Payload, event.IdempotencyKey).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", errors.New("outbox idempotency key was reused for a different event")
+		// Already saved. The API may not read events, so the database compares.
+		var saved *string
+		if err = tx.QueryRow(ctx, `SELECT app.matching_outbox_event($1,$2,$3,$4,$5::jsonb)::text`, event.IdempotencyKey, event.AggregateType, event.AggregateID, event.EventType, event.Payload).Scan(&saved); err == nil {
+			if saved == nil {
+				return "", errors.New("outbox idempotency key was reused for a different event")
+			}
+			return *saved, nil
+		}
 	}
 	if err != nil {
 		return "", fmt.Errorf("append outbox event: %w", err)
@@ -83,6 +86,8 @@ func (s *Store) Claim(ctx context.Context, limit int) (claimed []Event, retErr e
 	// Recovery obeys the same batch bound and nonblocking row-lock policy as
 	// claiming. A locked expired event must not stop unrelated pending work.
 	// The existing processing_started_at partial index supports this scan.
+	// An event that keeps outliving its lease waits as long as one that keeps
+	// failing, so it cannot take a worker down every ten minutes for ever.
 	if _, err := tx.Exec(ctx, `
 		WITH expired AS (
 		    SELECT id FROM app.outbox_events
@@ -93,42 +98,34 @@ func (s *Store) Claim(ctx context.Context, limit int) (claimed []Event, retErr e
 		    FOR UPDATE SKIP LOCKED
 		)
 		UPDATE app.outbox_events e
-		SET state='failed', available_at=now(),
+		SET state='failed',
+		    available_at=CASE WHEN e.attempts >= $2 THEN now() + make_interval(secs => $3) ELSE now() END,
 		    last_error=COALESCE(e.last_error, 'processing lease expired'),
 		    processing_started_at=NULL
-		FROM expired WHERE e.id=expired.id`, limit); err != nil {
+		FROM expired WHERE e.id=expired.id`, limit, extendedDelayAttempts, extendedDelay.Seconds()); err != nil {
 		return nil, fmt.Errorf("recover expired outbox claims: %w", err)
 	}
 	rows, err := tx.Query(ctx, `
+		WITH due AS (
+		    SELECT id FROM app.outbox_events
+		    WHERE state IN ('pending','failed') AND available_at <= now()
+		    ORDER BY created_at, id
+		    FOR UPDATE SKIP LOCKED
+		    LIMIT $1
+		), claimed AS (
+		    UPDATE app.outbox_events e
+		    SET state='processing', attempts=e.attempts+1, processing_started_at=now()
+		    FROM due WHERE e.id=due.id
+		    RETURNING e.*
+		)
 		SELECT id::text, aggregate_type, aggregate_id, event_type, payload, idempotency_key, state, attempts, available_at, COALESCE(last_error,''), created_at, published_at, processing_started_at
-		FROM app.outbox_events
-		WHERE state IN ('pending','failed') AND available_at <= now()
-		ORDER BY created_at, id
-		FOR UPDATE SKIP LOCKED
-		LIMIT $1`, limit)
+		FROM claimed ORDER BY created_at, id`, limit)
 	if err != nil {
 		return nil, err
 	}
-	events := make([]Event, 0, limit)
-	for rows.Next() {
-		var event Event
-		if err := rows.Scan(&event.ID, &event.AggregateType, &event.AggregateID, &event.EventType, &event.Payload, &event.IdempotencyKey, &event.State, &event.Attempts, &event.AvailableAt, &event.LastError, &event.CreatedAt, &event.PublishedAt, &event.ProcessingStartedAt); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		events = append(events, event)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	events, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Event])
+	if err != nil {
 		return nil, err
-	}
-	rows.Close()
-	for index := range events {
-		event := &events[index]
-		event.State = "processing"
-		if err := tx.QueryRow(ctx, `UPDATE app.outbox_events SET state = 'processing', attempts = attempts + 1, processing_started_at = now() WHERE id = $1::uuid RETURNING attempts, processing_started_at`, event.ID).Scan(&event.Attempts, &event.ProcessingStartedAt); err != nil {
-			return nil, err
-		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -152,6 +149,24 @@ func (s *Store) MarkPublished(ctx context.Context, event Event) error {
 		return ErrClaimLost
 	}
 	return nil
+}
+
+// Release returns claimed events that were never attempted. The attempt is not
+// counted, and the same fence as completion protects a newer claim.
+func (s *Store) Release(ctx context.Context, events []Event) error {
+	if s == nil || s.pool == nil {
+		return errors.New("outbox database is required")
+	}
+	ids, attempts, started := make([]string, len(events)), make([]int, len(events)), make([]*time.Time, len(events))
+	for i, event := range events {
+		ids[i], attempts[i], started[i] = event.ID, event.Attempts, event.ProcessingStartedAt
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE app.outbox_events e
+		SET state=CASE WHEN e.attempts > 1 THEN 'failed' ELSE 'pending' END, attempts=e.attempts-1, processing_started_at=NULL
+		FROM unnest($1::uuid[],$2::int[],$3::timestamptz[]) AS c(id,attempts,started_at)
+		WHERE e.id=c.id AND e.state='processing' AND e.attempts=c.attempts AND e.processing_started_at=c.started_at`, ids, attempts, started)
+	return err
 }
 
 func (s *Store) MarkFailed(ctx context.Context, event Event, reason string, retryAt time.Time) error {

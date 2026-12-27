@@ -70,7 +70,7 @@ func (c Config) RetainedCollections() ([]RetainedCollectionConnection, error) {
 			return nil, errors.New("the saved active account must match its current connection exactly")
 		}
 		if connection.Adapter == "" || connection.Adapter == "connector" || connection.Adapter == "mono" {
-			if err := validateProductionURL("retained collection endpoint", connection.Endpoint); err != nil {
+			if err := validateExternalURL("retained collection endpoint", connection.Endpoint); err != nil {
 				return nil, err
 			}
 		}
@@ -105,7 +105,7 @@ func (c Config) RetainedIdentities() ([]RetainedCollectionConnection, error) {
 		if a.Adapter != "" && a.Adapter != "connector" && a.Adapter != "mono" {
 			return nil, errors.New("identity adapter must be mono or connector")
 		}
-		if err := validateProductionURL("saved identity endpoint", a.Endpoint); err != nil {
+		if err := validateExternalURL("saved identity endpoint", a.Endpoint); err != nil {
 			return nil, err
 		}
 		if len(a.Token) < 32 || strings.ContainsAny(a.Token+a.WebhookSecret, "\r\n") || (a.Adapter != "mono" && len(a.WebhookSecret) < 32) {

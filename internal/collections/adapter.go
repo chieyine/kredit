@@ -36,6 +36,11 @@ func (a ApprovalRecord) Valid(providerName string, now time.Time) error {
 	if len(a.AllowedCapabilities) == 0 {
 		return errors.New("at least one provider capability must be approved")
 	}
+	for _, capability := range a.AllowedCapabilities {
+		if !capability.known() {
+			return errors.New("the approval names an unknown provider capability")
+		}
+	}
 	return nil
 }
 
@@ -74,6 +79,15 @@ func (a *ApprovedAdapter) Capabilities() Capabilities {
 	}
 	return Capabilities{}
 }
+
+// Health keeps an open circuit visible when a health-reporting provider is
+// wrapped in its approval.
+func (a *ApprovedAdapter) Health() HealthStatus {
+	if provider, ok := a.inner.(HealthProvider); ok {
+		return provider.Health()
+	}
+	return HealthStatus{State: CircuitClosed, Healthy: a.inner != nil}
+}
 func (a *ApprovedAdapter) Enabled() bool {
 	return a.featureOn && a.inner != nil && a.approval.Valid(a.Name(), a.now()) == nil
 }
@@ -83,7 +97,7 @@ func (a *ApprovedAdapter) Approval() ApprovalRecord {
 	return approval
 }
 func (a *ApprovedAdapter) Submit(ctx context.Context, request Request) (Response, error) {
-	if err := a.gate(int64(request.AmountKobo)); err != nil {
+	if err := a.gate(request); err != nil {
 		return Response{}, NotSubmitted(err)
 	}
 	return a.inner.Submit(ctx, request)
@@ -114,7 +128,12 @@ func (a *ApprovedAdapter) Sign(event Webhook) string {
 	return ""
 }
 
-func (a *ApprovedAdapter) gate(amount int64) error {
+// mandateDebitCapabilities are what a debit against a standing bank permission
+// uses: it recurs, and each amount is what is owed that day.
+var mandateDebitCapabilities = []Capability{CapabilityRecurring, CapabilityVariable}
+
+func (a *ApprovedAdapter) gate(request Request) error {
+	amount := int64(request.AmountKobo)
 	if amount <= 0 {
 		return errors.New("collection amount must be positive")
 	}
@@ -127,8 +146,14 @@ func (a *ApprovedAdapter) gate(amount int64) error {
 	if err := a.approval.Valid(a.Name(), a.now()); err != nil {
 		return err
 	}
-	if !a.approval.Allows(CapabilityOneTime) {
-		return errors.New("one-time collection capability is not approved")
+	required := []Capability{CapabilityOneTime}
+	if request.MandateReference != "" {
+		required = mandateDebitCapabilities
+	}
+	for _, capability := range required {
+		if !a.approval.Allows(capability) {
+			return errors.New("the provider approval does not cover " + string(capability))
+		}
 	}
 	if a.approval.PilotLimitKobo > 0 && amount > a.approval.PilotLimitKobo {
 		return errors.New("collection amount exceeds approved pilot limit")

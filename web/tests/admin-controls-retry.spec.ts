@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('unknown protected command survives reload and cannot be replaced with changed details', async ({
+test('unknown protected command survives reload and never blocks another target', async ({
 	page,
 	context,
 	baseURL
@@ -31,25 +31,34 @@ test('unknown protected command survives reload and cannot be replaced with chan
 			json: { command: { ...route.request().postDataJSON(), id: 'saved-command', state: 'APPLIED' } }
 		});
 	});
-	const fill = async (target: string) => {
+	const fill = async (target: string, reason = 'Confirmed synthetic account review') => {
 		await expect(page.locator('form[data-ready="true"]')).toBeVisible();
 		await page.getByLabel('Target ID').fill(target);
-		await page.getByLabel('Structured reason').fill('Confirmed synthetic account review');
-		await page.getByRole('button', { name: 'Preview impact', exact: true }).click();
+		await page.getByLabel('Structured reason').fill(reason);
+		// Editing removes the old preview, which moves the page under a mouse click.
+		await expect(page.getByRole('heading', { name: 'Impact preview' })).toHaveCount(0);
+		await page.getByRole('button', { name: 'Preview impact', exact: true }).press('Enter');
 		await page.getByRole('button', { name: 'Apply this change', exact: true }).click();
 	};
 	const first = '00000000-0000-0000-0000-000000000202';
 	await page.goto('/admin/controls');
 	await fill(first);
 	await expect(page.getByText(/We have not confirmed the result/)).toBeVisible();
-	await fill('00000000-0000-0000-0000-000000000203');
+	// The same target with other details waits for the first answer.
+	await fill(first, 'A different reason for the same person');
 	await expect(page.getByText(/Your earlier request may already have completed/)).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Open the audit trail' })).toBeVisible();
 	expect(attempts).toHaveLength(1);
+	// An urgent action on somebody else does not.
+	await fill('00000000-0000-0000-0000-000000000203');
+	await expect(page.getByText('Done. Reference saved-command')).toBeVisible();
+	expect(attempts).toHaveLength(2);
+	expect(attempts[1].key).not.toBe(attempts[0].key);
 	await page.reload();
 	await fill(first);
 	await expect(page.getByText('Done. Reference saved-command')).toBeVisible();
-	expect(attempts).toHaveLength(2);
-	expect(attempts[1]).toEqual(attempts[0]);
+	expect(attempts).toHaveLength(3);
+	expect(attempts[2]).toEqual(attempts[0]);
 });
 
 test('document recovery uses the version returned by the protected preview', async ({ page, context, baseURL }) => {

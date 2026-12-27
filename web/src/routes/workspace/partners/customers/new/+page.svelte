@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { requestedWorkspace } from '$lib/workspace-context';
-	import { onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
+	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
 	import {
 		checkedJSON,
+		customerInvitationURL,
 		record,
 		rows,
-		text,
 		publicError,
 		LatestRequest,
 		errorText,
@@ -14,6 +15,7 @@
 	import { MutationIntent } from '$lib/api/mutation';
 	import ShareActions from '$lib/components/ShareActions.svelte';
 	import { organization, type Organization } from '$lib/records';
+	const account = getContext<AccountContext>(ACCOUNT_CONTEXT);
 	let organizations: Organization[] = $state([]),
 		organizationID = $state(''),
 		targetType = $state('email'),
@@ -28,6 +30,9 @@
 		invitationURL = $state(''),
 		copied = $state(false);
 	let loading = $state(true);
+	const customersHref = $derived(
+		`/workspace/partners/customers${organizationID ? `?organization=${encodeURIComponent(organizationID)}` : ''}`
+	);
 	const reads = new LatestRequest(),
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- idempotency keys are never rendered
 		intents = new Map<string, MutationIntent>();
@@ -66,7 +71,8 @@
 		error = '';
 		try {
 			const path = `/api/v1/organizations/${encodeURIComponent(organizationID)}/buyer-invitations`;
-			if (!intents.has(path)) intents.set(path, new MutationIntent('create-customer-invitation', path));
+			if (!intents.has(path))
+				intents.set(path, new MutationIntent(`create-customer-invitation:${account.userID}`, path));
 			invitationURL = await intents.get(path)!.run(
 				{
 					target: targetType === 'phone' ? normalizeNigerianPhone(target) : target.trim(),
@@ -77,18 +83,7 @@
 					business_address: address,
 					industry
 				},
-				(value) => {
-					const link = text(record(value).invitation_url),
-						url = new URL(link, location.origin);
-					if (
-						!['https:', 'http:'].includes(url.protocol) ||
-						!url.pathname.startsWith('/buyer-invitations/') ||
-						url.username ||
-						url.password
-					)
-						throw new Error('Invalid customer link');
-					return url.href;
-				}
+				(value) => customerInvitationURL(record(value).invitation_url)
 			);
 		} catch (cause) {
 			error = errorText(cause, 'We could not confirm the customer link.');
@@ -109,7 +104,7 @@
 
 <svelte:head><title>Add a customer — Kredit</title></svelte:head>
 <main class="shell workspace invite">
-	<a href="/workspace/partners/customers">← Customers</a>
+	<a href={customersHref}>← Customers</a>
 	<p class="eyebrow">Add a customer</p>
 	<h1>Invite a business customer</h1>
 	<p class="lede">
@@ -124,8 +119,8 @@
 				title="Your Kredit customer link"
 				text={`Hello ${legalName}, please open this private link to check your details for our credit sales.`}
 				url={invitationURL}
-			/><button onclick={copy}>{copied ? 'Copied' : 'Copy only the link'}</button><a
-				href="/workspace/partners/customers">Back to customers</a
+			/><button onclick={copy}>{copied ? 'Copied' : 'Copy only the link'}</button><a href={customersHref}
+				>Back to customers</a
 			>
 		</section>{:else}
 		<form class="card" onsubmit={submit}>

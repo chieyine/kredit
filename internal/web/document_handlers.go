@@ -36,6 +36,10 @@ func (s *Server) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
+	if err := generalDocumentError(input.Purpose, input.RetentionClass); err != nil {
+		writeProblem(w, http.StatusUnprocessableEntity, "document_invalid", err.Error())
+		return
+	}
 	content, err := base64.StdEncoding.DecodeString(input.ContentBase64)
 	if err != nil {
 		writeProblem(w, http.StatusBadRequest, "invalid_document", "That file could not be read. Please try uploading it again.")
@@ -132,4 +136,15 @@ func (s *Server) buyerInvoice(w http.ResponseWriter, r *http.Request) {
 	}
 	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: view.Request.SupplierOrganizationID, Action: "sale.invoice_downloaded", ResourceType: "document", ResourceID: doc.ID, Outcome: "success", RequestID: requestIDFromContext(r.Context())})
 	writeJSON(w, 200, map[string]any{"url": url, "expires_in_seconds": 300})
+}
+
+// generalDocumentError limits these two routes to the one kind of file they
+// exist for. Dispute, identity and business-check files have their own routes
+// with their own permission checks, and those trust the purpose they are saved
+// under.
+func generalDocumentError(purpose, retentionClass string) error {
+	if strings.TrimSpace(purpose) != "credit_invoice" || strings.TrimSpace(retentionClass) != "financial_agreement" {
+		return errors.New("only an invoice for a sale can be uploaded here")
+	}
+	return nil
 }

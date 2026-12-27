@@ -132,3 +132,17 @@ func (s *Store) SendWhatsAppReply(ctx context.Context, event, to, body string) e
 	_, err := provider.Send(ctx, Message{EventID: replyEventPrefix + event, RecipientID: to, Channel: ChannelWhatsApp, Template: "WhatsAppCommandResponse", TemplateVersion: "v1", Body: body, Destination: to})
 	return err
 }
+
+// SealDestination protects a contact detail that must wait in a queued job.
+func (s *Store) SealDestination(value string) ([]byte, error) {
+	if value == "" {
+		return nil, errors.New("destination is required")
+	}
+	return s.encryptDestination([]byte(value))
+}
+
+// OpenDestination reads a value written by SealDestination.
+func (s *Store) OpenDestination(value []byte) (string, error) {
+	plain, err := s.decryptDestination(value)
+	return string(plain), err
+}

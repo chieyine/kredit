@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"kredit/internal/access"
+	"kredit/internal/db"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,8 @@ type AuthorizationInput struct {
 	BusinessID             string
 	AmountCeiling          int64
 	Purpose                string
+	// restores is the ended permission this one replaces.
+	restores string
 }
 
 type Mandate struct {
@@ -57,7 +60,10 @@ type Mandate struct {
 	StartsAt               time.Time `json:"starts_at,omitzero"`
 	EndsAt                 time.Time `json:"ends_at,omitzero"`
 	// UnusedKobo is what the permission can still promise. Nil when not looked up.
-	UnusedKobo      *int64    `json:"-"`
+	UnusedKobo *int64 `json:"-"`
+	// InactiveOnly is set by a provider that reports a permission as merely not
+	// active, without saying whether the customer has ever approved it.
+	InactiveOnly    bool      `json:"-"`
 	Variable        bool      `json:"variable"`
 	MultiAccount    bool      `json:"multi_account_recovery"`
 	PartialRecovery bool      `json:"partial_recovery"`
@@ -146,7 +152,7 @@ func (p *PostgresProvider) CreateAuthorizationSession(ctx context.Context, input
 	// Reuse only mandates explicitly scoped to the same supplier, with enough
 	// capacity left after every debt and credit line that already relies on
 	// them, and a validity period covering the requested horizon.
-	err = tx.QueryRow(ctx, `SELECT metadata FROM app.payment_mandates m WHERE provider=$1 AND buyer_subject_id=$2::uuid AND supplier_organization_id=NULLIF($4,'')::uuid AND state IN ('active','pending') AND metadata->>'variable'='true' AND amount_ceiling_kobo >= $3 AND (ends_at IS NULL OR (ends_at > now() AND ends_at >= $5)) AND (starts_at IS NULL OR starts_at <= now()) AND app.mandate_unused_capacity(m.id) >= $3 ORDER BY created_at DESC LIMIT 1`, p.name, input.BusinessID, input.AmountCeiling, input.SupplierOrganizationID, input.RequiredUntil).Scan(&saved)
+	err = tx.QueryRow(ctx, `SELECT metadata FROM app.payment_mandates m WHERE provider=$1 AND buyer_subject_id=$2::uuid AND supplier_organization_id=NULLIF($4,'')::uuid AND state IN ('active','pending') AND metadata->>'variable'='true' AND amount_ceiling_kobo >= $3 AND (ends_at IS NULL OR (ends_at > now() AND ends_at >= $5)) AND (starts_at IS NULL OR starts_at <= now()) AND app.own_mandate_unused_capacity(m.id) >= $3 ORDER BY created_at DESC LIMIT 1`, p.name, input.BusinessID, input.AmountCeiling, input.SupplierOrganizationID, input.RequiredUntil).Scan(&saved)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Mandate{}, err
 	}
@@ -190,6 +196,10 @@ func (p *PostgresProvider) saveAuthorization(ctx context.Context, input Authoriz
 	if mandate.ProviderID == "" || mandate.AmountCeiling <= 0 || mandate.AmountCeiling > input.AmountCeiling {
 		return Mandate{}, errors.New("provider mandate does not match the saved authorization")
 	}
+	// The provider already holds this permission. A caller who leaves now must
+	// not stop it being recorded.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return Mandate{}, err
@@ -235,9 +245,17 @@ func (p *PostgresProvider) saveAuthorization(ctx context.Context, input Authoriz
 	if mandate.Status == Active {
 		mandate.ActivatedAt = mandate.CreatedAt
 	}
-	metadata, _ := json.Marshal(mandate)
+	metadata, err := json.Marshal(mandate)
+	if err != nil {
+		return Mandate{}, err
+	}
 	if _, err = tx.Exec(ctx, `UPDATE app.payment_mandates SET metadata=$2::jsonb,starts_at=$3,ends_at=$4,supplier_organization_id=NULLIF($5,'')::uuid WHERE id=$1::uuid`, mandate.ID, metadata, nullableTime(mandate.StartsAt), nullableTime(mandate.EndsAt), input.SupplierOrganizationID); err != nil {
 		return Mandate{}, err
+	}
+	if input.restores != "" {
+		if err = recordRestore(ctx, tx, input.restores, mandate); err != nil {
+			return Mandate{}, err
+		}
 	}
 	if intentID != "" {
 		actor, reason := "", ""
@@ -251,6 +269,11 @@ func (p *PostgresProvider) saveAuthorization(ctx context.Context, input Authoriz
 		}
 		if _, err = tx.Exec(ctx, `UPDATE app.mandate_authorization_intents SET state='CONFIRMED',provider_reference=$2,resolved_at=now(),resolved_by=NULLIF($3,'')::uuid,resolution_note=NULLIF($4,'') WHERE id=$1::uuid AND state='STARTED'`, intentID, mandate.ProviderID, actor, reason); err != nil {
 			return Mandate{}, err
+		}
+		if actor != "" {
+			if err = auditResolution(ctx, tx, actor, intentID, "link", reason); err != nil {
+				return Mandate{}, err
+			}
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -304,6 +327,11 @@ func (p *PostgresProvider) GetMandate(ctx context.Context, providerID string) (M
 		oldState := mandate.Status
 		if mandate.Status != Cancelled && mandate.Status != Expired {
 			mandate.Status = remoteMandate.Status
+			// Still waiting for the customer's first approval: nothing was
+			// revoked, so do not tell them that it was.
+			if remoteMandate.InactiveOnly && oldState == Pending && mandate.ActivatedAt.IsZero() {
+				mandate.Status = Pending
+			}
 			if mandate.CancellationRequested && mandate.Status != Cancelled && mandate.Status != Expired {
 				mandate.Status = Paused
 			}
@@ -381,12 +409,14 @@ func (p *PostgresProvider) ResolveTradeLineMandate(ctx context.Context, mandateI
 		return Mandate{}, errors.New("mandate, buyer identity, and supplier organization are required")
 	}
 	var mandate Mandate
-	if err := p.pool.QueryRow(ctx, `SELECT * FROM app.trade_line_mandate($1::uuid,$2::uuid,$3::uuid,$4::uuid)`, mandateID, buyerUserID, buyerBusinessID, supplierOrganizationID).Scan(&mandate.ID, &mandate.Provider, &mandate.ProviderID, &mandate.BusinessID, &mandate.UserID, &mandate.SupplierOrganizationID, &mandate.AmountCeiling, &mandate.Status, &mandate.CreatedAt); err != nil {
+	// The lookup answers only the buyer or a member of the seller's business.
+	scoped := &db.ScopedDatabase{Pool: p.pool}
+	if err := scoped.QueryRow(ctx, `SELECT * FROM app.trade_line_mandate($1::uuid,$2::uuid,$3::uuid,$4::uuid)`, mandateID, buyerUserID, buyerBusinessID, supplierOrganizationID).Scan(&mandate.ID, &mandate.Provider, &mandate.ProviderID, &mandate.BusinessID, &mandate.UserID, &mandate.SupplierOrganizationID, &mandate.AmountCeiling, &mandate.Status, &mandate.CreatedAt); err != nil {
 		return Mandate{}, errors.New("mandate not found for buyer business and supplier")
 	}
 	var starts, ends *time.Time
 	var unused int64
-	if err := p.pool.QueryRow(ctx, `SELECT starts_at,ends_at,unused_kobo FROM app.trade_line_mandate_cover($1::uuid,$2::uuid,$3::uuid,$4::uuid)`, mandateID, buyerUserID, buyerBusinessID, supplierOrganizationID).Scan(&starts, &ends, &unused); err != nil {
+	if err := scoped.QueryRow(ctx, `SELECT starts_at,ends_at,unused_kobo FROM app.trade_line_mandate_cover($1::uuid,$2::uuid,$3::uuid,$4::uuid)`, mandateID, buyerUserID, buyerBusinessID, supplierOrganizationID).Scan(&starts, &ends, &unused); err != nil {
 		return Mandate{}, errors.New("mandate cover could not be confirmed")
 	}
 	if starts != nil {
@@ -421,7 +451,7 @@ func (p *PostgresProvider) CancelMandate(ctx context.Context, providerID, reason
 	}
 	// This loads only local evidence and commits the block before remote I/O.
 	// GetMandate performs a remote lookup and must not precede this boundary.
-	mandate, err := p.BlockMandate(ctx, providerID, Paused, "buyer-cancel-request:"+providerID)
+	mandate, err := p.blockMandate(ctx, providerID, Paused, "buyer-cancel-request:"+providerID, reason)
 	if err != nil {
 		return Mandate{}, err
 	}
@@ -444,6 +474,13 @@ func (p *PostgresProvider) RestoreAuthorization(ctx context.Context, providerID 
 	if previous.Status != Cancelled && previous.Status != Expired && previous.Status != Failed {
 		return Mandate{}, errors.New("only cancelled, expired, or failed mandates can be restored")
 	}
+	// Finish the earlier change first; a second restore would leave two
+	// replacements for one permission.
+	if _, open, changeErr := p.OpenChange(ctx, previous.UserID, previous.ID); changeErr != nil {
+		return Mandate{}, changeErr
+	} else if open {
+		return Mandate{}, ErrChangeUnfinished
+	}
 	if p.remote != nil {
 		restored, restoreErr := p.remote.RestoreAuthorization(ctx, providerID)
 		if restoreErr != nil {
@@ -456,6 +493,10 @@ func (p *PostgresProvider) RestoreAuthorization(ctx context.Context, providerID 
 			restored.AmountCeiling = previous.AmountCeiling
 		}
 		restored.UserID, restored.BusinessID, restored.SupplierOrganizationID, restored.Provider = previous.UserID, previous.BusinessID, previous.SupplierOrganizationID, p.name
+		// The provider has already restored it, so a closed browser must not
+		// stop it being recorded.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
 		tx, err := p.pool.Begin(ctx)
 		if err != nil {
 			return Mandate{}, err
@@ -476,9 +517,12 @@ func (p *PostgresProvider) RestoreAuthorization(ctx context.Context, providerID 
 		if _, err := tx.Exec(ctx, `UPDATE app.payment_mandates SET metadata=$2::jsonb,starts_at=$3,ends_at=$4 WHERE id=$1::uuid`, restored.ID, metadata, nullableTime(restored.StartsAt), nullableTime(restored.EndsAt)); err != nil {
 			return Mandate{}, err
 		}
+		if err := recordRestore(ctx, tx, previous.ID, restored); err != nil {
+			return Mandate{}, err
+		}
 		return restored, tx.Commit(ctx)
 	}
-	return p.CreateAuthorizationSession(ctx, AuthorizationInput{SupplierOrganizationID: previous.SupplierOrganizationID, UserID: previous.UserID, BusinessID: previous.BusinessID, AmountCeiling: previous.AmountCeiling, Purpose: "restored"})
+	return p.CreateAuthorizationSession(ctx, AuthorizationInput{SupplierOrganizationID: previous.SupplierOrganizationID, UserID: previous.UserID, BusinessID: previous.BusinessID, AmountCeiling: previous.AmountCeiling, Purpose: "restored", restores: previous.ID})
 }
 
 func NewMockProvider() *MockProvider {
@@ -562,6 +606,12 @@ type BlockingProvider interface {
 }
 
 func (p *PostgresProvider) BlockMandate(ctx context.Context, providerID string, status Status, eventID string) (Mandate, error) {
+	return p.blockMandate(ctx, providerID, status, eventID, "")
+}
+
+// blockMandate also saves the customer's cancellation, when that is the cause,
+// so that it reaches the provider and every sale even if this request ends here.
+func (p *PostgresProvider) blockMandate(ctx context.Context, providerID string, status Status, eventID, cancelReason string) (Mandate, error) {
 	if p == nil || p.pool == nil {
 		return Mandate{}, errors.New("mandate database is unavailable")
 	}
@@ -583,6 +633,7 @@ func (p *PostgresProvider) BlockMandate(ctx context.Context, providerID string, 
 	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, m.UserID); err != nil {
 		return Mandate{}, err
 	}
+	owner := m.UserID
 	var metadata []byte
 	var old string
 	if err = tx.QueryRow(ctx, `SELECT metadata,state FROM app.payment_mandates WHERE id=$1::uuid FOR UPDATE`, m.ID).Scan(&metadata, &old); err != nil {
@@ -616,6 +667,11 @@ func (p *PostgresProvider) BlockMandate(ctx context.Context, providerID string, 
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO app.outbox_events(aggregate_type,aggregate_id,event_type,payload,idempotency_key) VALUES('payment_mandate',$1,'notification.requested',jsonb_build_object('event','MANDATE_REVOKED','status',$2::text),$3) ON CONFLICT(idempotency_key) DO NOTHING`, m.ID, string(m.Status), "mandate-block:"+m.ID+":"+eventID); err != nil {
 		return Mandate{}, err
+	}
+	if cancelReason != "" {
+		if _, err = tx.Exec(ctx, `INSERT INTO app.mandate_changes(mandate_id,kind,user_id,reason) VALUES($1::uuid,'cancel',$2::uuid,$3) ON CONFLICT(mandate_id) WHERE finished_at IS NULL DO NOTHING`, m.ID, owner, cancelReason); err != nil {
+			return Mandate{}, err
+		}
 	}
 	return m, tx.Commit(ctx)
 }

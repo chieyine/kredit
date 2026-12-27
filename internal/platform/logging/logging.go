@@ -1,7 +1,9 @@
 package logging
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"os"
 	"regexp"
@@ -71,12 +73,55 @@ func sanitizeAttr(attribute slog.Attr) slog.Attr {
 		if err, ok := attribute.Value.Any().(error); ok {
 			return slog.String(attribute.Key, SafeError(err))
 		}
+		return slog.Any(attribute.Key, safeValue(attribute.Value.Any()))
 	}
 	return attribute
 }
 
+// safeValue rebuilds a structured value from its JSON form with the same rules
+// as separate attributes. One that has no JSON form is left out.
+func safeValue(value any) any {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "[omitted]"
+	}
+	if raw, ok := value.([]byte); ok {
+		encoded = raw
+		if !json.Valid(raw) {
+			return "[omitted]"
+		}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	var decoded any
+	if decoder.Decode(&decoded) != nil {
+		return "[omitted]"
+	}
+	return redactDecoded(decoded)
+}
+
+func redactDecoded(value any) any {
+	switch typed := value.(type) {
+	case string:
+		return Redact(typed)
+	case []any:
+		for index := range typed {
+			typed[index] = redactDecoded(typed[index])
+		}
+	case map[string]any:
+		for key, item := range typed {
+			if sensitiveMetadataKey(strings.ToLower(key)) {
+				typed[key] = "[redacted]"
+			} else {
+				typed[key] = redactDecoded(item)
+			}
+		}
+	}
+	return value
+}
+
 func sensitiveMetadataKey(key string) bool {
-	for _, fragment := range []string{"token", "secret", "password", "otp", "pin", "bvn", "nin", "phone", "email", "account", "cookie", "authorization"} {
+	for _, fragment := range []string{"token", "secret", "password", "otp", "pin", "bvn", "nin", "phone", "email", "account", "cookie", "authorization", "api_key", "apikey", "api-key", "credential", "private_key", "signature", "passphrase", "verif-hash", "mono-sec-key"} {
 		if strings.Contains(key, fragment) {
 			return true
 		}

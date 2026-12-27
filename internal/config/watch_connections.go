@@ -79,11 +79,15 @@ func WatchConnections(ctx context.Context, applied Config, settings platformsett
 				status = "applying"
 			}
 		}
-		_, writeErr := pool.Exec(checkCtx, `
+		_, writeErr := func() (any, error) {
+			hbCtx, hbCancel := context.WithTimeout(ctx, 5*time.Second)
+			defer hbCancel()
+			return pool.Exec(hbCtx, `
 			INSERT INTO app.runtime_process_instances(boot_id,process,instance_name,version,revision,versions,state,updated_at)
 			VALUES($1::uuid,$2,$3,$4,$5,$6::jsonb,$7,clock_timestamp())
 			ON CONFLICT(boot_id) DO UPDATE SET versions=EXCLUDED.versions,state=EXCLUDED.state,updated_at=EXCLUDED.updated_at`,
-			bootID.String(), process, instance, version, revision, versions, status)
+				bootID.String(), process, instance, version, revision, versions, status)
+		}()
 		cancel()
 		if writeErr != nil && ctx.Err() == nil {
 			slog.Error("runtime instance heartbeat failed", "process", process, "error", writeErr)

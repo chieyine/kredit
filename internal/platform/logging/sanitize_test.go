@@ -62,3 +62,34 @@ func TestSanitizingHandlerRedactsGroupsAndDeferredValues(t *testing.T) {
 		t.Fatal("credential headers were not redacted")
 	}
 }
+
+func TestSecretsAreRemovedFromJSONHeadersStructsAndPaths(t *testing.T) {
+	for _, line := range []string{
+		`provider said {"access_token":"hidden-value","status":"ok"}`,
+		`provider said {\"password\": \"hidden-value\"}`,
+		"Cookie: session=hidden-value; other=hidden-value",
+		"api_key=hidden-value",
+		"used sk_live_hidden-value and FLWSECK-hidden-value",
+	} {
+		if got := Redact(line); strings.Contains(got, "hidden-value") {
+			t.Errorf("leaked: %s", got)
+		}
+	}
+	if got := Redact("your account: 3 sales are due"); got != "your account: 3 sales are due" {
+		t.Errorf("ordinary sentence changed: %s", got)
+	}
+	var output bytes.Buffer
+	logger := slog.New(NewSanitizingHandler(slog.NewJSONHandler(&output, nil)))
+	logger.Info("event", "details", struct {
+		APIKey string `json:"api_key"`
+		Amount int64  `json:"amount"`
+	}{"hidden-value", 5000})
+	if strings.Contains(output.String(), "hidden-value") || !strings.Contains(output.String(), "5000") {
+		t.Errorf("structured value: %s", output.String())
+	}
+	for _, path := range []string{"/api/v1/buyer/bank-authorization/hidden-value", "/api/v1/buyer-invitations//hidden-value", "/api/v1/Buyer-Invitations/hidden-value/accept"} {
+		if got := SafePath(path); strings.Contains(got, "hidden-value") {
+			t.Errorf("path leaked: %s", got)
+		}
+	}
+}

@@ -77,6 +77,7 @@ type Attempt struct {
 	Provider             string           `json:"provider"`
 	ProviderCollectionID string           `json:"provider_collection_id,omitempty"`
 	ExternalReference    string           `json:"external_reference"`
+	Currency             string           `json:"currency,omitempty"` // empty on attempts saved before it was recorded: NGN
 	RequestedAmountKobo  ledger.Money     `json:"requested_amount_kobo"`
 	SucceededAmountKobo  ledger.Money     `json:"succeeded_amount_kobo"`
 	State                string           `json:"state"`
@@ -258,23 +259,21 @@ func (e *Engine) eligibilityForSnapshot(ctx context.Context, obligationID string
 			reasons = append(reasons, ReasonProviderReconcileOnly)
 		}
 	} else {
-		if provider, ok := entry.provider.(CapabilityProvider); ok {
-			capabilities = provider.Capabilities()
+		// The same evaluation routing uses, so a provider refused for a new
+		// permission is refused here too. Refusing before anything is reserved
+		// shows the operator a reason, not a failed attempt against a
+		// customer's account. The amount is capped to the provider's bounds
+		// below, so it is not part of this question.
+		e.mu.Lock()
+		requireApproval := e.requireApproval
+		e.mu.Unlock()
+		request := SelectionRequest{Policy: snapshot.CollectionPolicy, Currency: snapshot.Currency}
+		if snapshot.MandateReference != "" {
+			request.Required = mandateDebitCapabilities
 		}
-		// ApprovedAdapter refuses an unapproved debit at submission. Refusing
-		// it here too means the operator sees the approval gap as a reason,
-		// not as a failed attempt against a customer's account.
-		if approval, recorded := approvalOf(entry.provider); recorded && !approval.Enabled() {
-			reasons = append(reasons, ReasonProviderNotApproved)
-		}
-		// An open circuit refuses the debit before it is sent. Say so before
-		// reserving, rather than recording an attempt that cannot happen.
-		if provider, ok := entry.provider.(HealthProvider); ok && provider.Health().State == CircuitOpen {
-			reasons = append(reasons, ReasonProviderCircuitOpen)
-		}
-	}
-	if err := ValidatePolicy(snapshot.CollectionPolicy, capabilities); err != nil {
-		reasons = append(reasons, "collection_policy_not_supported")
+		candidate := evaluateCandidate(entry.provider, entry.role, entry.rank, requireApproval, request)
+		capabilities = candidate.Capabilities
+		reasons = append(reasons, candidate.Reasons...)
 	}
 
 	if !snapshot.Active {
@@ -432,13 +431,13 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 	}
 	var route *SettlementRoute
 	if e.settlementRoute != nil {
-		route, err = e.settlementRoute(ctx, obligationID, eligibility.AmountKobo)
+		route, err = e.settlementRoute(ctx, obligationID, submitter.provider.Name(), eligibility.AmountKobo)
 		if err != nil {
 			e.mu.Unlock()
 			return Attempt{}, err
 		}
 	}
-	attempt := &Attempt{SettlementRoute: route, MandateReference: snapshot.MandateReference, ID: attemptID, ReservationID: reservation.ID, ObligationID: obligationID, Provider: submitter.provider.Name(), ExternalReference: "kredit-" + attemptID, RequestedAmountKobo: eligibility.AmountKobo, State: AttemptPending, AttemptNumber: number, RequestedAt: e.now()}
+	attempt := &Attempt{SettlementRoute: route, MandateReference: snapshot.MandateReference, ID: attemptID, ReservationID: reservation.ID, ObligationID: obligationID, Provider: submitter.provider.Name(), ExternalReference: "kredit-" + attemptID, Currency: snapshot.Currency, RequestedAmountKobo: eligibility.AmountKobo, State: AttemptPending, AttemptNumber: number, RequestedAt: e.now()}
 	e.reservations[reservation.ID] = reservation
 	e.attempts[attempt.ID] = attempt
 	e.byKey[obligationID+"\x00"+idempotencyKey] = attempt.ID
@@ -719,49 +718,68 @@ func (e *Engine) ResolveNotReceived(ctx context.Context, attemptID string) (Atte
 	if !errors.Is(err, ErrCollectionNotFound) {
 		return attempt, err
 	}
+	return e.releaseNotReceived(attemptID, err)
+}
+
+// releaseNotReceived acts on the provider's statement, missing, that it holds no
+// such debit.
+func (e *Engine) releaseNotReceived(attemptID string, missing error) (Attempt, error) {
 	e.mu.Lock()
 	saved := e.attempts[attemptID]
 	recent := saved != nil && e.now().Sub(saved.RequestedAt) < NotReceivedAfter
 	e.mu.Unlock()
 	if recent {
-		return Attempt{}, err
+		return Attempt{}, missing
 	}
 	return e.releaseUnsubmitted(attemptID)
 }
 
 func (e *Engine) Reconcile(ctx context.Context, attemptID string) (Attempt, error) {
+	event, err := e.lookupOutcome(ctx, attemptID)
+	if err != nil {
+		return Attempt{}, err
+	}
+	return e.ProcessWebhook(ctx, event)
+}
+
+// lookupOutcome asks the original provider for a debit's result and changes
+// nothing, so a durable engine can call it with no transaction open.
+func (e *Engine) lookupOutcome(ctx context.Context, attemptID string) (Webhook, error) {
 	e.mu.Lock()
 	attempt := e.attempts[attemptID]
 	if attempt == nil {
 		e.mu.Unlock()
-		return Attempt{}, errors.New("collection attempt not found")
+		return Webhook{}, errors.New("collection attempt not found")
 	}
 	saved := cloneAttempt(*attempt)
 	e.mu.Unlock()
-	provider, routeErr := e.providerFor(saved.Provider)
-	if routeErr != nil {
-		return Attempt{}, routeErr
+	provider, err := e.providerFor(saved.Provider)
+	if err != nil {
+		return Webhook{}, err
+	}
+	currency := saved.Currency
+	if currency == "" {
+		currency = "NGN"
 	}
 	var response Response
-	var err error
 	if lookup, ok := provider.(ReferenceLookupProvider); ok && saved.MandateReference != "" {
-		response, err = lookup.GetByReference(ctx, Request{SettlementRoute: saved.SettlementRoute, CollectionReference: saved.ProviderCollectionID, MandateReference: saved.MandateReference, ExternalReference: saved.ExternalReference, ObligationID: saved.ObligationID, AmountKobo: saved.RequestedAmountKobo, Currency: "NGN"})
+		response, err = lookup.GetByReference(ctx, Request{SettlementRoute: saved.SettlementRoute, CollectionReference: saved.ProviderCollectionID, MandateReference: saved.MandateReference, ExternalReference: saved.ExternalReference, ObligationID: saved.ObligationID, AmountKobo: saved.RequestedAmountKobo, Currency: currency})
 	} else if saved.ProviderCollectionID != "" {
 		response, err = provider.Get(ctx, saved.ProviderCollectionID)
 	} else {
-		return Attempt{}, errors.New("provider collection identity not available; reconciliation required")
+		return Webhook{}, errors.New("provider collection identity not available; reconciliation required")
 	}
 	if err != nil {
-		return Attempt{}, err
+		return Webhook{}, err
 	}
 	if saved.ProviderCollectionID != "" && response.ProviderCollectionID != saved.ProviderCollectionID {
-		return Attempt{}, errors.New("provider lookup returned a different collection identity")
+		return Webhook{}, errors.New("provider lookup returned a different collection identity")
 	}
 	if response.ProviderCollectionID == "" {
-		return Attempt{}, errors.New("provider lookup did not return a collection identity")
+		return Webhook{}, errors.New("provider lookup did not return a collection identity")
 	}
-	if saved.SucceededAmountKobo > 0 && response.State != ProviderSettled && response.State != ProviderSettlementPending && response.State != ProviderReversed && ((response.State != ProviderSucceeded && response.State != ProviderPartial) || response.SucceededAmountKobo != saved.SucceededAmountKobo) {
-		return Attempt{}, ErrPaymentNotConfirmed
+	if saved.SucceededAmountKobo > 0 && !confirmsRecorded(response, saved.SucceededAmountKobo) {
+		return Webhook{}, ErrPaymentNotConfirmed
 	}
 	encoded, _ := json.Marshal(response)
 	digest := sha256.Sum256(encoded)
@@ -769,7 +787,21 @@ func (e *Engine) Reconcile(ctx context.Context, attemptID string) (Attempt, erro
 	if signer, ok := provider.(WebhookSigner); ok {
 		event.Signature = signer.Sign(event)
 	}
-	return e.ProcessWebhook(ctx, event)
+	return event, nil
+}
+
+// confirmsRecorded reports whether a lookup agrees with money already recorded.
+// A settlement answer may omit the amount, but may not name a different one.
+func confirmsRecorded(response Response, recorded ledger.Money) bool {
+	switch response.State {
+	case ProviderReversed:
+		return true
+	case ProviderSettled, ProviderSettlementPending:
+		return response.SucceededAmountKobo == 0 || response.SucceededAmountKobo == recorded
+	case ProviderSucceeded, ProviderPartial:
+		return response.SucceededAmountKobo == recorded
+	}
+	return false
 }
 func (e *Engine) Retry(ctx context.Context, attemptID string, now time.Time) (Attempt, error) {
 	e.mu.Lock()
@@ -799,15 +831,26 @@ func (e *Engine) Retry(ctx context.Context, attemptID string, now time.Time) (At
 	return e.Start(ctx, obligationID, "retry:"+attemptID, now)
 }
 func (e *Engine) Cancel(ctx context.Context, attemptID string) (Attempt, error) {
+	providerID, err := e.requestCancellation(ctx, attemptID)
+	if err != nil {
+		return Attempt{}, err
+	}
+	return e.confirmCancellation(attemptID, providerID)
+}
+
+// requestCancellation asks the provider to stop a debit and changes nothing, so
+// a durable engine can call it with no transaction open. It returns the
+// identity of the debit the provider confirmed as stopped.
+func (e *Engine) requestCancellation(ctx context.Context, attemptID string) (string, error) {
 	e.mu.Lock()
 	attempt := e.attempts[attemptID]
 	if attempt == nil {
 		e.mu.Unlock()
-		return Attempt{}, errors.New("collection attempt not found")
+		return "", nothingSent(errors.New("collection attempt not found"))
 	}
 	if attempt.State != AttemptPending && attempt.State != AttemptSubmitted && attempt.State != AttemptUnknown {
 		e.mu.Unlock()
-		return Attempt{}, errors.New("attempt cannot be cancelled in its current state")
+		return "", nothingSent(errors.New("attempt cannot be cancelled in its current state"))
 	}
 	providerID := attempt.ProviderCollectionID
 	source := e.providerForLocked(attempt.Provider)
@@ -818,34 +861,45 @@ func (e *Engine) Cancel(ctx context.Context, attemptID string) (Attempt, error) 
 	}
 	if !ok || !capabilities.Reversal {
 		e.mu.Unlock()
-		return Attempt{}, errors.New("collection provider does not permit cancellation")
+		return "", nothingSent(errors.New("collection provider does not permit cancellation"))
 	}
 	e.mu.Unlock()
 	if providerID == "" {
-		return Attempt{}, errors.New("provider collection id not available")
+		return "", nothingSent(errors.New("provider collection id not available"))
 	}
 	response, err := provider.Cancel(ctx, providerID)
 	if err != nil {
-		return Attempt{}, err
+		return "", err
 	}
 	if response.State != ProviderReversed {
-		return Attempt{}, errors.New("provider did not confirm cancellation")
+		return "", errors.New("provider did not confirm cancellation")
 	}
 	if response.ProviderCollectionID != providerID {
-		return Attempt{}, errors.New("provider cancellation returned a different collection identity")
+		return "", errors.New("provider cancellation returned a different collection identity")
 	}
+	return providerID, nil
+}
+
+// confirmCancellation records a cancellation the provider has confirmed. The
+// attempt is checked again: its result may have arrived in the meantime.
+func (e *Engine) confirmCancellation(attemptID, providerID string) (Attempt, error) {
 	e.mu.Lock()
-	if attempt.State != AttemptPending && attempt.State != AttemptSubmitted && attempt.State != AttemptUnknown {
-		e.mu.Unlock()
+	defer e.mu.Unlock()
+	attempt := e.attempts[attemptID]
+	if attempt == nil {
+		return Attempt{}, errors.New("collection attempt not found")
+	}
+	if attempt.State == AttemptCancelled && attempt.ProviderCollectionID == providerID {
+		return cloneAttempt(*attempt), nil
+	}
+	if attempt.ProviderCollectionID != providerID || (attempt.State != AttemptPending && attempt.State != AttemptSubmitted && attempt.State != AttemptUnknown) {
 		return Attempt{}, errors.New("collection result changed during cancellation; reconciliation required")
 	}
 	attempt.State, attempt.FinalAt = AttemptCancelled, e.now()
 	if reservation := e.reservations[attempt.ReservationID]; reservation != nil {
 		reservation.State = ReservationReleased
 	}
-	out := cloneAttempt(*attempt)
-	e.mu.Unlock()
-	return out, nil
+	return cloneAttempt(*attempt), nil
 }
 func (e *Engine) GetAttempt(id string) (Attempt, bool) {
 	e.mu.Lock()

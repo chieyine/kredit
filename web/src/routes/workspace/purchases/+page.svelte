@@ -11,14 +11,20 @@
 			? `?business_id=${encodeURIComponent(page.url.searchParams.get('business_id')!)}`
 			: ''
 	);
-	import { adminPost } from '$lib/admin-client';
+	import { MutationIntent } from '$lib/api/mutation';
 	let checkingVerification = $state(false);
 	async function checkVerification() {
 		if (checkingVerification) return;
 		checkingVerification = true;
 		error = '';
 		try {
-			await adminPost(`/api/v1/buyer/me/verification/refresh${businessQuery}`, {});
+			// Checking again is always safe, so an unanswered request never blocks the next.
+			await new MutationIntent('buyer-verification', `/api/v1/buyer/me/verification/refresh${businessQuery}`).run(
+				{},
+				record,
+				'POST',
+				{ guardedByRecord: true }
+			);
 			await load();
 		} catch (cause) {
 			error = errorText(cause, 'We could not check verification.');
@@ -28,12 +34,23 @@
 	}
 	import { exactKobo, formatKobo, sumKobo, type KoboValue } from '$lib/money';
 	import { kobo, saleView, type SaleView } from '$lib/records';
-	import { checkedJSON, LatestRequest, record, rows, text, publicError, errorText } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		LatestRequest,
+		optionalText,
+		record,
+		rows,
+		text,
+		publicError,
+		errorText
+	} from '$lib/api/reliable';
 	import FeedbackPrompt from '$lib/components/FeedbackPrompt.svelte';
 
 	type Portal = {
 		person: { full_name: string };
 		business: { id: string; legal_name: string };
+		/** The identity, business and authority records that belong to this business. */
+		checkSubjects: string[];
 		verification_current: boolean;
 	};
 	type PaymentDay = {
@@ -68,8 +85,11 @@
 										'READY_TO_RELEASE',
 										'GOODS_RELEASED',
 										'RECEIPT_CONFIRMATION_PENDING',
+										'PENDING_BUYER_CONFIRMATION',
+										'RECEIPT_ISSUE_REPORTED',
 										'CANCELLED',
-										'DECLINED'
+										'DECLINED',
+										'EXPIRED'
 								  ].includes(item.request.state)
 								? 0
 								: null
@@ -126,6 +146,10 @@
 						return {
 							person: { full_name: text(record(portal.person).full_name) },
 							business: { id: text(business.id), legal_name: text(business.legal_name) },
+							checkSubjects: [portal.person, portal.business, portal.representative].flatMap((part) => {
+								const id = part ? optionalText(record(part).id) : '';
+								return id ? [id] : [];
+							}),
 							verification_current: response.verification_current === true
 						};
 					},
@@ -277,7 +301,7 @@
 		<p class="eyebrow">Your business · Purchases</p>
 		<h1>Opening your account…</h1>
 	{/if}
-	<IdentityChecks />
+	{#if portal}{#key portal.business.id}<IdentityChecks subjectIDs={portal.checkSubjects} />{/key}{/if}
 	{#if portal?.business?.id}{#key portal.business.id}<RepaymentCustomer
 				businessID={portal.business.id}
 				businessName={portal.business.legal_name}

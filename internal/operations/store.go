@@ -3,7 +3,6 @@ package operations
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +13,9 @@ import (
 )
 
 const highValueThreshold ledger.Money = 1000000
+
+// PageSize bounds one page of recorded operations.
+const PageSize = 200
 
 type Action struct {
 	ID                  string       `json:"id"`
@@ -39,7 +41,9 @@ type Store struct {
 type Service interface {
 	WriteOff(string, string, string, ledger.Money, string, string) (Action, error)
 	WaiveFee(string, string, string, ledger.Money, string, string) (Action, error)
-	ListForOrganization(context.Context, string) ([]Action, error)
+	// ListForOrganization returns at most PageSize actions, newest first. Pass the
+	// last action's ID to read the next page.
+	ListForOrganization(ctx context.Context, organizationID, before string) ([]Action, error)
 }
 
 type IdempotentService interface {
@@ -85,12 +89,13 @@ func (s *Store) adjust(actor, org, obligation string, amount ledger.Money, reaso
 			adjusted += previous.AmountKobo
 		}
 	}
+	actionID := s.newID()
 	var tx ledger.Transaction
 	var err error
 	if kind == "write_off" {
-		tx, err = s.ledger.PostAdjustment(obligation, amount, "write_off", s.now(), "operation:write-off:"+obligation+":"+fmt.Sprint(s.now().UnixNano()))
+		tx, err = s.ledger.PostAdjustment(obligation, amount, "write_off", s.now(), "operation:write-off:"+actionID)
 	} else {
-		tx, err = s.ledger.PostFeeWaiver(obligation, amount, s.now(), "operation:fee-waiver:"+obligation+":"+fmt.Sprint(s.now().UnixNano()))
+		tx, err = s.ledger.PostFeeWaiver(obligation, amount, s.now(), "operation:fee-waiver:"+actionID)
 	}
 	if err != nil {
 		return Action{}, err
@@ -100,11 +105,16 @@ func (s *Store) adjust(actor, org, obligation string, amount ledger.Money, reaso
 			return Action{}, err
 		}
 	}
-	action := &Action{ID: s.newID(), ActorUserID: actor, OrganizationID: org, ActionType: kind, ObligationID: obligation, AmountKobo: amount, Reason: strings.TrimSpace(reason), ApprovedBy: approvedBy, LedgerTransactionID: tx.ID, CreatedAt: s.now()}
+	action := &Action{ID: actionID, ActorUserID: actor, OrganizationID: org, ActionType: kind, ObligationID: obligation, AmountKobo: amount, Reason: strings.TrimSpace(reason), ApprovedBy: approvedBy, LedgerTransactionID: tx.ID, CreatedAt: s.now()}
 	s.actions[action.ID] = action
 	return cloneAction(*action), nil
 }
-func (s *Store) ListForOrganization(_ context.Context, org string) ([]Action, error) {
+
+// The development store returns everything in one page.
+func (s *Store) ListForOrganization(_ context.Context, org, before string) ([]Action, error) {
+	if before != "" {
+		return []Action{}, nil
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := []Action{}

@@ -16,4 +16,17 @@ func TestConfigCheckFailsClosedWithoutLaunchEvidence(t *testing.T) {
 	if !strings.Contains(string(output), "production configuration rejected") {
 		t.Fatalf("unexpected output: %s", output)
 	}
+	for name, test := range map[string]struct {
+		args []string
+		want string
+	}{
+		"misspelled option":   {[]string{"stored"}, "unexpected argument"},
+		"missing environment": {nil, "not production"},
+	} {
+		command = exec.Command("go", append([]string{"run", "."}, test.args...)...)
+		command.Env = append(command.Environ(), "APP_ENV=")
+		if output, err = command.CombinedOutput(); err == nil || !strings.Contains(string(output), test.want) {
+			t.Errorf("%s: %v %s", name, err, output)
+		}
+	}
 }

@@ -121,7 +121,8 @@
 		for (const view of sales.state === 'ready' ? sales.data : []) {
 			const r = view.request;
 			if (closedStates.includes(r.state.toUpperCase())) continue;
-			const id = r.buyer_business_id || r.buyer_user_id;
+			// Two people can buy for one business; each has their own balance and page.
+			const id = `${r.buyer_business_id}:${r.buyer_user_id}`;
 			const row = list.get(`b:${id}`) ?? {
 				key: `b:${id}`,
 				name: r.buyer_legal_name || 'Customer',
@@ -131,7 +132,7 @@
 				waitingKobo: 0n,
 				late: false,
 				href: r.buyer_business_id
-					? `/workspace/partners/customers/${encodeURIComponent(r.buyer_business_id)}${query}`
+					? `/workspace/partners/customers/${encodeURIComponent(r.buyer_business_id)}${query}${r.buyer_user_id ? `&buyer=${encodeURIComponent(r.buyer_user_id)}` : ''}`
 					: `/workspace/sales/${encodeURIComponent(r.id)}${query}`
 			};
 			if (view.obligation) row.owed += exactKobo(view.obligation.outstanding_kobo) ?? 0n;

@@ -134,6 +134,18 @@ func TestControlledSuspendRestoreHoldAndIdempotency(t *testing.T) {
 	if diagnostics.CorrelationID == "correlation-sensitive-1234" || diagnostics.CorrelationID == "" {
 		t.Fatal("correlation id was not redacted")
 	}
+	var job, attempt, maximum int64
+	if err = pool.QueryRow(ctx, `INSERT INTO jobs.river_job(args,kind,max_attempts,attempt,state,finalized_at,queue,priority) VALUES('{}','isolated.retry',3,3,'discarded',now(),'isolated',1) RETURNING id`).Scan(&job); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = pool.Exec(ctx, `DELETE FROM jobs.river_job WHERE id=$1`, job) }()
+	retryJob := CommandInput{Type: "retry_job", TargetType: "job", TargetID: fmt.Sprint(job), Reason: "Provider outage has ended", ExpectedVersion: 4, IdempotencyKey: "job-" + suffix}
+	if retried, err := store.ExecuteCommand(ctx, actor, retryJob); err != nil || fmt.Sprint(retried.Result["max_attempts"]) != "4" {
+		t.Fatalf("job retry: %+v %v", retried, err)
+	}
+	if err = pool.QueryRow(ctx, `SELECT attempt,max_attempts FROM jobs.river_job WHERE id=$1`, job).Scan(&attempt, &maximum); err != nil || attempt >= maximum {
+		t.Fatalf("a requeued job has no attempt left: %d of %d %v", attempt, maximum, err)
+	}
 	var document string
 	if err = pool.QueryRow(ctx, `INSERT INTO app.documents(uploaded_by,purpose,object_key,file_name,content_type,size_bytes,sha256,scan_state,retention_class,upload_completed_at,scan_attempts) VALUES($1::uuid,'evidence',$2,'proof.pdf','application/pdf',4,repeat('a',64),'QUARANTINED','dispute',now(),5) RETURNING id::text`, actor, "isolated-scan-"+suffix).Scan(&document); err != nil {
 		t.Fatal(err)

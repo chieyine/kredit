@@ -100,3 +100,34 @@ func TestConsumerLayawayCancellationAndPriceReduction(t *testing.T) {
 		t.Fatal("cancelled layaway balances incorrect")
 	}
 }
+
+func TestConsumerPaymentCannotLeaveTheMatchingReportOpen(t *testing.T) {
+	now := time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC)
+	terms, hash, err := Prepare(termsFixture(now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Sale{Terms: terms, Hash: hash, State: "offered", Version: 1}
+	if _, err = s.Apply("customer", "buyer", Action{Action: "accept", Hash: hash, Name: "Test Customer", Address: "Synthetic delivery address", Consent: true}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Apply("customer", "buyer", Action{Action: "claim", Amount: 50000, Reference: "BANK-Ref-1", At: now, Note: "Reported completed bank transfer"}, now); err != nil {
+		t.Fatal(err)
+	}
+	s.Events[len(s.Events)-1].ID = "claim-1"
+	payment := Action{Action: "payment", Amount: 40000, Reference: "bank-ref-1", At: now, Note: "Verified actual bank credit receipt"}
+	if _, err = s.Apply("seller", "seller", payment, now); err == nil || s.Paid != 0 {
+		t.Fatal("a different amount was recorded beside the open report", err)
+	}
+	payment.Amount = 50000
+	event, err := s.Apply("seller", "seller", payment, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if event.RelatedID != "claim-1" || s.Events[len(s.Events)-1].RelatedID != "claim-1" {
+		t.Fatal("matching payment did not settle the customer's report", event.RelatedID)
+	}
+	if s.DueAmount("2026-10-15") == 0 {
+		t.Fatal("settled report still silences the next reminder")
+	}
+}

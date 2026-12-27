@@ -18,8 +18,8 @@ func (c *Client) CreateDestination(ctx context.Context, in settlement.Input) (se
 	if e := settlement.ValidateInput(in); e != nil {
 		return settlement.Destination{}, e
 	}
-	if in.Email == "" {
-		return settlement.Destination{}, errors.New("a business contact email is required")
+	if !settlement.ValidEmail(in.Email) {
+		return settlement.Destination{}, settlement.NotCreated(errors.New("a valid business contact email is required"))
 	}
 	var out []struct {
 		Code     string `json:"subAccountCode"`

@@ -32,7 +32,7 @@ func TestPostgresWriteOffIsAtomicIdempotentAndRestartSafe(t *testing.T) {
 	if err := pool.QueryRow(ctx, `INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES('Operation Test','limited_company','test','test') RETURNING id::text`).Scan(&org); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,gen_random_uuid(),10000,'goods',current_date+7,now()+interval '7 days','ACTIVE',$2::uuid) RETURNING id::text`, org, actor).Scan(&request); err != nil {
+	if err := pool.QueryRow(ctx, `WITH buyer_business AS (INSERT INTO app.businesses(owner_user_id,legal_name,business_type,business_address,industry) VALUES($2::uuid,'Fixture buyer','limited_company','test','retail') RETURNING id) INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,(SELECT id FROM buyer_business),10000,'goods',current_date+7,now()+interval '7 days','ACTIVE',$2::uuid) RETURNING id::text`, org, actor).Scan(&request); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, `INSERT INTO app.agreement_versions(credit_request_id,version,canonical_json,document_hash,terms_version,privacy_version,created_by) VALUES($1::uuid,1,'{}',$2,'v1','v1',$3::uuid) RETURNING id::text`, request, "operation-"+request, actor).Scan(&agreement); err != nil {
@@ -63,6 +63,7 @@ func TestPostgresWriteOffIsAtomicIdempotentAndRestartSafe(t *testing.T) {
 		_, _ = pool.Exec(ctx, `DELETE FROM app.agreement_versions WHERE id=$1::uuid`, agreement)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.credit_requests WHERE id=$1::uuid`, request)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.organizations WHERE id=$1::uuid`, org)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.businesses WHERE owner_user_id=$1::uuid`, actor)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.users WHERE id=$1::uuid`, actor)
 	}()
 	store := NewPostgresStore(pool, outbox.NewStore(pool), nil)

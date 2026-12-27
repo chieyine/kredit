@@ -346,12 +346,12 @@ test('native account menu traps focus and restores it on Escape', async ({ page,
 	await expect(trigger).toBeFocused();
 });
 
-for (const [label, path] of [
-	['home', '/'],
-	['pricing', '/pricing'],
-	['supplier', '/workspace/today'],
-	['give-credit', '/workspace/give?organization=org-a'],
-	['buyer', '/workspace/purchases/orders/sale-1']
+for (const [label, path, heading] of [
+	['home', '/', /.+/],
+	['pricing', '/pricing', /.+/],
+	['supplier', '/workspace/today', 'Who owes me'],
+	['give-credit', '/workspace/give?organization=org-a', 'Give goods on credit'],
+	['buyer', '/workspace/purchases/orders/sale-1', /.+/]
 ] as const) {
 	test(`visual and accessibility evidence: ${label}`, async ({ page, context, baseURL }, testInfo) => {
 		await signedIn(page, context, baseURL);
@@ -359,9 +359,9 @@ for (const [label, path] of [
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
 			await page.goto(path);
-			await expect(page.locator('h1')).toBeVisible();
-			if (path.startsWith('/signin/') || path.startsWith('/workspace/purchases/'))
-				await expect(page.locator('.account-gate')).toHaveCount(0);
+			// The account check has a heading of its own, so wait for this page's.
+			await expect(page.locator('.account-gate')).toHaveCount(0);
+			await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
 			await expect
 				.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
 				.toBeLessThanOrEqual(1);

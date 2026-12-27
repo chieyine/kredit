@@ -32,7 +32,7 @@ func TestReadinessIsDerivedAndProviderExpiryRevokesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _, err = s.RecordKYBDecision("org-1", "provider", "approved", "", now.Add(time.Hour))
+	p, _, err = s.RecordKYBDecisionForReference("org-1", "provider", "kyb-ref", p.Version, "approved", "", now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestReadinessIsDerivedAndProviderExpiryRevokesIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _, err = s.RecordSettlementDecision("org-1", "provider", "verified", "")
+	p, _, err = s.RecordSettlementDecisionForReference("org-1", "provider", "destination-ref", p.Version, "verified", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,8 +71,8 @@ func TestReadinessIsDerivedAndProviderExpiryRevokesIt(t *testing.T) {
 	}
 
 	now = now.Add(2 * time.Hour)
-	changed := s.Reconcile(now)
-	if len(changed) != 1 || changed[0].KYBState != "expired" || changed[0].ReadinessState != "expired" {
+	changed, err := s.Reconcile(now)
+	if err != nil || len(changed) != 1 || changed[0].KYBState != "expired" || changed[0].ReadinessState != "expired" {
 		t.Fatalf("expected durable expiry transition, got %#v", changed)
 	}
 }
@@ -87,7 +87,7 @@ func TestProviderStatesVersionConflictsAndRestrictedSettlementInput(t *testing.T
 		t.Fatal("full account number must not be accepted")
 	}
 	p, _, _ = s.SubmitKYB("org", "owner", "provider-ref", p.Version)
-	p, summary, err := s.RecordKYBDecision("org", "provider", "rejected", "registration_mismatch", time.Time{})
+	p, summary, err := s.RecordKYBDecisionForReference("org", "provider", "provider-ref", p.Version, "rejected", "registration_mismatch", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,5 +173,33 @@ func TestLegalPublicationRequiresNewConsentWithoutRewritingEvidence(t *testing.T
 	})
 	if _, _, err := s.Get(p.OrganizationID); err == nil {
 		t.Fatal("unavailable publication silently fell back")
+	}
+}
+
+func TestDecisionsNeedATargetAndAnEndDate(t *testing.T) {
+	s := NewStore()
+	now := time.Date(2026, 8, 29, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	p, _ := s.Ensure("org", "owner", true, true)
+	p, _, _ = s.SubmitKYB("org", "owner", "kyb-ref", p.Version)
+	for name, attempt := range map[string]struct {
+		reference string
+		version   int64
+		expires   time.Time
+	}{"no reference": {"", p.Version, now.Add(time.Hour)}, "no version": {"kyb-ref", 0, now.Add(time.Hour)}, "no end date": {"kyb-ref", p.Version, time.Time{}}, "past end date": {"kyb-ref", p.Version, now}} {
+		if _, _, err := s.RecordKYBDecisionForReference("org", "provider", attempt.reference, attempt.version, "approved", "", attempt.expires); err == nil {
+			t.Fatalf("%s: approval was accepted", name)
+		}
+	}
+	p, _, err := s.RecordKYBDecisionForReference("org", "provider", "kyb-ref", p.Version, "rejected", "mismatch", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.UpdateSettlement("org", "owner", SettlementInput{ExpectedVersion: p.Version, Provider: "bank", ProviderReference: "ref", AccountLast4: "1234"}); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := s.Reconcile(now.Add(73 * time.Hour))
+	if err != nil || len(changed) != 1 || changed[0].SettlementState != "expired" || changed[0].ReadinessState != "rejected" {
+		t.Fatalf("stale bank check: %#v %v", changed, err)
 	}
 }

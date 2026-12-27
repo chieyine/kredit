@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -16,7 +17,9 @@ import (
 
 	"kredit/internal/platform/txcleanup"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -26,6 +29,12 @@ import (
 // handlers.
 type Service interface {
 	RequestOTP(identifier, channel, purpose string) (OTPChallenge, string, error)
+	// RequestOTPFrom also limits what one caller (a network address) may send to
+	// one contact, so a stranger cannot use up the contact's own allowance.
+	RequestOTPFrom(client, identifier, channel, purpose string) (OTPChallenge, string, error)
+	// ConfirmOTPForUser checks and consumes a code sent to a contact the named
+	// person already has. It never creates a person or a session.
+	ConfirmOTPForUser(userID, challengeID, code, channel, identifier, purpose string) error
 	VerifyOTP(challengeID, code, deviceLabel string) (User, Session, string, error)
 	VerifyOTPForTarget(challengeID, code, deviceLabel, channel, identifier, purpose string) (User, Session, string, error)
 	VerifyAndAttachIdentifier(userID, challengeID, code, channel, identifier string) error
@@ -57,6 +66,13 @@ func (s *PostgresStore) VerifyAndAttachIdentifier(userID, challengeID, code, cha
 	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, userID); err != nil {
 		return fmt.Errorf("set contact verification context: %w", err)
 	}
+	// Serialise with suspension, and with another contact change by this person.
+	var activeUser string
+	if err = tx.QueryRow(ctx, `SELECT id::text FROM app.users WHERE id=$1::uuid AND status='active' FOR NO KEY UPDATE`, userID).Scan(&activeUser); errors.Is(err, pgx.ErrNoRows) {
+		return errors.New("active account is required to change a contact")
+	} else if err != nil {
+		return fmt.Errorf("lock account for contact change: %w", err)
+	}
 	var targetType string
 	var targetHash, codeHash []byte
 	var attempts int
@@ -75,22 +91,23 @@ func (s *PostgresStore) VerifyAndAttachIdentifier(userID, challengeID, code, cha
 	if _, err = tx.Exec(ctx, `UPDATE app.otp_challenges SET attempt_count=attempt_count+1 WHERE id=$1`, challengeID); err != nil {
 		return err
 	}
-	if !hmacEqual(codeHash, s.hashCodeBytes(strings.TrimSpace(code))) {
-		_ = tx.Commit(ctx)
+	if !s.codeMatches(codeHash, challengeID, attachPurpose, targetHash, code) {
+		if err = tx.Commit(ctx); err != nil {
+			return fmt.Errorf("commit otp attempt: %w", err)
+		}
 		return errors.New("otp code is invalid")
 	}
 	column := "normalized_email"
 	if channel == "phone" {
 		column = "normalized_phone"
 	}
-	var conflict bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.users WHERE `+column+`=$1 AND id<>$2)`, identifier, userID).Scan(&conflict); err != nil {
-		return err
-	}
-	if conflict {
-		return errors.New("contact is already attached to another account")
-	}
+	// Row security hides other people's accounts, so only the unique index can
+	// say that the contact is taken.
 	if _, err = tx.Exec(ctx, `UPDATE app.users SET `+column+`=$2 WHERE id=$1`, userID, identifier); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrContactTaken
+		}
 		return fmt.Errorf("attach verified contact: %w", err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE app.otp_challenges SET consumed_at=$2 WHERE id=$1`, challengeID, now); err != nil {
@@ -149,21 +166,21 @@ func NewPostgresStore(pool *pgxpool.Pool, tokenHashKey string) *PostgresStore {
 	return NewPostgresStoreWithKeys(pool, tokenHashKey, tokenHashKey, tokenHashKey)
 }
 
+// NewPostgresStoreWithKeys refuses a missing key: saved codes, sessions and
+// authenticator secrets must never be protected by a value anyone can read here.
 func NewPostgresStoreWithKeys(pool *pgxpool.Pool, tokenHashKey, otpHMACKey, fieldEncryptionKey string) *PostgresStore {
-	if tokenHashKey == "" {
-		tokenHashKey = "development-only-change-me"
-	}
-	if otpHMACKey == "" {
-		otpHMACKey = "development-only-change-me"
-	}
-	if fieldEncryptionKey == "" {
-		fieldEncryptionKey = "development-only-change-me"
+	if tokenHashKey == "" || otpHMACKey == "" || fieldEncryptionKey == "" {
+		panic("auth: session, code and field encryption keys are required")
 	}
 	derived := sha256.Sum256([]byte(fieldEncryptionKey))
 	return &PostgresStore{pool: pool, tokenKey: []byte(tokenHashKey), otpKey: []byte(otpHMACKey), encryptionKey: derived[:], now: func() time.Time { return time.Now().UTC() }}
 }
 
 func (s *PostgresStore) RequestOTP(identifier, channel, purpose string) (OTPChallenge, string, error) {
+	return s.RequestOTPFrom("", identifier, channel, purpose)
+}
+
+func (s *PostgresStore) RequestOTPFrom(client, identifier, channel, purpose string) (OTPChallenge, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	identifier = NormalizeIdentifier(identifier)
@@ -173,15 +190,23 @@ func (s *PostgresStore) RequestOTP(identifier, channel, purpose string) (OTPChal
 		return OTPChallenge{}, "", errors.New("valid identifier and channel are required")
 	}
 	if purpose == "" {
-		purpose = "login"
+		purpose = PurposeLogin
+	}
+	if !knownPurpose(purpose) {
+		return OTPChallenge{}, "", errUnknownPurpose
 	}
 	now := s.now()
+	challengeID := uuid.NewString()
+	var clientHash []byte
+	if client != "" {
+		clientHash = hmacDigest(s.otpKey, []byte("otp-client\x00"+client))
+	}
 	targetHash := s.hashTargetBytes(channel, identifier)
 	code, err := randomOTP()
 	if err != nil {
 		return OTPChallenge{}, "", err
 	}
-	targetCiphertext, err := s.encrypt([]byte(identifier))
+	targetCiphertext, err := s.encrypt(targetPlace(challengeID), []byte(identifier))
 	if err != nil {
 		return OTPChallenge{}, "", err
 	}
@@ -208,27 +233,28 @@ func (s *PostgresStore) RequestOTP(identifier, channel, purpose string) (OTPChal
 	}
 	// A code is only as strong as the number of guesses allowed against one
 	// contact. Codes that were used successfully do not count.
-	var sent, wrong int
+	var all, own otpUse
 	if err := tx.QueryRow(ctx, `
-		SELECT count(*), COALESCE(sum(attempt_count),0) FROM app.otp_challenges
-		WHERE target_hash = $1 AND consumed_at IS NULL AND last_sent_at > $2`, targetHash, now.Add(-otpTargetWindow)).Scan(&sent, &wrong); err != nil {
+		SELECT count(*), COALESCE(sum(attempt_count),0),
+			count(*) FILTER (WHERE client_hash=$3), COALESCE(sum(attempt_count) FILTER (WHERE client_hash=$3),0)
+		FROM app.otp_challenges
+		WHERE target_hash = $1 AND consumed_at IS NULL AND last_sent_at > $2`, targetHash, now.Add(-otpTargetWindow), clientHash).Scan(&all.sent, &all.wrong, &own.sent, &own.wrong); err != nil {
 		return OTPChallenge{}, "", fmt.Errorf("check otp target budget: %w", err)
 	}
-	if sent >= maxUnusedCodes || wrong >= maxWrongCodes {
+	if otpLimited(all, own) {
 		return OTPChallenge{}, "", ErrOTPTargetLimited
 	}
-	var challengeID string
-	if err := tx.QueryRow(ctx, `
+	codeHash := boundCodeHash(s.otpKey, challengeID, purpose, targetHash, code)
+	if _, err := tx.Exec(ctx, `
 		INSERT INTO app.otp_challenges
-			(target_type, target_hash, target_ciphertext, purpose, code_hmac, expires_at, last_sent_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING id::text`, channel, targetHash, targetCiphertext, purpose, s.hashCodeBytes(code), now.Add(10*time.Minute), now).Scan(&challengeID); err != nil {
+			(id, target_type, target_hash, target_ciphertext, purpose, code_hmac, expires_at, last_sent_at, client_hash)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9)`, challengeID, channel, targetHash, targetCiphertext, purpose, codeHash, now.Add(10*time.Minute), now, clientHash); err != nil {
 		return OTPChallenge{}, "", fmt.Errorf("create otp challenge: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return OTPChallenge{}, "", fmt.Errorf("commit otp challenge: %w", err)
 	}
-	return OTPChallenge{ID: challengeID, TargetType: channel, TargetHash: hex.EncodeToString(targetHash), TargetValue: identifier, Purpose: purpose, CodeHash: s.hashCodeBytes(code), ExpiresAt: now.Add(10 * time.Minute), LastSentAt: now}, code, nil
+	return OTPChallenge{ID: challengeID, TargetType: channel, TargetHash: hex.EncodeToString(targetHash), TargetValue: identifier, Purpose: purpose, CodeHash: codeHash, ExpiresAt: now.Add(10 * time.Minute), LastSentAt: now}, code, nil
 }
 
 func (s *PostgresStore) VerifyOTP(challengeID, code, deviceLabel string) (User, Session, string, error) {
@@ -279,13 +305,13 @@ func (s *PostgresStore) verifyOTP(challengeID, code, deviceLabel, expectedChanne
 	if _, err := tx.Exec(ctx, `UPDATE app.otp_challenges SET attempt_count = attempt_count + 1 WHERE id = $1`, challengeID); err != nil {
 		return User{}, Session{}, "", fmt.Errorf("record otp attempt: %w", err)
 	}
-	if !hmacEqual(codeHash, s.hashCodeBytes(strings.TrimSpace(code))) {
+	if !s.codeMatches(codeHash, challengeID, challengePurpose, targetHash, code) {
 		if err := tx.Commit(ctx); err != nil {
 			return User{}, Session{}, "", fmt.Errorf("commit otp attempt: %w", err)
 		}
 		return User{}, Session{}, "", errors.New("otp code is invalid")
 	}
-	identifierBytes, err := s.decrypt(targetCiphertext)
+	identifierBytes, err := s.decrypt(targetPlace(challengeID), targetCiphertext)
 	if err != nil {
 		return User{}, Session{}, "", errors.New("otp challenge target is unavailable")
 	}
@@ -322,6 +348,54 @@ func (s *PostgresStore) verifyOTP(challengeID, code, deviceLabel, expectedChanne
 		return User{}, Session{}, "", fmt.Errorf("commit otp verification: %w", err)
 	}
 	return user, session, token, nil
+}
+
+func (s *PostgresStore) ConfirmOTPForUser(userID, challengeID, code, channel, identifier, purpose string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	identifier = NormalizeIdentifier(identifier)
+	channel = strings.ToLower(strings.TrimSpace(channel))
+	if userID == "" || identifier == "" || purpose == "" || (channel != "phone" && channel != "email") {
+		return errInvalidChallenge
+	}
+	now := s.now()
+	tx, err := s.beginUserTx(ctx, userID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var savedPurpose string
+	var targetHash, codeHash []byte
+	var attempts int
+	var expires time.Time
+	var consumed *time.Time
+	if err = tx.QueryRow(ctx, `SELECT target_hash,code_hmac,attempt_count,expires_at,consumed_at,purpose FROM app.otp_challenges WHERE id=$1 FOR UPDATE`, challengeID).Scan(&targetHash, &codeHash, &attempts, &expires, &consumed, &savedPurpose); errors.Is(err, pgx.ErrNoRows) {
+		return errInvalidChallenge
+	} else if err != nil {
+		return fmt.Errorf("load otp challenge: %w", err)
+	}
+	if consumed != nil || !now.Before(expires) || attempts >= 5 || savedPurpose != purpose || !equalBytes(targetHash, s.hashTargetBytes(channel, identifier)) {
+		return errInvalidChallenge
+	}
+	matched := s.codeMatches(codeHash, challengeID, savedPurpose, targetHash, code)
+	var usedAt *time.Time
+	if matched {
+		usedAt = &now
+	}
+	if _, err = tx.Exec(ctx, `UPDATE app.otp_challenges SET attempt_count=attempt_count+1,consumed_at=$2 WHERE id=$1`, challengeID, usedAt); err != nil {
+		return fmt.Errorf("record otp attempt: %w", err)
+	}
+	var belongs bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.users WHERE id=$1::uuid AND status='active' AND CASE WHEN $2='email' THEN normalized_email ELSE normalized_phone END=$3)`, userID, channel, identifier).Scan(&belongs); err != nil {
+		return fmt.Errorf("check verified contact: %w", err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit otp attempt: %w", err)
+	}
+	if !matched || !belongs {
+		return errors.New("otp code is invalid")
+	}
+	return nil
 }
 
 func (s *PostgresStore) FindOrCreateUser(identifier, channel string) (User, error) {
@@ -465,7 +539,7 @@ func (s *PostgresStore) BeginTOTPEnrollment(userID string) (MFAMethod, error) {
 		return MFAMethod{}, err
 	}
 	secret := base32NoPadding(secretBytes)
-	ciphertext, err := s.encrypt([]byte(secret))
+	ciphertext, err := s.encrypt(mfaPlace(userID), []byte(secret))
 	if err != nil {
 		return MFAMethod{}, err
 	}
@@ -522,7 +596,7 @@ func (s *PostgresStore) VerifyTOTP(userID, code string) error {
 	if lockedUntil != nil && now.Before(*lockedUntil) {
 		return ErrMFALocked
 	}
-	secret, decryptErr := s.decrypt(ciphertext)
+	secret, decryptErr := s.decrypt(mfaPlace(userID), ciphertext)
 	counter, matched := matchingTOTPCounter(string(secret), strings.TrimSpace(code), now)
 	if decryptErr != nil || !matched || (lastUsedCounter != nil && counter <= *lastUsedCounter) {
 		locked := failedAttempts+1 >= mfaMaxFailedAttempts
@@ -594,7 +668,7 @@ func (s *PostgresStore) StepUpSession(token, code string) (Session, string, erro
 	if lockedUntil != nil && now.Before(*lockedUntil) {
 		return Session{}, "", ErrMFALocked
 	}
-	secret, decryptErr := s.decrypt(ciphertext)
+	secret, decryptErr := s.decrypt(mfaPlace(userID), ciphertext)
 	counter, matched := matchingTOTPCounter(string(secret), strings.TrimSpace(code), now)
 	if decryptErr != nil || !matched || (lastUsedCounter != nil && counter <= *lastUsedCounter) {
 		locked := failedAttempts+1 >= mfaMaxFailedAttempts
@@ -669,7 +743,15 @@ func (s *PostgresStore) beginUserTx(ctx context.Context, userID string) (pgx.Tx,
 	return tx, nil
 }
 
-func (s *PostgresStore) hashCodeBytes(code string) []byte { return hmacDigest(s.otpKey, []byte(code)) }
+// codeMatches accepts codes saved by the previous release for the few minutes
+// they stay valid; those digests are 32 bytes and carry no version byte.
+func (s *PostgresStore) codeMatches(saved []byte, challengeID, purpose string, targetHash []byte, code string) bool {
+	code = strings.TrimSpace(code)
+	if len(saved) == sha256.Size {
+		return hmacEqual(saved, hmacDigest(s.otpKey, []byte(code)))
+	}
+	return hmacEqual(saved, boundCodeHash(s.otpKey, challengeID, purpose, targetHash, code))
+}
 func (s *PostgresStore) hashTargetBytes(channel, identifier string) []byte {
 	return hmacDigest(s.otpKey, []byte(targetKey(channel, identifier)))
 }
@@ -686,9 +768,21 @@ func hmacDigest(key, value []byte) []byte {
 func hmacEqual(left, right []byte) bool  { return hmac.Equal(left, right) }
 func equalBytes(left, right []byte) bool { return hmac.Equal(left, right) }
 
-var authCipherPrefix = []byte("k1:auth:")
+// Values are sealed to the row that holds them, so one copied into another
+// person's row does not open. The k1 and unprefixed forms are older saved data.
+var (
+	authCipherPrefix = []byte("k1:auth:")
+	boundCipher      = []byte("k2:auth:")
+)
 
-func (s *PostgresStore) encrypt(plaintext []byte) ([]byte, error) {
+func targetPlace(challengeID string) string {
+	return "otp_challenges.target_ciphertext:" + strings.ToLower(challengeID)
+}
+func mfaPlace(userID string) string {
+	return "mfa_methods.secret_ciphertext:" + strings.ToLower(userID)
+}
+
+func (s *PostgresStore) encrypt(place string, plaintext []byte) ([]byte, error) {
 	block, err := aes.NewCipher(s.encryptionKey)
 	if err != nil {
 		return nil, err
@@ -701,14 +795,17 @@ func (s *PostgresStore) encrypt(plaintext []byte) ([]byte, error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	sealed := gcm.Seal(nonce, nonce, plaintext, authCipherPrefix)
-	return append(append([]byte(nil), authCipherPrefix...), sealed...), nil
+	sealed := gcm.Seal(nonce, nonce, plaintext, append(append([]byte(nil), boundCipher...), place...))
+	return append(append([]byte(nil), boundCipher...), sealed...), nil
 }
 
-func (s *PostgresStore) decrypt(ciphertext []byte) ([]byte, error) {
+func (s *PostgresStore) decrypt(place string, ciphertext []byte) ([]byte, error) {
 	var aad []byte
 	data := ciphertext
-	if len(ciphertext) > len(authCipherPrefix) && hmac.Equal(ciphertext[:len(authCipherPrefix)], authCipherPrefix) {
+	if bytes.HasPrefix(ciphertext, boundCipher) {
+		aad = append(append([]byte(nil), boundCipher...), place...)
+		data = ciphertext[len(boundCipher):]
+	} else if bytes.HasPrefix(ciphertext, authCipherPrefix) {
 		aad = authCipherPrefix
 		data = ciphertext[len(authCipherPrefix):]
 	}

@@ -312,7 +312,7 @@ func (c Config) Validate() error {
 			if c.SettlementProvider == "" {
 				return errors.New("settlement provider name is required")
 			}
-			if err := validateProductionURL("settlement endpoint", c.SettlementEndpoint); err != nil {
+			if err := validateExternalURL("settlement endpoint", c.SettlementEndpoint); err != nil {
 				return err
 			}
 			if len(c.SettlementToken) < 32 || strings.ContainsAny(c.SettlementToken, "\r\n") {
@@ -397,6 +397,22 @@ func (c Config) Validate() error {
 		}
 		if strings.TrimSpace(c.CollectionProviderToken) == "" {
 			return errors.New("collection provider secret key is required")
+		}
+		if strings.ContainsAny(c.CollectionProviderToken+c.CollectionWebhookSecret+c.CollectionAPIKey+c.CollectionContractCode, "\r\n") {
+			return errors.New("collection provider credentials cannot contain line breaks")
+		}
+		if c.Environment == "production" {
+			if err := validateSecret("COLLECTION_PROVIDER_TOKEN", c.CollectionProviderToken); err != nil {
+				return err
+			}
+			if c.CollectionAdapter == "flutterwave" {
+				if err := validateSecret("COLLECTION_WEBHOOK_SECRET", c.CollectionWebhookSecret); err != nil {
+					return err
+				}
+			} else if err := validateIdentifier("COLLECTION_API_KEY", c.CollectionAPIKey); err != nil {
+				// Monnify's public API key is shorter than a secret.
+				return err
+			}
 		}
 		if c.CollectionAdapter == "flutterwave" {
 			if !strings.HasPrefix(c.CollectionProviderToken, "FLWSECK") || strings.Contains(c.CollectionProviderToken, "TEST") == (c.Environment == "production") || len(c.CollectionWebhookSecret) < 32 {
@@ -571,7 +587,7 @@ func (c Config) Validate() error {
 			if endpoint == "" || token == "" {
 				return fmt.Errorf("%s_ENDPOINT and %s_TOKEN must be set together", channel.name, channel.name)
 			}
-			if err := validateProductionURL(channel.name+"_ENDPOINT", endpoint); err != nil {
+			if err := validateExternalURL(channel.name+"_ENDPOINT", endpoint); err != nil {
 				return err
 			}
 			if err := validateSecret(channel.name+"_TOKEN", token); err != nil {
@@ -616,7 +632,7 @@ func (c Config) Validate() error {
 			if strings.TrimSpace(c.NotificationWhatsAppEndpoint) == "" || strings.TrimSpace(c.NotificationWhatsAppToken) == "" {
 				return errors.New("FEATURE_WHATSAPP requires NOTIFICATION_WHATSAPP_ENDPOINT and NOTIFICATION_WHATSAPP_TOKEN")
 			}
-			if err := validateProductionURL("NOTIFICATION_WHATSAPP_ENDPOINT", c.NotificationWhatsAppEndpoint); err != nil {
+			if err := validateExternalURL("NOTIFICATION_WHATSAPP_ENDPOINT", c.NotificationWhatsAppEndpoint); err != nil {
 				return err
 			}
 			if err := validateSecret("NOTIFICATION_WHATSAPP_TOKEN", c.NotificationWhatsAppToken); err != nil {
@@ -650,7 +666,7 @@ func (c Config) Validate() error {
 			if strings.TrimSpace(c.IdentityProvider) == "" || strings.Contains(strings.ToLower(c.IdentityProvider), "mock") || strings.TrimSpace(c.IdentityProviderEndpoint) == "" || strings.TrimSpace(c.IdentityProviderToken) == "" || (c.IdentityAdapter != "mono" && strings.TrimSpace(c.IdentityWebhookSecret) == "") {
 				return errors.New("FEATURE_REAL_IDENTITY requires a certified IDENTITY_PROVIDER and its endpoint, token, and webhook secret")
 			}
-			if err := validateProductionURL("IDENTITY_PROVIDER_ENDPOINT", c.IdentityProviderEndpoint); err != nil {
+			if err := validateExternalURL("IDENTITY_PROVIDER_ENDPOINT", c.IdentityProviderEndpoint); err != nil {
 				return err
 			}
 			for name, value := range map[string]string{"IDENTITY_PROVIDER_TOKEN": c.IdentityProviderToken, "IDENTITY_WEBHOOK_SECRET": c.IdentityWebhookSecret} {
@@ -673,7 +689,7 @@ func (c Config) Validate() error {
 				if strings.TrimSpace(c.CollectionProviderEndpoint) == "" || strings.TrimSpace(c.CollectionProviderToken) == "" || strings.TrimSpace(c.CollectionWebhookSecret) == "" {
 					return errors.New("FEATURE_REAL_COLLECTIONS requires the collection connector endpoint, token, and webhook secret")
 				}
-				if err := validateProductionURL("COLLECTION_PROVIDER_ENDPOINT", c.CollectionProviderEndpoint); err != nil {
+				if err := validateExternalURL("COLLECTION_PROVIDER_ENDPOINT", c.CollectionProviderEndpoint); err != nil {
 					return err
 				}
 				for name, value := range map[string]string{"COLLECTION_PROVIDER_TOKEN": c.CollectionProviderToken, "COLLECTION_WEBHOOK_SECRET": c.CollectionWebhookSecret} {
@@ -751,8 +767,24 @@ func validateProductionURL(name, value string) error {
 	if host == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified())) {
 		return fmt.Errorf("%s must not point to a local host in production", name)
 	}
+	// Cloud metadata services answer on link-local addresses, never a real peer.
+	if ip != nil && (ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast()) {
+		return fmt.Errorf("%s must not point to a link-local or multicast address", name)
+	}
 	if parsed.Scheme != "https" {
 		return fmt.Errorf("%s must use https in production", name)
+	}
+	return nil
+}
+
+// validateExternalURL is for companies outside Kredit's own network.
+func validateExternalURL(name, value string) error {
+	if err := validateProductionURL(name, value); err != nil {
+		return err
+	}
+	parsed, _ := url.Parse(value)
+	if ip := net.ParseIP(parsed.Hostname()); ip != nil && ip.IsPrivate() {
+		return fmt.Errorf("%s must not point to a private network address", name)
 	}
 	return nil
 }
@@ -762,10 +794,24 @@ func validateProductionDatabaseURL(name, value string) error {
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") || parsed.Host == "" {
 		return fmt.Errorf("%s must be an absolute PostgreSQL URL", name)
 	}
-	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
-	ip := net.ParseIP(host)
-	if host == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified())) {
-		return fmt.Errorf("%s must not point to a local host in production", name)
+	// The driver lets these replace the address checked here, and reads only one
+	// of several sslmode values.
+	query := parsed.Query()
+	for _, override := range []string{"host", "hostaddr", "port", "service", "servicefile"} {
+		if query.Has(override) {
+			return fmt.Errorf("%s must name its host in the address, not as a parameter", name)
+		}
+	}
+	if len(query["sslmode"]) > 1 {
+		return fmt.Errorf("%s must set sslmode once", name)
+	}
+	for _, address := range strings.Split(parsed.Host, ",") {
+		single := url.URL{Host: address}
+		host := strings.TrimSuffix(strings.ToLower(single.Hostname()), ".")
+		ip := net.ParseIP(host)
+		if host == "" || host == "localhost" || (ip != nil && (ip.IsLoopback() || ip.IsUnspecified())) {
+			return fmt.Errorf("%s must not point to a local host in production", name)
+		}
 	}
 	switch strings.ToLower(parsed.Query().Get("sslmode")) {
 	case "require", "verify-ca", "verify-full":

@@ -40,6 +40,9 @@ export function applyPageCachePolicy(
 		path === null ||
 		PRIVATE_PAGE.test(path) ||
 		hasSessionCookie ||
+		// Temporary redirects depend on the moment they were made. A 304 is left
+		// alone: marking it no-store would spoil the visitor's saved public page.
+		[302, 303, 307].includes(response.status) ||
 		response.status >= 400 ||
 		(method !== 'GET' && method !== 'HEAD') ||
 		response.headers.has('set-cookie');

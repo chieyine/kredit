@@ -68,8 +68,14 @@ func (s *Store) RecordDeliveryReceipt(ctx context.Context, channel string, recei
 		}
 		return fmt.Errorf("read sent notification: %w", err)
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO app.notification_delivery_receipts(channel,event_id,payload_hash,notification_id) VALUES($1,$2,$3,$4::uuid)`, channel, receipt.EventID, hash, id); err != nil {
+	// The lookup above sees only this recipient's receipts, so an identifier
+	// already used for somebody else first shows up here.
+	saved, err := tx.Exec(ctx, `INSERT INTO app.notification_delivery_receipts(channel,event_id,payload_hash,notification_id) VALUES($1,$2,$3,$4::uuid) ON CONFLICT DO NOTHING`, channel, receipt.EventID, hash, id)
+	if err != nil {
 		return err
+	}
+	if saved.RowsAffected() != 1 {
+		return ErrDeliveryReceiptConflict
 	}
 	if _, err = tx.Exec(ctx, `UPDATE app.notifications SET state=CASE WHEN state='read' THEN state ELSE 'delivered' END,delivered_at=COALESCE(delivered_at,$2) WHERE id=$1::uuid`, id, receipt.DeliveredAt); err != nil {
 		return err

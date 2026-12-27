@@ -17,12 +17,16 @@ type namedBank struct {
 	holder  string
 	early   bool
 	created int
+	refuse  error
 }
 
 func (b *namedBank) Name() string                          { return "named-bank" }
 func (b *namedBank) Banks(context.Context) ([]Bank, error) { return nil, nil }
 func (b *namedBank) ConnectionIdentity() string            { return strings.Repeat("a", 64) }
 func (b *namedBank) CreateDestination(_ context.Context, in Input) (Destination, error) {
+	if b.refuse != nil {
+		return Destination{}, b.refuse
+	}
 	if b.early {
 		if err := in.CheckName(b.holder); err != nil {
 			return Destination{}, err
@@ -70,6 +74,15 @@ func TestMismatchedAccountNameIsNeverRegistered(t *testing.T) {
 		}
 		if !early && (bank.created != 1 || state() != "MISMATCHED") {
 			t.Fatalf("a late mismatch was not kept apart: created=%d state=%s", bank.created, state())
+		}
+		if early {
+			// An account that could not be looked up was never registered, so
+			// the seller can simply try again.
+			bank.refuse = NotCreated(errors.New("account lookup unavailable"))
+			if _, err := Register(t.Context(), pool, key, bank, in); !errors.Is(err, ErrNotCreated) || state() != "READY" {
+				t.Fatalf("a failed lookup was treated as a possible registration: %v state=%s", err, state())
+			}
+			bank.refuse = nil
 		}
 		// Once the seller's checked name is corrected, the same account works.
 		wanted = "someone else"

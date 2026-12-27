@@ -11,7 +11,8 @@
 		rows,
 		text,
 		publicError,
-		RequestError
+		RequestError,
+		UserFacingError
 	} from '$lib/api/reliable';
 	import { productLabel } from '$lib/product-language';
 	import ShareActions from '$lib/components/ShareActions.svelte';
@@ -74,7 +75,11 @@
 			})(row)
 		};
 	}
-	async function loadCustomer(customerID = page.params.id, selected = page.url.searchParams.get('organization')) {
+	async function loadCustomer(
+		customerID = page.params.id,
+		selected = page.url.searchParams.get('organization'),
+		buyer = page.url.searchParams.get('buyer')
+	) {
 		const request = requests.begin();
 		error = '';
 		history = null;
@@ -95,7 +100,15 @@
 				rows('customers', customer),
 				{ signal: request.signal }
 			);
-			const match = customers.find((item) => item.buyer_business_id === customerID);
+			const matches = customers.filter(
+				(item) => item.buyer_business_id === customerID && (!buyer || item.buyer_user_id === buyer)
+			);
+			// Each buyer has their own sales. Never show one person's as the whole business.
+			if (matches.length > 1)
+				throw new UserFacingError(
+					'More than one person buys for this business. Open the one you want from your customer list.'
+				);
+			const match = matches[0];
 			if (!match) throw new RequestError('This customer business is not connected to your workspace.', 404);
 			const base = `/api/v1/organizations/${encodeURIComponent(org.id)}/customers/${encodeURIComponent(match.buyer_user_id)}`;
 			const query = `?buyer_business_id=${encodeURIComponent(customerID ?? '')}`;
@@ -117,7 +130,7 @@
 		}
 	}
 	$effect(() => {
-		void loadCustomer(page.params.id, page.url.searchParams.get('organization'));
+		void loadCustomer(page.params.id, page.url.searchParams.get('organization'), page.url.searchParams.get('buyer'));
 		return () => requests.cancel();
 	});
 	function customerName() {

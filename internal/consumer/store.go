@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -139,6 +140,9 @@ func sellerPermission(ctx context.Context, tx pgx.Tx, actor, org string, p acces
 	}
 	return errors.New("your current business role cannot perform this action")
 }
+
+var errSelfSale = RuleError{"A business cannot sell to its own owner. Use the customer's own email or WhatsApp number"}
+
 func (s *Store) Create(ctx context.Context, actor, org string, in Input) (Sale, error) {
 	tx, e := s.begin(ctx, actor, org)
 	if e != nil {
@@ -168,6 +172,15 @@ func (s *Store) Create(ctx context.Context, actor, org string, in Input) (Sale, 
 	if len(in.Target) > 254 {
 		return Sale{}, RuleError{"Customer contact is too long"}
 	}
+	// A sale to the business's own owner is not a sale. It would also count
+	// towards a referral reward.
+	var own bool
+	if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.memberships m JOIN app.users u ON u.id=m.user_id WHERE m.organization_id=$1::uuid AND m.status='active' AND CASE WHEN $2='email' THEN u.normalized_email=$3 ELSE u.normalized_phone=$3 END)`, org, in.TargetType, in.Target).Scan(&own); e != nil {
+		return Sale{}, e
+	}
+	if own {
+		return Sale{}, errSelfSale
+	}
 	var enabled bool
 	e = tx.QueryRow(ctx, `SELECT c.enabled,c.bank_name,c.account_name,c.account_number,o.legal_name,o.business_address FROM app.consumer_settings c JOIN app.organizations o ON o.id=c.organization_id JOIN app.supplier_onboarding_profiles p ON p.organization_id=o.id WHERE c.organization_id=$1::uuid AND p.readiness_state='pilot_ready' AND p.kyb_state='approved' AND (p.kyb_expires_at IS NULL OR p.kyb_expires_at>now()) AND p.settlement_state='verified' AND p.billing_state='configured' FOR SHARE OF c,p`, org).Scan(&enabled, &in.Terms.BankName, &in.Terms.AccountName, &in.Terms.AccountNumber, &in.Terms.SellerName, &in.Terms.SellerAddress)
 	if e != nil || !enabled {
@@ -182,6 +195,9 @@ func (s *Store) Create(ctx context.Context, actor, org string, in Input) (Sale, 
 	var created time.Time
 	e = tx.QueryRow(ctx, `INSERT INTO app.consumer_sales(organization_id,created_by,target_type,target_value,terms,agreement_hash) VALUES($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6) RETURNING id::text,created_at`, org, actor, in.TargetType, in.Target, raw, hash).Scan(&id, &created)
 	if e != nil {
+		return Sale{}, e
+	}
+	if _, e = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'consumer.sale.offered','consumer_sale',$3,'success','high',jsonb_build_object('target_type',$4::text,'agreement_hash',$5::text,'total_kobo',$6::bigint))`, actor, org, id, in.TargetType, hash, terms.Total); e != nil {
 		return Sale{}, e
 	}
 	if e = tx.Commit(ctx); e != nil {
@@ -262,18 +278,21 @@ func (s *Store) List(ctx context.Context, actor, org string, admin bool, before 
 	defer func() { _ = tx.Rollback(ctx) }()
 	query := saleSelect + ` WHERE (buyer_user_id=$1::uuid OR (buyer_user_id IS NULL AND app.consumer_contact_matches(target_type,target_value))) AND ($2='' OR id<NULLIF($2,'')::uuid) ORDER BY id DESC LIMIT 100`
 	args := []any{actor, before}
+	role := "buyer"
 	if admin {
 		if e = access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformOwner); e != nil {
 			return nil, e
 		}
 		query = saleSelect + ` WHERE ($1='' OR id<NULLIF($1,'')::uuid) ORDER BY id DESC LIMIT 100`
 		args = []any{before}
+		role = "admin"
 	} else if org != "" {
 		if e = sellerPermission(ctx, tx, actor, org, access.PermissionReadConsumerSales); e != nil {
 			return nil, e
 		}
 		query = saleSelect + ` WHERE organization_id=$1::uuid AND ($2='' OR id<NULLIF($2,'')::uuid) ORDER BY id DESC LIMIT 100`
 		args = []any{org, before}
+		role = "seller"
 	}
 	rows, e := tx.Query(ctx, query, args...)
 	if e != nil {
@@ -286,6 +305,7 @@ func (s *Store) List(ctx context.Context, actor, org string, admin bool, before 
 			rows.Close()
 			return nil, err
 		}
+		v.Role = role
 		items = append(items, v)
 	}
 	e = rows.Err()
@@ -315,9 +335,6 @@ func (s *Store) Act(ctx context.Context, actor, org, id string, admin bool, in A
 	}
 	role := "buyer"
 	if admin {
-		if e = access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformOwner); e != nil {
-			return Sale{}, e
-		}
 		role = "admin"
 	} else if org != "" {
 		if org != v.OrganizationID {
@@ -348,6 +365,14 @@ func (s *Store) Act(ctx context.Context, actor, org, id string, admin bool, in A
 		return Sale{}, e
 	}
 	if in.Action == "accept" {
+		// The contact may have been added to the owner's account after the offer.
+		var own bool
+		if e = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.memberships WHERE organization_id=$1::uuid AND user_id=$2::uuid AND status='active')`, v.OrganizationID, actor).Scan(&own); e != nil {
+			return Sale{}, e
+		}
+		if own {
+			return Sale{}, errSelfSale
+		}
 		var ready bool
 		e = tx.QueryRow(ctx, `SELECT app.consumer_retailer_ready($1::uuid)`, v.OrganizationID).Scan(&ready)
 		if e != nil || !ready {
@@ -362,7 +387,11 @@ func (s *Store) Act(ctx context.Context, actor, org, id string, admin bool, in A
 	var eventID string
 	e = tx.QueryRow(ctx, `INSERT INTO app.consumer_events(sale_id,actor_id,action,amount_kobo,reference,related_id,note,occurred_at) VALUES($1::uuid,$2::uuid,$3,$4,$5,NULLIF($6,'')::uuid,$7,$8) RETURNING id::text,occurred_at,created_at`, id, actor, ev.Action, ev.Amount, ev.Reference, ev.RelatedID, ev.Note, ev.At).Scan(&eventID, &ev.At, &ev.RecordedAt)
 	if e != nil {
-		return Sale{}, errors.New("this payment reference or decision is already recorded, or could not be saved; refresh before retrying")
+		var database *pgconn.PgError
+		if errors.As(e, &database) && database.Code == "23505" {
+			return Sale{}, ErrRecorded
+		}
+		return Sale{}, e
 	}
 	if e = ledger.NewPostgresStore(s.Pool).PostConsumerEventTx(ctx, tx, eventID, ev.Action, ledger.Money(ev.Amount), before.ReleasedAt != nil && before.State != "cancelled", ledger.Money(before.Terms.Total-before.Reduction), ledger.Money(before.Paid-before.Refunded), ev.At); e != nil {
 		return Sale{}, e

@@ -25,7 +25,7 @@ func TestOutboxNotificationQueuesOnceToActualBuyer(t *testing.T) {
 	}
 	defer database.Close()
 	pool := database.Raw()
-	user, request, eventID := identifier.New(), identifier.New(), identifier.New()
+	user, business, request, eventID := identifier.New(), identifier.New(), identifier.New(), identifier.New()
 	var org string
 	if err = pool.QueryRow(ctx, `INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES('Notice Supplier','limited_company','Lagos','retail') RETURNING id::text`).Scan(&org); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,10 @@ func TestOutboxNotificationQueuesOnceToActualBuyer(t *testing.T) {
 	if _, err = pool.Exec(ctx, `INSERT INTO app.users(id,normalized_email) VALUES($1::uuid,$2)`, user, "notice-"+user+"@example.test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = pool.Exec(ctx, `INSERT INTO app.credit_requests(id,supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,1000,'Notification fixture',current_date+1,now()+interval '2 days','DRAFT',$3::uuid)`, request, org, user, identifier.New()); err != nil {
+	if _, err = pool.Exec(ctx, `INSERT INTO app.businesses(id,owner_user_id,legal_name,business_type,business_address,industry) VALUES($1::uuid,$2::uuid,'Fixture buyer','limited_company','test','retail')`, business, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = pool.Exec(ctx, `INSERT INTO app.credit_requests(id,supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,1000,'Notification fixture',current_date+1,now()+interval '2 days','DRAFT',$3::uuid)`, request, org, user, business); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
@@ -70,7 +73,10 @@ func TestOutboxNotificationQueuesOnceToActualBuyer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all := store.ListDeliveries(user)
+	all, err := store.ListDeliveries(ctx, user)
+	if err != nil {
+		t.Fatal(err)
+	}
 	list := []notifications.Delivery{}
 	for _, delivery := range all {
 		if delivery.EventID == "outbox:"+eventID {

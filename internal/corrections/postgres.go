@@ -30,6 +30,9 @@ func (s *PostgresStore) Open(organizationID, subjectType, subjectID, sourceEvent
 	if organizationID == "" || subjectType == "" || subjectID == "" || requestedBy == "" || strings.TrimSpace(reason) == "" {
 		return Request{}, errors.New("organization, subject, requester, and reason are required")
 	}
+	if evidence == nil {
+		evidence = []string{}
+	}
 	encodedEvidence, err := json.Marshal(evidence)
 	if err != nil {
 		return Request{}, err

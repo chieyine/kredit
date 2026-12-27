@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"kredit/internal/identifier"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,7 +62,7 @@ func TestFrozenSettlementAndBankReceiptPermissions(t *testing.T) {
 	}
 	defer app.Close()
 	store := settlement.NewReceiptStore(app)
-	items, err := store.List(ctx, f.user, "")
+	items, _, err := store.List(ctx, f.user, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,6 +78,15 @@ func TestFrozenSettlementAndBankReceiptPermissions(t *testing.T) {
 	if !found {
 		t.Fatal("settlement absent from owner queue")
 	}
+	older, _, err := store.List(ctx, f.user, "", a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range older {
+		if item.AttemptID == a.ID {
+			t.Fatal("the next page repeated its cursor")
+		}
+	}
 	in := settlement.BankReceipt{Reference: "synthetic-bank:" + a.ID, Amount: 10000000, Direction: "paid", OccurredAt: time.Now().Truncate(time.Microsecond), Evidence: "Verified synthetic bank credit to original destination"}
 	if _, err = store.Record(ctx, "", f.organization, a.ID, in); err == nil {
 		t.Fatal("anonymous settlement accepted")
@@ -85,6 +96,19 @@ func TestFrozenSettlementAndBankReceiptPermissions(t *testing.T) {
 		if err != nil || v.Paid != in.Amount {
 			t.Fatal("receipt replay", err)
 		}
+	}
+	retyped := in
+	retyped.Reference = strings.ToUpper(strings.ReplaceAll(in.Reference, "-", " "))
+	if v, err := store.Record(ctx, f.user, f.organization, a.ID, retyped); err != nil || v.Paid != in.Amount || len(v.Receipts) != 1 {
+		t.Fatal("one bank transfer was posted twice under a retyped reference", v.Paid, err)
+	}
+	early := in
+	early.Reference, early.Direction, early.Amount, early.OccurredAt = in.Reference+"-early", "returned", 1000, in.OccurredAt.Add(-time.Millisecond)
+	if _, err = store.Record(ctx, f.user, f.organization, a.ID, early); err == nil {
+		t.Fatal("money was returned before it was paid")
+	}
+	if _, _, err = store.List(ctx, identifier.New(), f.organization, ""); err == nil {
+		t.Fatal("a person outside the business read its payouts")
 	}
 	excess := in
 	excess.Reference += "-excess"
@@ -107,5 +131,31 @@ func TestFrozenSettlementAndBankReceiptPermissions(t *testing.T) {
 	raw, _ := json.Marshal(map[string]string{"destination": "altered"})
 	if _, err = app.Exec(ctx, `UPDATE app.collection_settlement_routes SET route=$2::jsonb WHERE attempt_id=$1::uuid`, a.ID, raw); err == nil {
 		t.Fatal("frozen route was mutable")
+	}
+}
+
+func TestSellerBankAtAnotherProviderIsNeverSplit(t *testing.T) {
+	f := financialFixture(t)
+	ctx := context.Background()
+	caps := Capabilities{ProviderSplit: true, OneTime: true, Recurring: true, Variable: true}
+	debiting := &routingProvider{name: "debiting-" + f.id, capabilities: caps}
+	engine := f.engine(debiting)
+	// Both providers can split, so only the mismatch can prevent it.
+	if err := engine.base.RegisterActiveProvider(&routingProvider{name: "other-" + f.id, capabilities: caps}, 1); err != nil {
+		t.Fatal(err)
+	}
+	engine.RequireSettlementRoute()
+	if _, err := onboarding.NewPostgresStore(f.pool).Ensure(f.organization, f.user, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE app.supplier_onboarding_profiles SET settlement_state='verified',settlement_provider=$2,settlement_provider_reference='other-destination',settlement_account_name='Seller',settlement_account_last4='7890',settlement_bank_name='Synthetic Bank',billing_state='configured',billing_method='consolidated_invoice',billing_provider_reference='synthetic-invoice' WHERE organization_id=$1::uuid`, f.organization, "other-"+f.id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `INSERT INTO app.settlement_registrations(id,organization_id,provider,connection_identity,bank_code,account_last4,state,result) VALUES($1,$2::uuid,$3,$1,'000013','7890','REGISTERED','{"provider_reference":"other-destination"}')`, fmt.Sprintf("%x", sha256.Sum256([]byte(f.id))), f.organization, "other-"+f.id); err != nil {
+		t.Fatal(err)
+	}
+	a, err := engine.Start(ctx, f.id, "other-bank:"+f.id, time.Now())
+	if err != nil || a.SettlementRoute == nil || a.SettlementRoute.Method != "reviewed_transfer" {
+		t.Fatalf("another provider's destination was used for a split: %+v %v", a.SettlementRoute, err)
 	}
 }

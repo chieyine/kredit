@@ -18,7 +18,7 @@ var RequiredPersistenceObjects = []string{
 	"app.bank_debit_enrollments",
 	"app.fee_authorizations", "app.fee_debits", "app.fee_bank_receipts",
 	"app.dsa_program", "app.dsa_agents", "app.dsa_referrals", "app.dsa_earnings", "app.dsa_payouts", "app.consumer_sales", "app.consumer_events", "app.consumer_settings", "app.consumer_restrictions", "app.split_fee_allocations", "app.native_identity_history",
-	"app.buyer_verification_intents", "app.mandate_authorization_intents",
+	"app.buyer_verification_intents", "app.mandate_authorization_intents", "app.mandate_changes",
 	"app.collection_settlement_routes", "app.seller_settlement_receipts", "app.native_identity_sessions", "app.fee_invoices", "app.fee_invoice_lines", "app.fee_invoice_receipts", "app.invoice_billing_approvals",
 	"app.request_rate_limits",
 	"app.platform_settings", "app.platform_settings_history", "app.platform_governance", "app.platform_owner_guard",
@@ -108,7 +108,8 @@ var RequiredPersistenceObjects = []string{
 // PostgreSQL adapters. A complete table set without these functions would still
 // fail at runtime.
 var RequiredPersistenceFunctions = []string{
-	"app.lock_buyer_payment_claim(uuid)",
+	"app.lock_buyer_payment_claim(uuid)", "app.guard_payment_claim_decision()",
+	"app.matching_outbox_event(text,text,text,text,jsonb)",
 	"app.order_supplier_authorized(uuid,text[])", "app.order_evidence_visible(uuid)",
 	"app.apply_order_shipment_item()", "app.complete_order_receipt()",
 	"app.guard_order_credit_note()",
@@ -121,7 +122,7 @@ var RequiredPersistenceFunctions = []string{
 	"app.notification_receipt_subject(text,text,text)",
 	"app.notification_meta_candidates(text)",
 	"app.dsa_code(text)", "app.dsa_claim(uuid,text)", "app.dsa_facts(uuid,timestamp with time zone,timestamp with time zone)", "app.dsa_agent_active(uuid)", "app.dsa_registration(text,text)", "app.guard_dsa_agent()", "app.guard_dsa_referral()",
-	"app.consumer_retailer_ready(uuid)", "app.consumer_reminder_work()", "app.consumer_contact_matches(text,text)", "app.consumer_seller_role(uuid,text[])", "app.consumer_acceptance_guard()", "app.consumer_event_permission()",
+	"app.consumer_retailer_ready(uuid)", "app.consumer_reminder_work(uuid,integer)", "app.consumer_contact_matches(text,text)", "app.consumer_seller_role(uuid,text[])", "app.consumer_acceptance_guard()", "app.consumer_event_permission()",
 	"app.fee_billing_work()", "app.fee_notice_scope(text,text,text)", "app.guard_fee_authorization()", "app.guard_fee_debit()", "app.guard_native_identity()",
 	"app.settlement_registration_review()", "app.invoice_billing_work()", "app.invoice_billing_review()",
 	"app.provider_work()",
@@ -136,7 +137,7 @@ var RequiredPersistenceFunctions = []string{
 	"app.guard_collection_notice()",
 	"app.guard_deemed_acceptance_delivery_issue()",
 	"app.capture_financial_notice()",
-	"app.guard_collection_reservation()",
+	"app.guard_collection_reservation()", "app.guard_unfinished_mandate_change()", "app.claim_mandate_changes(integer)",
 	"app.guard_manual_payment_reservations()",
 	"app.find_or_create_user(text,text,timestamptz)",
 	"app.session_by_token_hash(bytea)",
@@ -169,7 +170,7 @@ var RequiredPersistenceColumns = []string{
 	"app.payment_mandates.supplier_organization_id",
 	"app.collection_reservations.mandate_id",
 	"app.collection_attempts.next_retry_at",
-	"app.otp_challenges.target_ciphertext",
+	"app.otp_challenges.target_ciphertext", "app.otp_challenges.client_hash",
 	"app.buyer_invitations.target_ciphertext",
 	"app.payment_mandates.primary_account_token_ciphertext",
 }
@@ -236,7 +237,7 @@ func (p *Pool) CheckPersistenceContract(ctx context.Context) error {
 	// that lags lets a partially migrated database pass startup and serve
 	// traffic: at 167 it was 32 versions behind, which included the branch
 	// row-level security added in 189.
-	const requiredMigration = 229
+	const requiredMigration = 238
 	if version < requiredMigration {
 		return fmt.Errorf("database migrations are incomplete: version %d, require at least %d", version, requiredMigration)
 	}

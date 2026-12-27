@@ -41,6 +41,10 @@ func (p *WebhookProvider) Capabilities() Capabilities {
 	return Capabilities{ProviderSplit: true, AuthorizationSession: true, OneTime: true, Recurring: true, Variable: true, Settlement: true, Reversal: true}
 }
 func (p *WebhookProvider) Submit(ctx context.Context, input Request) (Response, error) {
+	if input.SettlementRoute != nil && input.SettlementRoute.Provider != p.name {
+		// A destination registered with another provider means nothing here.
+		input.SettlementRoute = nil
+	}
 	var result Response
 	err := p.request(ctx, http.MethodPost, "/collections", input, &result)
 	if err == nil && (result.State == "" || result.ProviderCollectionID == "") {

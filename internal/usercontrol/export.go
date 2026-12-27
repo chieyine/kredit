@@ -10,13 +10,39 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+const maxExportBytes = 10 * 1024 * 1024
+
+var errExportTooLarge = errors.New("this export needs assisted delivery because it exceeds the interactive download size")
+
+// exportSection reads one row at a time and stops at the size limit, so a very
+// long history is never held in memory just to be refused.
+func exportSection(ctx context.Context, tx pgx.Tx, query, userID string, remaining int) ([]json.RawMessage, int, error) {
+	rows, err := tx.Query(ctx, `SELECT to_jsonb(personal_row) FROM (`+query+`) personal_row`, userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	result, size := []json.RawMessage{}, 0
+	for rows.Next() {
+		var row json.RawMessage
+		if err := rows.Scan(&row); err != nil {
+			return nil, 0, err
+		}
+		if size += len(row); size > remaining {
+			return nil, 0, errExportTooLarge
+		}
+		result = append(result, row)
+	}
+	return result, size, rows.Err()
+}
+
 // Explicit column lists prevent a future credential or internal-review column
 // from silently entering a customer's download. Every section is subject-bound;
 // company-wide records require the separate authorized business report flow.
 func privacyExportPayload(ctx context.Context, tx pgx.Tx, requestID, userID string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	result := map[string]any{"request_id": requestID, "generated_at": time.Now().UTC(), "format_version": 3, "scope": "Personal account records and buyer-side transactions. Business-wide reports and uploaded file contents are obtained through their separately authorized download routes. Authentication secrets, live access links and internal security diagnostics are excluded."}
+	result := map[string]any{"request_id": requestID, "generated_at": time.Now().UTC(), "format_version": 3, "scope": "Personal account records and buyer-side transactions. Business-wide reports and uploaded file contents are obtained through their separately authorized download routes. Authentication secrets, live access links and internal security diagnostics are excluded. Support history shows your own messages; notes written by other people are marked, and you can ask for them to be reviewed."}
 	var profile json.RawMessage
 	if err := tx.QueryRow(ctx, `SELECT to_jsonb(p) FROM (SELECT id,normalized_email,normalized_phone,display_name,status,last_authenticated_at,created_at,version FROM app.users WHERE id=$1::uuid) p`, userID).Scan(&profile); err != nil {
 		return nil, err
@@ -30,7 +56,7 @@ func privacyExportPayload(ctx context.Context, tx pgx.Tx, requestID, userID stri
 		{"memberships", `SELECT id,organization_id,role,status,created_at FROM app.memberships WHERE user_id=$1::uuid ORDER BY id`},
 		{"native_identity_checks", `SELECT id,provider,subject_id,kind,full_name,state,safe_result,consent_version,consent_at,created_at,updated_at,expires_at FROM app.native_identity_sessions WHERE user_id=$1::uuid ORDER BY created_at,id`},
 		{"identity_decision_history", `SELECT session_id,previous_version,previous_decision->>'state' AS previous_state,previous_decision->'safe_result' AS verified_details,recorded_at FROM app.native_identity_history WHERE user_id=$1::uuid ORDER BY recorded_at,id`},
-		{"fee_bank_consents", `SELECT id,organization_id,provider,state,ceiling_kobo,starts_at,ends_at,consent_version,created_at FROM app.fee_authorizations WHERE created_by=$1::uuid ORDER BY created_at,id`},
+		{"fee_bank_consents", `SELECT id,organization_id,provider,state,ceiling_kobo,starts_at,ends_at,consent_version,created_at FROM app.own_fee_consents() WHERE $1::uuid=app.current_user_id() ORDER BY created_at,id`},
 		{"persons", `SELECT id,full_name,status,created_at FROM app.persons WHERE user_id=$1::uuid ORDER BY id`},
 		{"owned_businesses", `SELECT id,organization_id,legal_name,trading_name,business_type,business_address,industry,status,created_at FROM app.businesses WHERE owner_user_id=$1::uuid ORDER BY id`},
 		{"seller_consents", `SELECT id,supplier_organization_id,consent_type,version,granted,created_at FROM app.relationship_consents WHERE buyer_user_id=$1::uuid ORDER BY created_at,id`},
@@ -52,20 +78,17 @@ func privacyExportPayload(ctx context.Context, tx pgx.Tx, requestID, userID stri
 		{"disputes", `SELECT id,obligation_id,supplier_organization_id,total_disputed_kobo,remaining_disputed_kobo,reason,explanation,state,collection_effect,opened_at,resolved_at FROM app.disputes WHERE buyer_user_id=$1::uuid ORDER BY opened_at,id`},
 		{"uploaded_files", `SELECT id,organization_id,purpose,file_name,content_type,size_bytes,sha256,scan_state,created_at,upload_completed_at FROM app.documents WHERE uploaded_by=$1::uuid ORDER BY created_at,id`},
 		{"support_cases", `SELECT id,organization_id,subject_type,subject_id,state,created_at,updated_at FROM app.support_cases WHERE opened_by=$1::uuid ORDER BY created_at,id`},
-		{"support_history", `SELECT e.id,e.case_id,e.action,e.note,e.created_at FROM app.support_case_events e JOIN app.support_cases c ON c.id=e.case_id WHERE c.opened_by=$1::uuid ORDER BY e.created_at,e.id`},
+		{"support_history", `SELECT e.id,e.case_id,e.action,CASE WHEN e.actor_id=$1::uuid THEN e.note END AS note,(e.actor_id<>$1::uuid AND COALESCE(e.note,'')<>'') AS other_note_withheld,e.created_at FROM app.support_case_events e JOIN app.support_cases c ON c.id=e.case_id WHERE c.opened_by=$1::uuid ORDER BY e.created_at,e.id`},
 		{"correction_requests", `SELECT id,organization_id,subject_type,subject_id,source_event_id,reason,evidence,state,created_at,updated_at FROM app.correction_requests WHERE requested_by=$1::uuid ORDER BY created_at,id`},
 		{"correction_decisions", `SELECT d.id,d.request_id,d.outcome,d.reason,d.correction_event_id,d.decided_at FROM app.correction_decisions d JOIN app.correction_requests r ON r.id=d.request_id WHERE r.requested_by=$1::uuid ORDER BY d.decided_at,d.id`},
 	}
 	total := len(profile)
 	for _, section := range sections {
-		var rows json.RawMessage
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(personal_row)),'[]'::jsonb) FROM (`+section.query+`) personal_row`, userID).Scan(&rows); err != nil {
+		rows, size, err := exportSection(ctx, tx, section.query, userID, maxExportBytes-total)
+		if err != nil {
 			return nil, fmt.Errorf("prepare %s export: %w", section.name, err)
 		}
-		total += len(rows)
-		if total > 10*1024*1024 {
-			return nil, errors.New("this export needs assisted delivery because it exceeds the interactive download size")
-		}
+		total += size
 		result[section.name] = rows
 	}
 	return json.Marshal(result)

@@ -72,3 +72,12 @@ func TestReplayCannotMutateSavedResponse(t *testing.T) {
 		t.Fatal("caller mutated persisted replay")
 	}
 }
+
+func TestRequestHashNeedsAServerKey(t *testing.T) {
+	if hash := HashRequest("POST", "/x", []byte(`{}`), ""); hash != "" {
+		t.Fatalf("an unkeyed hash was produced: %s", hash)
+	}
+	if _, _, err := NewMemoryStore().Reserve(context.Background(), "scope", "key", ""); err == nil {
+		t.Fatal("a request without a hash was reserved")
+	}
+}

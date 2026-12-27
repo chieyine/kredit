@@ -74,8 +74,8 @@
 				{ signal: request.signal }
 			);
 			if (!request.current()) return;
-			organizations = result;
 			organizationID = requestedWorkspace(result);
+			organizations = result;
 			await loadCases();
 		} catch (cause) {
 			if (request.current()) {
@@ -148,10 +148,8 @@
 	</p>
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}{#if error}<p class="error" role="alert">
 			{error}
-			<button
-				type="button"
-				disabled={busy || loading}
-				onclick={() => (organizations.length ? loadCases() : initialize())}>Try again</button
+			<button type="button" disabled={busy || loading} onclick={() => (organizationID ? loadCases() : initialize())}
+				>Try again</button
 			>
 		</p>{/if}
 	<section class="card">

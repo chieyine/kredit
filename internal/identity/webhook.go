@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -30,13 +31,20 @@ type WebhookProvider struct {
 
 func NewWebhookProvider(name, endpoint, token, webhookSecret string) (*WebhookProvider, error) {
 	parsed, err := url.Parse(endpoint)
-	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || (parsed.Scheme != "https" && (parsed.Scheme != "http" || !loopbackHost(parsed.Hostname()))) || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, errors.New("valid identity connector endpoint is required")
 	}
 	if strings.TrimSpace(name) == "" || strings.Contains(strings.ToLower(name), "mock") || strings.TrimSpace(token) == "" || strings.TrimSpace(webhookSecret) == "" {
 		return nil, errors.New("certified identity provider name, token, and webhook secret are required")
 	}
 	return &WebhookProvider{name: name, endpoint: strings.TrimRight(endpoint, "/"), token: token, webhookSecret: webhookSecret, client: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+}
+
+// loopbackHost allows a connector on this machine, for development and tests.
+// Anywhere else, names and phone numbers must travel encrypted.
+func loopbackHost(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 func (p *WebhookProvider) Name() string { return p.name }
@@ -76,6 +84,13 @@ func (p *WebhookProvider) GetVerification(ctx context.Context, id string) (Provi
 	result.SafeResult = SafeVerificationResult(result.SafeResult)
 	return result, err
 }
+
+// webhookFreshness covers a connector's retries. The signature covers the event
+// time, so an old event cannot be sent again as if it were new.
+const webhookFreshness = 24 * time.Hour
+
+// VerifyWebhook proves who sent an event and that it is recent. A caller must
+// still ignore one that is older than the state it already holds.
 func (p *WebhookProvider) VerifyWebhook(_ context.Context, headers http.Header, body []byte) (VerifiedIdentityEvent, error) {
 	signature := strings.TrimSpace(headers.Get("X-Kredit-Signature"))
 	mac := hmac.New(sha256.New, []byte(p.webhookSecret))
@@ -90,6 +105,14 @@ func (p *WebhookProvider) VerifyWebhook(_ context.Context, headers http.Header, 
 	}
 	if event.ProviderID == "" || event.SubjectID == "" || event.State == "" {
 		return VerifiedIdentityEvent{}, errors.New("identity webhook event is incomplete")
+	}
+	switch event.State {
+	case "pending", "in_progress", "review", "verified", "failed", "rejected", "expired":
+	default:
+		return VerifiedIdentityEvent{}, errors.New("identity webhook state is not recognised")
+	}
+	if age := time.Since(event.OccurredAt); event.OccurredAt.IsZero() || age > webhookFreshness || age < -5*time.Minute {
+		return VerifiedIdentityEvent{}, errors.New("identity webhook event is not current")
 	}
 	event.SafeResult = SafeVerificationResult(event.SafeResult)
 	return event, nil
@@ -114,7 +137,11 @@ func (p *WebhookProvider) request(ctx context.Context, method, path string, inpu
 	}
 	response, err := p.client.Do(request)
 	if err != nil {
-		return fmt.Errorf("identity connector request failed: %w", err)
+		// The transport error names the internal address; keep only why it ended.
+		if cause := ctx.Err(); cause != nil {
+			return fmt.Errorf("identity connector did not answer: %w", cause)
+		}
+		return errors.New("identity connector could not be reached")
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

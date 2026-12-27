@@ -259,6 +259,13 @@ func seedSecondTenant(t *testing.T, ctx context.Context, admin *pgxpool.Pool) {
 			args: []any{agreementB, requestB, agreementA},
 		},
 		{
+			name: "activation journal",
+			sql: `INSERT INTO ledger.transactions(id,event_type,reference_type,reference_id,idempotency_key,effective_at)
+			VALUES ($1::uuid,'test','credit_request',$2::text,'phase2-tenant-b-activation',now())
+			ON CONFLICT (id) DO NOTHING`,
+			args: []any{ledgerTxnB, requestB},
+		},
+		{
 			name: "obligation",
 			sql: `INSERT INTO app.obligations
 			SELECT (jsonb_populate_record(NULL::app.obligations,

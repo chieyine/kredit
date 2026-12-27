@@ -117,7 +117,12 @@ var documentTemplate = template.Must(template.New("agreement").Funcs(template.Fu
 		default:
 			return "Amount unavailable"
 		}
-		return fmt.Sprintf("NGN %d.%02d", kobo/100, kobo%100)
+		sign := ""
+		if kobo < 0 {
+			sign = "-"
+			kobo = -kobo
+		}
+		return fmt.Sprintf("%sNGN %d.%02d", sign, uint64(kobo)/100, uint64(kobo)%100)
 	},
 	"dateTime": func(value time.Time) string {
 		if value.IsZero() {

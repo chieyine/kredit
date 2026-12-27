@@ -14,20 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-func (s *PostgresStore) persist(requestID string) error { return s.persistAs(requestID, "", "") }
-
-func (s *PostgresStore) persistAs(requestID, actorID string, permission access.Permission) error {
-	s.mu.RLock()
-	request := s.requests[requestID]
-	if request == nil {
-		s.mu.RUnlock()
-		return ErrRequestNotFound
-	}
-	view := s.viewLocked(request)
-	s.mu.RUnlock()
-	return s.persistViewAs(view, actorID, permission)
-}
-
 func (s *PostgresStore) persistViewAs(view View, actorID string, permission access.Permission) error {
 	request := &view.Request
 	version := request.Version
@@ -137,22 +123,6 @@ func syncNormalizedCreditWithEvidence(ctx context.Context, tx pgx.Tx, view View,
 		}
 	}
 	return nil
-}
-
-func (s *PostgresStore) persistByObligation(obligationID string) error {
-	s.mu.RLock()
-	var requestID string
-	for id, request := range s.requests {
-		if request.ObligationID == obligationID {
-			requestID = id
-			break
-		}
-	}
-	s.mu.RUnlock()
-	if requestID == "" {
-		return ErrRequestNotFound
-	}
-	return s.persist(requestID)
 }
 
 // InvalidateObligation removes the process-local projection after another

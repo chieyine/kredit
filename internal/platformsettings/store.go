@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kredit/internal/audit"
 	"kredit/internal/platform/txcleanup"
 
 	"github.com/jackc/pgx/v5"
@@ -361,6 +362,9 @@ func (s *PostgresStore) update(ctx context.Context, actorID string, key string, 
 	if err != nil {
 		return Setting{}, fmt.Errorf("save history: %w", err)
 	}
+	if err = audit.RecordAttached(ctx, tx, map[string]string{"version": fmt.Sprint(updated.Version)}); err != nil {
+		return Setting{}, err
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return Setting{}, err
@@ -451,6 +455,9 @@ func (s *PostgresStore) SetGovernance(ctx context.Context, actorID string, mode 
 		 'update', NULLIF($2, '')::uuid, $3)
 	`, newVal, actorID, reason, oldVal)
 	if err != nil {
+		return Governance{}, err
+	}
+	if err = audit.RecordAttached(ctx, tx, map[string]string{"previous_mode": previousMode}); err != nil {
 		return Governance{}, err
 	}
 

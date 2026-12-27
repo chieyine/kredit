@@ -2,7 +2,10 @@ package identity
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -10,6 +13,13 @@ import (
 	"time"
 
 	"kredit/internal/access"
+)
+
+var (
+	nigerianMobile     = regexp.MustCompile(`^(0[789][01][0-9]{8}|\+?234[789][01][0-9]{8})$`)
+	lookupCode         = regexp.MustCompile(`^[0-9]{4,8}$`)
+	registrationNumber = regexp.MustCompile(`^[A-Za-z0-9 /-]{2,40}$`)
+	ninNumber          = regexp.MustCompile(`^[0-9]{11}$`)
 )
 
 type NativeAction struct {
@@ -67,18 +77,21 @@ func (p *NativeLookup) Act(ctx context.Context, id string, in NativeAction) erro
 		if kind != "person" || in.ConsentVersion != NativeConsentVersion {
 			return errors.New("accept the current identity lookup notice")
 		}
-		if !regexp.MustCompile(`^(0[789][01][0-9]{8}|\+?234[789][01][0-9]{8})$`).MatchString(value) {
+		if !nigerianMobile.MatchString(value) {
 			return errors.New("enter a valid Nigerian phone number linked to your NIN")
 		}
 		if expiry != nil && time.Now().Before(*expiry) {
 			return errors.New("use the code already sent or wait for it to expire")
 		}
+		if err = p.spendCodeAllowance(ctx, value); err != nil {
+			return err
+		}
 	case "phone_verify":
-		if kind != "person" || reference == "" || expiry == nil || !time.Now().Before(*expiry) || attempts >= 5 || !regexp.MustCompile(`^[0-9]{4,8}$`).MatchString(value) {
+		if kind != "person" || reference == "" || expiry == nil || !time.Now().Before(*expiry) || attempts >= 5 || !lookupCode.MatchString(value) {
 			return errors.New("enter a current code; request a new code after expiry")
 		}
 	case "business_lookup":
-		if kind != "business" || in.ConsentVersion != NativeConsentVersion || !regexp.MustCompile(`^[A-Za-z0-9 /-]{2,40}$`).MatchString(value) {
+		if kind != "business" || in.ConsentVersion != NativeConsentVersion || !registrationNumber.MatchString(value) {
 			return errors.New("accept the lookup notice and enter the CAC registration number")
 		}
 	default:
@@ -124,14 +137,14 @@ func (p *NativeLookup) Act(ctx context.Context, id string, in NativeAction) erro
 			} `json:"data"`
 		}
 		err = p.request(ctx, http.MethodPost, "/v3/lookup/phone/verify", map[string]string{"reference": reference, "otp": value}, &out)
-		if err == nil && (out.Status != "successful" || !regexp.MustCompile(`^[0-9]{11}$`).MatchString(out.Data.NIN)) {
+		if err == nil && (out.Status != "successful" || !ninNumber.MatchString(out.Data.NIN)) {
 			err = errors.New("the provider did not confirm identity; wait for the code to expire before starting again")
 		}
 		if err == nil {
 			verifiedName := strings.Join(strings.Fields(out.Data.First+" "+out.Data.Middle+" "+out.Data.Last), " ")
 			result = SafeVerificationResult(map[string]string{"verified_name": verifiedName, "nin_status": "verified"})
 			nextState = "review"
-			if normalName(name) == normalName(verifiedName) {
+			if NamesMatch(name, verifiedName) {
 				nextState = "verified"
 			}
 		}
@@ -153,10 +166,10 @@ func (p *NativeLookup) Act(ctx context.Context, id string, in NativeAction) erro
 			nextState = "review"
 			matches := 0
 			for _, b := range out.Data {
-				if normalRegistration(b.RC) == normalRegistration(value) && b.Active && b.Approved {
+				if sameRegistration(value, b.RC) && b.Active && b.Approved {
 					matches++
 					result = SafeVerificationResult(map[string]string{"verified_name": b.Name, "cac_status": "verified"})
-					if normalName(name) == normalName(b.Name) && !requiresReview {
+					if NamesMatch(name, b.Name) && !requiresReview {
 						nextState = "verified"
 					}
 				}
@@ -221,13 +234,62 @@ func (p *NativeLookup) release(ctx context.Context, id, action string, version i
 	}
 	return tx.Commit(ctx)
 }
-func normalName(s string) string { return strings.ToUpper(strings.Join(strings.Fields(s), " ")) }
-func normalRegistration(s string) string {
-	s = strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(s), " ", ""), "-", ""))
-	for _, prefix := range []string{"RC", "BN", "IT"} {
-		s = strings.TrimPrefix(s, prefix)
+
+// spendCodeAllowance limits how often one person, and one phone number, can
+// cause a paid message. It counts before the provider is called and in its own
+// transaction, so a refused number still uses up an attempt.
+func (p *NativeLookup) spendCodeAllowance(ctx context.Context, phone string) error {
+	actor, _ := ctx.Value(actorKey{}).(string)
+	digits := strings.TrimPrefix(phone, "+")
+	if strings.HasPrefix(digits, "0") {
+		digits = "234" + digits[1:]
 	}
-	return s
+	for _, limit := range []struct {
+		subject string
+		window  time.Duration
+		most    int
+	}{
+		{"user\x00" + actor, time.Hour, 5},
+		{"user\x00" + actor, 24 * time.Hour, 10},
+		// Above one person's own allowance, so nobody can use up a stranger's.
+		{"phone\x00" + digits, time.Hour, 8},
+		{"phone\x00" + digits, 24 * time.Hour, 15},
+	} {
+		mac := hmac.New(sha256.New, []byte(p.token))
+		_, _ = fmt.Fprintf(mac, "identity-code\x00%s\x00%s", limit.window, limit.subject)
+		var used int
+		if err := p.pool.QueryRow(ctx, `SELECT app.record_rate_limit_attempt($1,$2)`, mac.Sum(nil), limit.window).Scan(&used); err != nil {
+			return errors.New("a code cannot be sent right now; try again shortly")
+		}
+		if used > limit.most {
+			return ErrCodeLimit
+		}
+	}
+	return nil
+}
+
+// ErrCodeLimit stops repeated paid messages to one person or phone number.
+var ErrCodeLimit = errors.New("too many codes were requested; wait and try again later, or contact support")
+
+// The Corporate Affairs Commission numbers companies (RC), business names (BN)
+// and trustees (IT) separately, so RC 123 and BN 123 are different entities.
+func splitRegistration(s string) (register, number string) {
+	s = strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(s))
+	for _, prefix := range []string{"RC", "BN", "IT"} {
+		if rest, found := strings.CutPrefix(s, prefix); found {
+			return prefix, rest
+		}
+	}
+	return "", s
+}
+
+// sameRegistration refuses numbers from two different registers. The provider
+// usually returns the bare number, so a missing register is not a difference;
+// the exact registered name must match as well before anything is verified.
+func sameRegistration(asked, returned string) bool {
+	askedRegister, askedNumber := splitRegistration(asked)
+	register, number := splitRegistration(returned)
+	return askedNumber != "" && askedNumber == number && (askedRegister == "" || register == "" || askedRegister == register)
 }
 func (p *NativeLookup) review(ctx context.Context, id string, in NativeAction) error {
 	if len(strings.TrimSpace(in.Evidence)) < 20 || len(in.Evidence) > 2000 {

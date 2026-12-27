@@ -60,7 +60,7 @@ func TestCollectedPaymentRequiresWorkerAttemptProvenance(t *testing.T) {
 
 func TestScheduleAwarePaymentAllocatesAndReversesItem(t *testing.T) {
 	scheduleStore := schedules.NewStore()
-	start := time.Now().UTC().Truncate(time.Second)
+	start := time.Now().UTC().Truncate(time.Second).AddDate(0, 0, 1)
 	_, items, err := scheduleStore.Create(schedules.CreateInput{ObligationID: "obl-s", PrincipalKobo: 1000, ScheduleType: schedules.TypeEqual, Count: 2, StartDate: start, Timezone: "UTC", Cadence: schedules.CadenceMonthly, MonthEndPolicy: schedules.PolicyCap})
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +163,16 @@ func TestOneTransferReferenceReducesADebtOnce(t *testing.T) {
 	}
 	if first.ID == "" {
 		t.Fatal("no payment id")
+	}
+	// The same reference on another sale is the same transfer until confirmed. A
+	// buyer's report of a transfer that covered two sales stays reviewable.
+	in = RecordInput{ObligationID: "obl-2", SourceType: SourceSupplierTransfer, AmountKobo: 1000, RecordedBy: "supplier", IdempotencyKey: "four", ProviderReference: "TRF123456"}
+	if _, _, err = store.Record(in); !errors.Is(err, ErrReferenceUsed) {
+		t.Fatalf("one transfer reduced two debts: %v", err)
+	}
+	in.SourceType, in.IdempotencyKey = SourceBuyerClaim, "payment-claim:five"
+	if _, _, err = store.Record(in); err != nil {
+		t.Fatalf("reviewed report of a shared transfer was refused: %v", err)
 	}
 }
 

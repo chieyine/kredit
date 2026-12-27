@@ -44,7 +44,7 @@ func (f *FeeTerms) Base(principal Money) (Money, error) {
 	if err != nil {
 		return 0, err
 	}
-	if f != nil && f.MinFeeKobo > 0 && principal > 0 {
+	if f != nil && a > 0 && f.MinFeeKobo > 0 && principal > 0 {
 		if fee < f.MinFeeKobo {
 			if principal < f.MinFeeKobo {
 				return principal, nil

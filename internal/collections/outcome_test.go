@@ -241,3 +241,62 @@ func TestConnectorRecoversALostResponseByReference(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEligibilityAppliesTheRoutingPolicy(t *testing.T) {
+	p := &routingProvider{name: "naira-only", capabilities: Capabilities{OneTime: true, Recurring: true, Variable: true, SupportedCurrencies: []string{"NGN"}}}
+	schedule := []instalment{{time.Now().Add(-time.Hour), 40000}}
+	e, s, clock := scriptedEngine(p, &schedule)
+	check := func(want string) {
+		t.Helper()
+		got, err := e.Eligibility("obl", *clock)
+		if err != nil || strings.Join(got.Reasons, ",") != want {
+			t.Fatalf("reasons=%v want %q: %v", got.Reasons, want, err)
+		}
+	}
+	check("")
+	s.Currency = "USD"
+	check(ReasonCurrencyNotSupported)
+	s.Currency = "NGN"
+	p.capabilities.Variable = false
+	check(CapabilityRefusal(CapabilityVariable))
+	p.capabilities.Variable = true
+	e.SetRequireApproval(true)
+	check(ReasonProviderNotApproved)
+	if _, err := e.Start(t.Context(), "obl", "unapproved", *clock); err == nil || p.submits != 0 {
+		t.Fatal("an unapproved provider was asked to debit")
+	}
+}
+
+func TestReconcileUsesTheRecordedCurrencyAndSettlementAmount(t *testing.T) {
+	p := &scriptedProvider{MockProvider: NewMockProvider("s")}
+	schedule := []instalment{{time.Now().Add(-time.Hour), 40000}}
+	e, _, clock := scriptedEngine(p, &schedule)
+	a, err := e.Start(t.Context(), "obl", "settle", *clock)
+	if err != nil || a.Currency != "NGN" {
+		t.Fatalf("%+v %v", a, err)
+	}
+	e.attempts[a.ID].Currency = "GHS"
+	var asked string
+	answer := Response{State: ProviderSettled, ProviderCollectionID: a.ProviderCollectionID, SucceededAmountKobo: 20000}
+	p.lookup = func(r Request) (Response, error) { asked = r.Currency; return answer, nil }
+	if _, err = e.Reconcile(t.Context(), a.ID); !errors.Is(err, ErrPaymentNotConfirmed) || asked != "GHS" {
+		t.Fatalf("a different settled amount was accepted: %q %v", asked, err)
+	}
+	answer.SucceededAmountKobo = 0
+	e.attempts[a.ID].Currency = "" // saved before the currency was recorded
+	if got, err := e.Reconcile(t.Context(), a.ID); err != nil || got.SettlementState != ProviderSettled || asked != "NGN" {
+		t.Fatalf("%q %+v %v", asked, got, err)
+	}
+}
+
+func TestSimultaneousAttemptsHaveOneOrder(t *testing.T) {
+	now := time.Now()
+	older := Attempt{ID: "z", ObligationID: "obl", AttemptNumber: 1, RequestedAt: now}
+	newer := Attempt{ID: "a", ObligationID: "obl", AttemptNumber: 2, RequestedAt: now}
+	e := &Engine{attempts: map[string]*Attempt{"z": &older, "a": &newer}}
+	for range 50 {
+		if e.latestAttemptLocked("obl") != &newer {
+			t.Fatal("the latest attempt depends on map order")
+		}
+	}
+}

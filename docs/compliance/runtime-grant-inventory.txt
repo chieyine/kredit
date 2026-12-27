@@ -8,7 +8,6 @@
 # Migration 204 instance-heartbeat grants were added from the reviewed SQL;
 # this edit does not claim regeneration or validation of the older entries.
 # Regenerate:  DATABASE_URL=... bash scripts/db-grant-inventory.sh
-PUBLIC definer-function app.can_purchase_organization(p_org_uuid,_action_name_text,_amount_kobo_bigint) execute
 PUBLIC definer-function app.guard_admin_change() execute
 PUBLIC definer-function app.guard_business_count_policy() execute
 PUBLIC definer-function app.guard_business_policy_change() execute
@@ -23,9 +22,7 @@ PUBLIC definer-function app.guard_native_identity() execute
 PUBLIC definer-function app.guard_offer_policy() execute
 PUBLIC definer-function app.guard_system_acceptance_policy() execute
 PUBLIC definer-function app.guard_trade_line_commitment() execute
-PUBLIC definer-function app.organization_purchasing_profile(p_org_uuid) execute
 PUBLIC definer-function app.protect_last_platform_owner() execute
-PUBLIC definer-function app.purchasing_profile_organization(p_profile_uuid) execute
 PUBLIC definer-function app.sync_canonical_buyer_organization() execute
 PUBLIC function app.analytics_collection_event() execute
 PUBLIC function app.analytics_credit_child_event() execute
@@ -58,7 +55,6 @@ PUBLIC function app.force_dispute_collection_effect() execute
 PUBLIC function app.guard_buyer_originated_evidence() execute
 PUBLIC function app.guard_buyer_verification_intent() execute
 PUBLIC function app.guard_buyer_verification_step() execute
-PUBLIC function app.guard_collection_notice() execute
 PUBLIC function app.guard_collection_policy() execute
 PUBLIC function app.guard_consumer_sale_step() execute
 PUBLIC function app.guard_consumer_settings_author() execute
@@ -90,11 +86,16 @@ PUBLIC function app.reject_settings_history_mutation() execute
 PUBLIC function app.sync_drawdown_exposure() execute
 PUBLIC function jobs.river_job_state_in_bitmask(bitmask_bit,_state_jobs.river_job_state) execute
 PUBLIC schema public usage
+kredit_app column app.mandate_changes(finished_at) update
 kredit_app column app.order_credit_notes(approved_at) update
 kredit_app column app.order_credit_notes(approved_by) update
 kredit_app column app.order_credit_notes(obligation_id) update
 kredit_app column app.order_credit_notes(status) update
+kredit_app column app.outbox_events(id) select
+kredit_app column app.outbox_events(idempotency_key) select
+kredit_app column app.outbox_events(state) select
 kredit_app default-sequence app select,usage
+kredit_app definer-function app.acting_for_business(p_organization_uuid) execute
 kredit_app definer-function app.admin_actor_name(actor_uuid) execute
 kredit_app definer-function app.admin_attention(actor_uuid,_kinds_text[]) execute
 kredit_app definer-function app.admin_attention_details() execute
@@ -110,7 +111,6 @@ kredit_app definer-function app.business_count() execute
 kredit_app definer-function app.buyer_invitation_by_token_hash(p_token_hash_bytea) execute
 kredit_app definer-function app.buyer_suppliers() execute
 kredit_app definer-function app.can_purchase(profile_id_uuid,_action_name_text,_amount_kobo_bigint) execute
-kredit_app definer-function app.can_purchase_organization(p_org_uuid,_action_name_text,_amount_kobo_bigint) execute
 kredit_app definer-function app.collection_identity_by_attempt(p_attempt_id_uuid) execute
 kredit_app definer-function app.collection_identity_by_external(p_external_reference_text) execute
 kredit_app definer-function app.collection_mandate_capacity(p_obligation_uuid) execute
@@ -128,7 +128,6 @@ kredit_app definer-function app.dsa_claim(org_uuid,_code_arg_text) execute
 kredit_app definer-function app.dsa_code(code_arg_text) execute
 kredit_app definer-function app.dsa_facts(org_uuid,_started_timestamp_with_time_zone,_cutoff_timestamp_with_time_zone) execute
 kredit_app definer-function app.ensure_business_workspace(profile_id_uuid) execute
-kredit_app definer-function app.fee_notice_scope(account_name_text,_external_reference_text,_mandate_text) execute
 kredit_app definer-function app.financial_change_identity(p_reference_text,_p_change_boolean) execute
 kredit_app definer-function app.financial_review_differences(p_lock_boolean) execute
 kredit_app definer-function app.find_or_create_user(p_target_type_text,_p_target_value_text,_p_now_timestamp_with_time_zone) execute
@@ -147,7 +146,7 @@ kredit_app definer-function app.lock_purchase_permission(profile_id_uuid,_action
 kredit_app definer-function app.lock_purchasing_authority(profile_id_uuid,_supplier_id_uuid) execute
 kredit_app definer-function app.lock_request_authority(request_id_uuid) execute
 kredit_app definer-function app.lock_transfer_recipient(p_target_uuid) execute
-kredit_app definer-function app.mandate_unused_capacity(p_mandate_uuid) execute
+kredit_app definer-function app.matching_outbox_event(p_key_text,_p_aggregate_type_text,_p_aggregate_id_text,_p_event_type_text,_p_payload_jsonb) execute
 kredit_app definer-function app.notification_for_submission(p_channel_text,_p_event_text) execute
 kredit_app definer-function app.notification_meta_candidates(input_message_text) execute
 kredit_app definer-function app.notification_receipt_subject(input_channel_text,_input_event_text,_input_message_text) execute
@@ -155,7 +154,8 @@ kredit_app definer-function app.notification_recovery_subject(notification_uuid)
 kredit_app definer-function app.obligation_authority_current(obligation_id_uuid) execute
 kredit_app definer-function app.operations_notice_recipients(p_type_text,_p_target_uuid) execute
 kredit_app definer-function app.organization_count() execute
-kredit_app definer-function app.organization_purchasing_profile(p_org_uuid) execute
+kredit_app definer-function app.own_fee_consents() execute
+kredit_app definer-function app.own_mandate_unused_capacity(p_mandate_uuid) execute
 kredit_app definer-function app.payment_mandate_by_provider(p_provider_text,_p_provider_mandate_id_text) execute
 kredit_app definer-function app.phase5_financial_metrics() execute
 kredit_app definer-function app.pilot_metric(timestamp_with_time_zone,_timestamp_with_time_zone,_text,_text) execute
@@ -167,8 +167,6 @@ kredit_app definer-function app.public_payment_receipt(payment_id_uuid) execute
 kredit_app definer-function app.purchase_obligation_read(debt_id_uuid) execute
 kredit_app definer-function app.purchase_request_read(request_id_uuid) execute
 kredit_app definer-function app.purchasing_authority_current(profile_id_uuid,_supplier_id_uuid) execute
-kredit_app definer-function app.purchasing_profile_organization(p_profile_uuid) execute
-kredit_app definer-function app.reconcile_supplier_onboarding(p_now_timestamp_with_time_zone) execute
 kredit_app definer-function app.record_invitation_lookup(p_invitation_uuid,_p_limit_integer,_p_window_seconds_integer) execute
 kredit_app definer-function app.record_product_event(p_name_text,_p_subject_id_uuid,_p_organization_id_uuid,_p_purpose_text,_p_occurred_at_timestamp_with_time_zone,_p_deduplication_key_text,_p_metadata_jsonb) execute
 kredit_app definer-function app.record_rate_limit_attempt(p_bucket_hash_bytea,_p_window_interval) execute
@@ -176,6 +174,7 @@ kredit_app definer-function app.recovery_account(p_identifier_text,_p_channel_te
 kredit_app definer-function app.recovery_queue_metrics() execute
 kredit_app definer-function app.recovery_subject(request_uuid) execute
 kredit_app definer-function app.request_authority_current(request_id_uuid) execute
+kredit_app definer-function app.risk_hold_active(p_target_type_text,_p_target_id_uuid,_p_scope_text) execute
 kredit_app definer-function app.session_by_token_hash(p_token_hash_bytea) execute
 kredit_app definer-function app.settlement_registration_review() execute
 kredit_app definer-function app.supplier_customers(p_organization_id_uuid) execute
@@ -268,6 +267,7 @@ kredit_app table app.invoice_billing_approvals insert,select,update
 kredit_app table app.job_dead_letters insert,select,update
 kredit_app table app.legal_holds insert,select,update
 kredit_app table app.mandate_authorization_intents insert,select,update
+kredit_app table app.mandate_changes insert,select
 kredit_app table app.mandate_events insert,select,update
 kredit_app table app.mandates insert,select,update
 kredit_app table app.memberships insert,select,update
@@ -292,7 +292,7 @@ kredit_app table app.order_shipment_items insert,select
 kredit_app table app.order_shipments insert,select
 kredit_app table app.organizations insert,select,update
 kredit_app table app.otp_challenges insert,select,update
-kredit_app table app.outbox_events insert,select,update
+kredit_app table app.outbox_events insert
 kredit_app table app.payment_allocations insert,select,update
 kredit_app table app.payment_claims insert,select,update
 kredit_app table app.payment_mandates insert,select,update
@@ -328,7 +328,7 @@ kredit_app table app.settlement_events insert,select,update
 kredit_app table app.settlement_registrations insert,select,update
 kredit_app table app.split_fee_allocations insert,select
 kredit_app table app.supplier_onboarding_profiles insert,select,update
-kredit_app table app.supplier_onboarding_revisions insert,select,update
+kredit_app table app.supplier_onboarding_revisions insert,select
 kredit_app table app.support_case_events insert,select,update
 kredit_app table app.support_cases insert,select,update
 kredit_app table app.system_acceptances select
@@ -439,6 +439,7 @@ kredit_backup table app.invoice_billing_approvals select
 kredit_backup table app.job_dead_letters select
 kredit_backup table app.legal_holds select
 kredit_backup table app.mandate_authorization_intents select
+kredit_backup table app.mandate_changes select
 kredit_backup table app.mandate_events select
 kredit_backup table app.mandates select
 kredit_backup table app.memberships select
@@ -523,10 +524,12 @@ kredit_backup table public.schema_migrations select
 kredit_backup_login member-of kredit_backup set
 kredit_backup_login role (attributes) login,exists
 kredit_worker column app.fee_authorizations(approved_at) update
+kredit_worker column app.mandate_changes(finished_at) update
 kredit_worker default-sequence app select,usage
+kredit_worker definer-function app.acting_for_business(p_organization_uuid) execute
 kredit_worker definer-function app.can_purchase(profile_id_uuid,_action_name_text,_amount_kobo_bigint) execute
-kredit_worker definer-function app.can_purchase_organization(p_org_uuid,_action_name_text,_amount_kobo_bigint) execute
 kredit_worker definer-function app.claim_collection_rechecks(p_limit_integer) execute
+kredit_worker definer-function app.claim_mandate_changes(p_limit_integer) execute
 kredit_worker definer-function app.collection_attempt_identity_by_external(p_external_reference_text) execute
 kredit_worker definer-function app.collection_attempt_work_page(p_cursor_text,_p_limit_integer) execute
 kredit_worker definer-function app.collection_due_work_page(p_cursor_text,_p_limit_integer) execute
@@ -535,7 +538,7 @@ kredit_worker definer-function app.collection_identity_by_external(p_external_re
 kredit_worker definer-function app.collection_mandate_capacity(p_obligation_uuid) execute
 kredit_worker definer-function app.connection_setting(p_key_text) execute
 kredit_worker definer-function app.consumer_contact_matches(kind_text,_value_text) execute
-kredit_worker definer-function app.consumer_reminder_work() execute
+kredit_worker definer-function app.consumer_reminder_work(p_after_uuid,_p_limit_integer) execute
 kredit_worker definer-function app.consumer_seller_role(org_uuid,_roles_text[]) execute
 kredit_worker definer-function app.credit_snapshot_by_id(p_request_id_text) execute
 kredit_worker definer-function app.credit_snapshot_by_obligation(p_obligation_id_text) execute
@@ -559,6 +562,7 @@ kredit_worker definer-function app.lock_obligation_authority(obligation_id_uuid)
 kredit_worker definer-function app.lock_purchase_permission(profile_id_uuid,_action_name_text,_amount_kobo_bigint) execute
 kredit_worker definer-function app.lock_purchasing_authority(profile_id_uuid,_supplier_id_uuid) execute
 kredit_worker definer-function app.lock_request_authority(request_id_uuid) execute
+kredit_worker definer-function app.matching_outbox_event(p_key_text,_p_aggregate_type_text,_p_aggregate_id_text,_p_event_type_text,_p_payload_jsonb) execute
 kredit_worker definer-function app.notification_due_work(batch_size_integer) execute
 kredit_worker definer-function app.notification_event_identity(event_id_uuid,_input_type_text,_input_id_text,_input_payload_jsonb) execute
 kredit_worker definer-function app.notification_for_submission(p_channel_text,_p_event_text) execute
@@ -567,19 +571,18 @@ kredit_worker definer-function app.notification_receipt_subject(input_channel_te
 kredit_worker definer-function app.notification_receipt_work(input_channel_text,_batch_size_integer) execute
 kredit_worker definer-function app.notification_work_subject(notification_uuid) execute
 kredit_worker definer-function app.obligation_authority_current(obligation_id_uuid) execute
-kredit_worker definer-function app.organization_purchasing_profile(p_org_uuid) execute
 kredit_worker definer-function app.payment_mandate_by_provider(p_provider_text,_p_provider_mandate_id_text) execute
 kredit_worker definer-function app.phase5_financial_metrics() execute
 kredit_worker definer-function app.prune_rate_limits(p_window_interval) execute
 kredit_worker definer-function app.purchase_obligation_read(debt_id_uuid) execute
 kredit_worker definer-function app.purchase_request_read(request_id_uuid) execute
 kredit_worker definer-function app.purchasing_authority_current(profile_id_uuid,_supplier_id_uuid) execute
-kredit_worker definer-function app.purchasing_profile_organization(p_profile_uuid) execute
 kredit_worker definer-function app.purge_expired_private_data() execute
 kredit_worker definer-function app.reconcile_supplier_onboarding(p_now_timestamp_with_time_zone) execute
 kredit_worker definer-function app.record_product_event(p_name_text,_p_subject_id_uuid,_p_organization_id_uuid,_p_purpose_text,_p_occurred_at_timestamp_with_time_zone,_p_deduplication_key_text,_p_metadata_jsonb) execute
 kredit_worker definer-function app.recovery_queue_metrics() execute
 kredit_worker definer-function app.request_authority_current(request_id_uuid) execute
+kredit_worker definer-function app.risk_hold_active(p_target_type_text,_p_target_id_uuid,_p_scope_text) execute
 kredit_worker definer-function app.system_acceptance_settings() execute
 kredit_worker function app.guard_current_purchasing_authority() execute
 kredit_worker function app.order_evidence_visible(order_ref_uuid) execute
@@ -606,7 +609,7 @@ kredit_worker table app.agreement_versions insert,select,update
 kredit_worker table app.analytics_events insert,select,update
 kredit_worker table app.audit_events insert,select
 kredit_worker table app.bank_account_references select
-kredit_worker table app.bank_debit_enrollments insert,select,update
+kredit_worker table app.bank_debit_enrollments select
 kredit_worker table app.business_policy_changes insert,select,update
 kredit_worker table app.business_policy_defaults insert,select,update
 kredit_worker table app.business_policy_events insert,select,update
@@ -662,6 +665,7 @@ kredit_worker table app.invoice_billing_approvals select
 kredit_worker table app.job_dead_letters insert,select,update
 kredit_worker table app.legal_holds select
 kredit_worker table app.mandate_authorization_intents select
+kredit_worker table app.mandate_changes select
 kredit_worker table app.mandate_events insert,select,update
 kredit_worker table app.mandates insert,select,update
 kredit_worker table app.memberships select
@@ -717,7 +721,7 @@ kredit_worker table app.settlement_events insert,select,update
 kredit_worker table app.settlement_registrations select
 kredit_worker table app.split_fee_allocations insert,select
 kredit_worker table app.supplier_onboarding_profiles insert,select,update
-kredit_worker table app.supplier_onboarding_revisions insert,select,update
+kredit_worker table app.supplier_onboarding_revisions insert,select
 kredit_worker table app.support_case_events select
 kredit_worker table app.support_cases select
 kredit_worker table app.system_acceptances insert,select

@@ -148,5 +148,5 @@ func (s *Server) collectionWebhook(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 400, "collection_webhook_rejected", err.Error())
 		return
 	}
-	writeJSON(w, 202, map[string]any{"attempt": attempt, "reconciliation_required": true})
+	writeJSON(w, 202, map[string]any{"attempt_id": attempt.ID, "state": attempt.State, "reconciliation_required": true})
 }

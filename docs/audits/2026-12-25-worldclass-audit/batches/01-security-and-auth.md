@@ -277,7 +277,7 @@
 
 ### 28. [MEDIUM] backup-r2 uses single-shot PutObject (5 GiB limit) and fixed 5-minute upload timeout
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (cmd/backup-r2/upload.go uploads large archives in parts, sizes its time limit to the archive and checks the stored size before the backup is recorded)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/backup-r2/main.go` (lines `90, 103-116`)
 - **Category**: `Reliability / Scalability`
@@ -287,7 +287,7 @@
 
 ### 29. [MEDIUM] OTel Collector receiver lacks TLS/auth and privacy processor misses sensitive headers and token-bearing URLs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/monitoring/otel-collector.yaml` requires TLS and a token, removes sensitive headers and link tokens, and queues exports; not run against a real collector)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/monitoring/otel-collector.yaml` (lines `1-21`)
 - **Category**: `Observability Security & Privacy`
@@ -297,7 +297,7 @@
 
 ### 30. [MEDIUM] Hardcoded fallback keys, unbound OTP HMACs, and missing AES-GCM AAD in auth.PostgresStore
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Empty keys now stop startup, and code hashes and encrypted contact/authenticator values are bound to their own row while old ones stay readable; internal/auth/postgres.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/auth/postgres.go` (lines `148-164,225,659-698`)
 - **Category**: `Cryptography & Key Management`
@@ -307,7 +307,7 @@
 
 ### 31. [MEDIUM] OTP unused-code target cap enables 1-hour unauthenticated lockout DoS and is missing from in-memory Store
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Code limits are counted per caller first so one stranger cannot lock out an owner, in both stores, with migration 240; internal/auth/postgres.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/auth/postgres.go` (lines `209-219`)
 - **Category**: `Availability & Abuse Resistance`
@@ -317,7 +317,7 @@
 
 ### 32. [MEDIUM] Whitespace-padded JSON null bypasses required-field guards in policy and runtime connection decoders
 
-- [ ] **Status**: pending fix
+- [x] **Status**: no change needed (Go 1.27 json.Unmarshal strips the whitespace around a RawMessage map value, so padded null already equals "null" and is refused; checked with a standalone program)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/businesspolicy/policy.go` (lines `186-191`)
 - **Category**: `security_authz`
@@ -327,7 +327,7 @@
 
 ### 33. [MEDIUM] Accept workspace join does not lock user or organization rows against concurrent suspension
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/buyers/postgres.go now locks the accepting user, their membership and the business, and requires each to be active, before joining the workspace)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `264-273`)
 - **Category**: `Concurrency / Auth`
@@ -337,7 +337,7 @@
 
 ### 34. [MEDIUM] RefreshBusinessVerification risks wedging intents on cancel, ignores RowsAffected, and allows non-expiring verifications
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/buyers/verification.go finishes a started provider check even if the caller leaves, checks that its row was updated and requires a future expiry; the suggested failed-to-rejected mapping was not made because it would block a later re-verification)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/verification.go` (lines `67-146`)
 - **Category**: `Reliability / Concurrency / Auth`
@@ -347,7 +347,7 @@
 
 ### 35. [MEDIUM] ApprovedAdapter.gate checks only CapabilityOneTime on Submit and omits Health forwarding
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/collections/adapter.go now checks the mandate-specific approved capabilities before each debit and forwards Health; no approval expiry exists to enforce)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/adapter.go` (lines `23-39, 85-90, 117-137`)
 - **Category**: `Security & Auth / Approval Gate`
@@ -357,7 +357,7 @@
 
 ### 36. [MEDIUM] Engine.eligibilityForSnapshot duplicates routing policy and omits requireApproval and currency checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/collections/engine.go eligibility now uses the same candidate evaluation as routing, including approval, currency and policy)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `245-278`)
 - **Category**: `Security & Policy Enforcement / Architecture Drift`
@@ -367,7 +367,7 @@
 
 ### 37. [MEDIUM] Flutterwave and Monnify config validation omits CR/LF and secret-quality checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Flutterwave and Monnify credentials are refused when they contain line breaks or are weak; internal/config/config.go)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/config/config.go` (lines `390-407`)
 - **Category**: `security_authz`
@@ -377,7 +377,7 @@
 
 ### 38. [MEDIUM] Production URL and database URL validators leave metadata/private IP and query-override gaps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Link-local, multicast, private provider addresses and database address overrides are refused; internal/config/config.go)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/config/config.go` (lines `726-758`)
 - **Category**: `security_authz`
@@ -387,7 +387,7 @@
 
 ### 39. [MEDIUM] Consumer sale Create permits owner self-dealing and emits no audit or customer-offer event
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (internal/consumer/store.go now refuses a sale to the business's own owner (offer and acceptance) and audits each offer; still open: telling the customer about a new offer needs an approved message template and a decision on messaging people who have no account)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/store.go` (lines `142-196`)
 - **Category**: `Financial & Ledger Correctness / Security`
@@ -397,7 +397,7 @@
 
 ### 40. [MEDIUM] Idempotency HashRequest permits empty HMAC key and Complete mutates empty bodies into JSON objects
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (A request hash needs a server key and empty or non-JSON answers are no longer rewritten; internal/idempotency/store.go)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/idempotency/store.go` (lines `45-51, 194-196`)
 - **Category**: `Security & Correctness`
@@ -407,7 +407,7 @@
 
 ### 41. [MEDIUM] Uncapped Mono OTP initiation in NativeLookup.Act("phone_start") enables SMS pumping and API cost exhaustion
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Paid lookup codes are limited per person and per phone number before the provider is called; internal/identity/native_actions.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/identity/native_actions.go` (lines `66-75,213-223`)
 - **Category**: `Abuse Resistance & Cost Control`
@@ -417,7 +417,7 @@
 
 ### 42. [MEDIUM] Identity webhook lacks replay protection and state allowlist; WebhookProvider permits http:// and wraps raw transport errors
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Identity events must be recent and in a known state, connectors must use https, and transport errors are cleaned; internal/identity/webhook.go)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/identity/webhook.go` (lines `31-40,79-96,115-127`)
 - **Category**: `Webhook Security & Transport Security`
@@ -427,7 +427,7 @@
 
 ### 43. [MEDIUM] WebhookProvider does not validate mandate ceiling, reference, or restored ID uniqueness
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/mandates/webhook.go rejects a missing or excessive limit, another request's reference, and a restored permission that reuses the old id)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/mandates/webhook.go` (lines `36-46, 78-88`)
 - **Category**: `Financial & Ledger Correctness / Security`
@@ -437,7 +437,7 @@
 
 ### 44. [MEDIUM] PaymentClaims Decide/Confirm lack in-tx organization authority locks and role checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/paymentclaims/postgres.go locks the reviewer's current authority and the debt first, and db/migrations/236_buyer_onboarding_and_claim_authority.sql enforces the same rule in the database)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/paymentclaims/postgres.go` (lines `174-205, 235-287`)
 - **Category**: `security_authz`
@@ -447,7 +447,7 @@
 
 ### 45. [MEDIUM] Supplier payment writes skip LockOrganizationAuthority inside DB transactions; ReadForSupplier allows empty tenant context
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Recording and reversing a payment now lock the person's current role in the business inside the transaction, and supplier credit reads refuse an empty or different business; internal/payments/postgres.go, internal/credit/reads.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/postgres.go` (lines `109, 341`)
 - **Category**: `Security & Tenant Defense-in-Depth`
@@ -457,7 +457,7 @@
 
 ### 46. [MEDIUM] Log sanitization misses JSON-quoted secrets, key prefixes, non-error structs, and double-slash/bank-authorization paths
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (JSON, header, provider-key, structured-value and double-slash secrets are removed from logs; internal/platform/logging/sanitize.go)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platform/logging/sanitize.go` (lines `9-56`)
 - **Category**: `security_privacy`
@@ -467,7 +467,7 @@
 
 ### 47. [MEDIUM] bankdebit Store.Review leaks raw database errors instead of using classifyEnrollmentLookupError
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/bankdebit/recovery.go Review classifies lookup errors; the HTTP layer already replaced database text via safeProblemDetail in internal/web/http_helpers.go)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/recovery.go` (lines `54-56`)
 - **Category**: `Security & Privacy (Information Disclosure)`
@@ -477,7 +477,7 @@
 
 ### 48. [MEDIUM] Missing dot-segment path-traversal validation before url.PathEscape in Flutterwave, Monnify, and Paystack URL builders
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/bankdebit/path.go adds a shared path-segment check used by Flutterwave, Monnify and Paystack before building URLs)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/flutterwave/flutterwave.go` (lines `154, 206`)
 - **Category**: `Security & Input Validation`
@@ -487,7 +487,7 @@
 
 ### 49. [MEDIUM] Flutterwave account.tokenize uses TrimPrefix instead of CutPrefix, creating poison-pill webhook jobs for non-Kredit narrations
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/flutterwave/flutterwave.go ignores account.tokenize events whose narration is not Kredit's)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/flutterwave/flutterwave.go` (lines `337-341`)
 - **Category**: `Reliability & Concurrency`
@@ -497,7 +497,7 @@
 
 ### 50. [MEDIUM] Monnify New lacks hostname/environment checks and CompleteEnrollment omits pre-fence bank-code validation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/monnify/monnify.go requires a hostname, refuses keys marked for the other environment, and checks the bank before the saved request starts; the bank list is not cached, so an outage refuses before anything is saved)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/monnify/monnify.go` (lines `36-46, 124-142`)
 - **Category**: `Security & Configuration Safety`
@@ -507,7 +507,7 @@
 
 ### 51. [MEDIUM] Monnify accessToken holds mutex across 20s login I/O and never refreshes early on HTTP 401
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/monnify/monnify.go shares one sign-in without holding the lock, honours caller deadlines, and after a 401 retries reads once but never a debit)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/monnify/monnify.go` (lines `88-115`)
 - **Category**: `Reliability & Concurrency`
@@ -517,7 +517,7 @@
 
 ### 52. [MEDIUM] mono.New and NewLive do not enforce key-prefix environment alignment, CRLF rejection, webhook secret length, or non-empty hostname
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/mono/mono.go constructors enforce the key prefix, no line breaks, a hostname and a 32-character live webhook secret)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/mono.go` (lines `44-74`)
 - **Category**: `Security & Configuration Safety`
@@ -527,7 +527,7 @@
 
 ### 53. [MEDIUM] Mono ParseWebhook allows missing live_mode even on the live adapter
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (internal/providers/mono/webhook.go unchanged: Mono must confirm that every production webhook carries live_mode before events without it are refused, or real events would be lost)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/webhook.go` (lines `54-59`)
 - **Category**: `Security & Environment Isolation`
@@ -537,7 +537,7 @@
 
 ### 54. [MEDIUM] Settlement ReceiptStore.List lacks in-tx org authority check and performs unbounded N+1 transactions
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (internal/settlement/receipts.go List now checks membership, pages by 200 and reads in one transaction; the RLS policies from migration 138 still check only the organization, as elsewhere in the repo, and need a separate policy decision)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/settlement/receipts.go` (lines `42-92`)
 - **Category**: `security_authz`
@@ -547,7 +547,7 @@
 
 ### 55. [MEDIUM] Synchronous DB audit writes on every unauthenticated/CSRF rejection enable audit-table flooding
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Unauthenticated refusals save at most 30 audit rows a minute per kind and count the rest; internal/web/auth_handlers.go)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/auth_handlers.go` (lines `202-255,288-293`)
 - **Category**: `Security & Auth / Reliability`
@@ -557,7 +557,7 @@
 
 ### 56. [MEDIUM] acceptBuyerInvitation omits requireSameOrigin check and UserControl.BindUser
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/web/buyer_handlers.go checks the origin and binds user controls when an invitation is accepted, and internal/web/server.go rate limits the route)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/buyer_handlers.go` (lines `122-160`)
 - **Category**: `Security & Auth`
@@ -567,7 +567,7 @@
 
 ### 57. [MEDIUM] Live bearer invitation tokens returned unconditionally even when notification delivery succeeded
 
-- [ ] **Status**: pending fix
+- [x] **Status**: no change needed (The seller is meant to see and share the link (web/src/routes/workspace/give/+page.svelte:194); only the inviter receives it, uncached, and accepting still needs a code sent to the invited contact)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/buyer_handlers.go` (lines `66-73`)
 - **Category**: `Security & Auth`
@@ -577,7 +577,7 @@
 
 ### 58. [MEDIUM] validateCreditInvoice allows PENDING unscanned invoices into sent and accepted credit obligations
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (An invoice may still be waiting for its scan on a draft, but sending and accepting a sale now need a clean scan of the same file; internal/web/credit_handlers.go)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/credit_handlers.go` (lines `614-626`)
 - **Category**: `Security & Auth / Financial Correctness`
@@ -587,7 +587,7 @@
 
 ### 59. [MEDIUM] Generic document uploads lack purpose/retention allowlists and magic-byte verification
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (General upload routes accept only sale invoices and every upload must really be a PDF, PNG or JPEG; internal/web/document_handlers.go and internal/documents/store.go)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/document_handlers.go` (lines `24-60`)
 - **Category**: `Security & Auth`
@@ -597,7 +597,7 @@
 
 ### 60. [MEDIUM] Over-broad 409 mapping in policyFailure, keyword-based redaction, and fail-open rolledBack() default
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (Policy errors, JSON decode messages and rolledBack are fixed in internal/web/http_helpers.go; replacing the keyword filter with public error types across all handlers remains)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/http_helpers.go` (lines `85-137`)
 - **Category**: `Reliability & Security`
@@ -607,7 +607,7 @@
 
 ### 61. [MEDIUM] restoreBuyerMandate lacks fresh MFA and mandate sync fan-out is non-atomic after provider mutation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Restoring needs a fresh second factor, and a half-saved change is recorded, finished by the worker and cannot debit meanwhile; migration 238, `internal/web/mandate_handlers.go`)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/mandate_handlers.go` (lines `18-142`)
 - **Category**: `Security & Auth / Reliability`
@@ -617,7 +617,7 @@
 
 ### 62. [MEDIUM] Unbounded in-memory rate-limit map enables memory exhaustion; /webhooks/mono misses webhook rate limit
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Rate-limit memory is capped and both Mono webhook paths use the webhook limit; internal/web/server.go)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/server.go` (lines `567, 778-784, 799-825, 873-880`)
 - **Category**: `Reliability & Security`
@@ -627,7 +627,7 @@
 
 ### 63. [MEDIUM] addAccountRecoveryEvidence mints orphan user rows and transient sessions via VerifyOTPForTarget
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Recovery evidence confirms a code without creating a user or session; internal/web/user_control_handlers.go)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/user_control_handlers.go` (lines `136-156`)
 - **Category**: `Security & Account Hygiene`
@@ -637,7 +637,7 @@
 
 ### 64. [MEDIUM] Recovery fingerprint allows TLS downgrade default, splits snapshot across sessions, omits `SET LOCAL row_security=off` on ledger check, and skips triggers/sequences/non-PUBLIC ACLs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/recovery_fingerprint.py` takes one snapshot, requires a verified connection for remote servers, and covers triggers, sequences, functions and access lists)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/recovery_fingerprint.py` (lines `25-45, 70-118, 143`)
 - **Category**: `Financial & Ledger Correctness / Recovery Verification`
@@ -647,7 +647,7 @@
 
 ### 65. [MEDIUM] Cloudflare proxy-range updater accepts private/broad CIDRs, uses stale-prone `mkdir` lock, omits `curl` size/TLS flags, and truncates `Caddyfile.prod` in place
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/refresh-cloudflare-ranges.sh` uses flock, refuses private or broad ranges, limits the download, and replaces the file atomically; checked for syntax only)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/refresh-cloudflare-ranges.sh` (lines `24-45, 67-72`)
 - **Category**: `Security / Availability / Proxy Configuration`
@@ -657,7 +657,7 @@
 
 ### 66. [MEDIUM] Secret-scan fallback silently ignores `rg`/`grep` exit code 2, misses PKCS#8/EC/PGP keys, drifts on `.pem`/`.key`, leaks temp files, and depends on CWD
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/security.sh` stops when its search tool fails, covers every private-key format, and runs from any folder)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/security.sh; scripts/trivy-source-scan.sh` (lines `security.sh:26, 50-88; trivy-source-scan.sh:8-16`)
 - **Category**: `Security Scanning / Fail-Closed Reliability`
@@ -667,7 +667,7 @@
 
 ### 67. [MEDIUM] Release and provider evidence verifiers allow duplicate JSON keys, unbounded pre-read / TOCTOU, non-string/whitespace reviewers, 0-byte evidence files, and stale provider evidence
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/evidence_files.py` gives both evidence checkers strict, size-limited reading, named reviewers, non-empty files and a 90-day limit for provider evidence)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/verify_release_evidence.py; scripts/verify_provider_evidence.py` (lines `verify_release_evidence.py:71-97, 109, 139-142; verify_provider_evidence.py:30-35, 53-76, 90-100`)
 - **Category**: `Security / Compliance Evidence Integrity`
@@ -677,7 +677,7 @@
 
 ### 68. [MEDIUM] Proxy hook omits x-forwarded-host/proto stripping, untrimmed signing key, and env-check alignment
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/hooks.server.ts` trims the signing key, strips forwarded host headers and adds missing security headers; the Kubernetes setup now names the visitor address header, and other servers get a startup warning)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/hooks.server.ts` (lines `13-16,61-106,119-123`)
 - **Category**: `Security & Auth / Infra & Config`
@@ -687,7 +687,7 @@
 
 ### 69. [MEDIUM] DSA admin confirm() always submits and audits draft reward rules on unrelated payout and agent actions
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/DSA.svelte sends only the fields each action uses, sends reward rules only for the rules action, and checks the share is 0 to 50)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/DSA.svelte` (lines `227-252,419-434`)
 - **Category**: `Financial & Ledger Correctness / Security & Auth`
@@ -697,7 +697,7 @@
 
 ### 70. [MEDIUM] FeeAuthorization displays external bank-permission link regardless of authorization state
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/components/FeeAuthorization.svelte` shows the bank link only while permission is pending, and `internal/billing/authorized.go` no longer returns it otherwise)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/FeeAuthorization.svelte` (lines `180-184`)
 - **Category**: `Security & Auth / Reliability & Concurrency`
@@ -707,7 +707,7 @@
 
 ### 71. [MEDIUM] Production API_INTERNAL_URL loopback check is bypassed by IPv6 brackets, 127.0.0.2, 0.0.0.0, and localhost.
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/server/legal-config.ts trims the key and rejects every loopback or unspecified address through the new local-host.ts)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/server/legal-config.ts` (lines `13-15, 27-29`)
 - **Category**: `Security & Auth / Config Hardening`
@@ -717,7 +717,7 @@
 
 ### 72. [MEDIUM] applyPageCachePolicy caches dynamic 3xx redirects with public s-maxage/SWR headers
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/server/page-cache.ts makes 302, 303 and 307 redirects private and uncached; permanent redirects stay cacheable)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/server/page-cache.ts` (lines `39-52`)
 - **Category**: `Security & Auth / Caching`
@@ -727,7 +727,7 @@
 
 ### 73. [MEDIUM] `{#key page.url.pathname}` remounts `<AuthGate>` on every navigation and causes stale/duplicate purchase loads
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/+layout.svelte no longer remounts AuthGate on each page, which now rechecks the session in the background, and purchases/+layout.svelte loads once per business or record)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/+layout.svelte` (lines `25-39`)
 - **Category**: `Performance / State Management`
@@ -737,7 +737,7 @@
 
 ### 74. [MEDIUM] Monnify authorization URL allowlist is narrower than backend `safeURL`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/purchases/bank-authorization/[reference]/+page.svelte accepts the same Monnify addresses as the Go safeURL check)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/purchases/bank-authorization/[reference]/+page.svelte` (lines `118-129`)
 - **Category**: `Bug / Reliability`
@@ -747,7 +747,7 @@
 
 ### 75. [MEDIUM] Version-keyed `MutationIntent`, stale error overwrite, and uncancelled `load()` in bank authorization
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (The bank-authorization page keeps one retry key across versions, cancels old reads, and does not show a lost reply as a failure once the bank has the request)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/purchases/bank-authorization/[reference]/+page.svelte` (lines `80-115`)
 - **Category**: `Bug / Concurrency & Idempotency`
@@ -757,7 +757,7 @@
 
 ### 76. [MEDIUM] CSP missing explicit object-src/frame-src/worker-src and vercel.json omits static-asset security headers
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/svelte.config.js sets object-src, frame-src and worker-src and allows websockets only in development; web/vercel.json adds security headers to static files (COOP and CORP left out so share images can still be embedded))
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/svelte.config.js` (lines `14-26`)
 - **Category**: `Infra & Config / Security & Auth`

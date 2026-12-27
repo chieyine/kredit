@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"kredit/internal/db"
@@ -33,7 +35,9 @@ func run() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), reconcileTimeout)
+	signalled, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(signalled, reconcileTimeout)
 	defer cancel()
 	database, err := db.OpenAsRole(ctx, databaseURL, "kredit_worker")
 	if err != nil {
@@ -55,7 +59,7 @@ func run() (bool, error) {
 		return false, err
 	}
 	fmt.Println(string(encoded))
-	return len(report.UnbalancedIDs) == 0 && report.DebitKobo == report.CreditKobo, nil
+	return report.Balanced(), nil
 }
 
 func databaseURLFromEnv(getenv func(string) string) (string, error) {

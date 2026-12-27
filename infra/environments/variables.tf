@@ -166,3 +166,12 @@ variable "private_egress" {
     error_message = "each private_egress entry needs a valid CIDR block outside 169.254.0.0/16, narrower than /0, and at least one port"
   }
 }
+variable "visitor_address_header" {
+  type        = string
+  default     = "X-Real-IP"
+  description = "Header in which the ingress puts the visitor address. ingress-nginx always overwrites X-Real-IP; name only a header your ingress overwrites."
+  validation {
+    condition     = can(regex("^[A-Za-z0-9-]+$", var.visitor_address_header)) && lower(var.visitor_address_header) != "x-forwarded-for"
+    error_message = "visitor_address_header must be one header name, and not X-Forwarded-For, which visitors can extend"
+  }
+}

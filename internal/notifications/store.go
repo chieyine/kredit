@@ -240,13 +240,12 @@ type Store struct {
 }
 
 func NewStore(secret string) *Store {
-	return &Store{secret: []byte(secret), providers: map[string]Provider{}, preferences: map[string]Preferences{}, deliveries: map[string]*Delivery{}, dedupe: map[string]string{}, eventFingerprints: map[string]string{}, now: func() time.Time { return time.Now().UTC() }, newID: newIdentifier, baseURL: "https://app.kredit.ng"}
+	key := sha256.Sum256([]byte("kredit-notifications:" + secret))
+	return &Store{encryption: key[:], secret: []byte(secret), providers: map[string]Provider{}, preferences: map[string]Preferences{}, deliveries: map[string]*Delivery{}, dedupe: map[string]string{}, eventFingerprints: map[string]string{}, now: func() time.Time { return time.Now().UTC() }, newID: newIdentifier, baseURL: "https://app.kredit.ng"}
 }
 func NewPostgresStore(pool *pgxpool.Pool, secret string) *Store {
 	store := NewStore(secret)
-	key := sha256.Sum256([]byte("kredit-notifications:" + secret))
 	store.pool = &db.ScopedDatabase{Pool: pool}
-	store.encryption = key[:]
 	return store
 }
 func (s *Store) SetBaseURL(baseURL string) {
@@ -545,27 +544,30 @@ func (s *Store) VerifySecureLink(path string, expires time.Time, signature strin
 	_, _ = mac.Write([]byte(path + "|" + strconv.FormatInt(expires.Unix(), 10)))
 	return hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(signature))
 }
-func (s *Store) ListDeliveries(recipient string) []Delivery {
+
+// ListDeliveries returns a person's notices. A failure is reported, because an
+// empty list would tell them that nothing needs their attention.
+func (s *Store) ListDeliveries(ctx context.Context, recipient string) ([]Delivery, error) {
 	if s.pool != nil {
 		// An in-app notice is delivered straight into the account and never
 		// "sent"; its delivery time is the one the reader needs to see.
-		rows, err := s.pool.Query(db.WithTenantContext(context.Background(), recipient, ""), `SELECT id::text,event_reference,recipient_id::text,channel,template,template_version,state,COALESCE(provider_message_id,''),body,scheduled_at,COALESCE(sent_at,delivered_at),failed_at,COALESCE(failure_reason,''),COALESCE(secure_link,'') FROM app.notifications WHERE recipient_id=$1::uuid ORDER BY COALESCE(sent_at,delivered_at,scheduled_at,created_at) DESC NULLS LAST`, recipient)
+		rows, err := s.pool.Query(db.WithTenantContext(ctx, recipient, ""), `SELECT id::text,event_reference,recipient_id::text,channel,template,template_version,state,COALESCE(provider_message_id,''),body,scheduled_at,COALESCE(sent_at,delivered_at),failed_at,COALESCE(failure_reason,''),COALESCE(secure_link,'') FROM app.notifications WHERE recipient_id=$1::uuid ORDER BY COALESCE(sent_at,delivered_at,scheduled_at,created_at) DESC NULLS LAST`, recipient)
 		if err != nil {
-			return []Delivery{}
+			return nil, err
 		}
 		defer rows.Close()
 		out := []Delivery{}
 		for rows.Next() {
 			delivery, scanErr := scanPersistentDelivery(rows)
 			if scanErr != nil {
-				return []Delivery{}
+				return nil, scanErr
 			}
 			out = append(out, delivery)
 		}
-		if rows.Err() != nil {
-			return []Delivery{}
+		if err := rows.Err(); err != nil {
+			return nil, err
 		}
-		return out
+		return out, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -575,7 +577,7 @@ func (s *Store) ListDeliveries(recipient string) []Delivery {
 			out = append(out, cloneDelivery(*delivery))
 		}
 	}
-	return out
+	return out, nil
 }
 func render(template string, event Event) string {
 	return strings.NewReplacer("{{amount}}", formatAmount(event.AmountKobo, event.Currency), "{{date}}", event.Date.In(time.FixedZone("Africa/Lagos", 3600)).Format("2 Jan 2006"), "{{reference}}", event.Reference, "{{next_action}}", event.NextAction, "{{support_link}}", event.SupportLink).Replace(template)

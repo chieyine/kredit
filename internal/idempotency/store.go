@@ -42,7 +42,11 @@ type Record struct {
 
 // HashRequest uses a server-held key so low-entropy private fields, such as
 // account numbers, cannot be recovered by guessing against a database digest.
+// Without a key it returns an empty hash, which Reserve refuses.
 func HashRequest(method, path string, body []byte, key string) string {
+	if key == "" {
+		return ""
+	}
 	mac := hmac.New(sha256.New, []byte(key))
 	_, _ = mac.Write([]byte(method + "\n" + path + "\n"))
 	_, _ = mac.Write(body)
@@ -140,7 +144,7 @@ func (s *PostgresStore) Reserve(ctx context.Context, scope, key, requestHash str
 		return Record{}, false, err
 	}
 	rows, err := tx.Query(ctx, `
-		SELECT scope, idempotency_key, request_hash, COALESCE(response_status, 0), COALESCE(response_body, '{}'::jsonb), completed_at, expires_at
+		SELECT scope, idempotency_key, request_hash, COALESCE(response_status, 0), response_body, completed_at, expires_at
 		FROM app.idempotency_records WHERE app.idempotency_command_scope(scope)=app.idempotency_command_scope($1) AND idempotency_key=$2 LIMIT 2`, scope, key)
 	if err != nil {
 		return Record{}, false, err
@@ -191,10 +195,15 @@ func (s *PostgresStore) Complete(ctx context.Context, scope, key string, status 
 	if status < 200 || status > 599 {
 		return errors.New("idempotency response status is invalid")
 	}
-	if !json.Valid(body) {
-		body, _ = json.Marshal(map[string]any{"body": string(body)})
+	// An empty response is saved as no body, so its replay is empty too.
+	var saved any
+	if len(body) > 0 {
+		if !json.Valid(body) {
+			return errors.New("idempotency response body is not JSON")
+		}
+		saved = body
 	}
-	command, err := s.pool.Exec(ctx, `UPDATE app.idempotency_records SET response_status = $3, response_body = $4::jsonb, completed_at = NOW() WHERE scope = $1 AND idempotency_key = $2 AND completed_at IS NULL`, scope, key, status, body)
+	command, err := s.pool.Exec(ctx, `UPDATE app.idempotency_records SET response_status = $3, response_body = $4::jsonb, completed_at = NOW() WHERE scope = $1 AND idempotency_key = $2 AND completed_at IS NULL`, scope, key, status, saved)
 	if err != nil {
 		return err
 	}

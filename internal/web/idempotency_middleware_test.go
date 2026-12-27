@@ -158,3 +158,27 @@ func TestWebhookDeliveriesAlwaysReachProviderAuthentication(t *testing.T) {
 		t.Fatalf("callback authentication bypassed: %d calls", calls)
 	}
 }
+
+func TestRepeatedDownloadsAndEmptyAnswersAreReturnedAsTheyWere(t *testing.T) {
+	s := NewServer(config.Config{Environment: "development", CollectionProvider: "mock"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.mux.HandleFunc("POST /api/v1/organizations/org/test-exports", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/csv")
+		w.Header().Set("Content-Disposition", "attachment; filename=report.csv")
+		_, _ = io.WriteString(w, "a,b\n1,2\n")
+	})
+	s.mux.HandleFunc("POST /api/v1/organizations/org/test-empty", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	for _, path := range []string{"test-exports", "test-empty"} {
+		var answers []*httptest.ResponseRecorder
+		for range 2 {
+			r := httptest.NewRequest("POST", "/api/v1/organizations/org/"+path, bytes.NewBufferString(`{}`))
+			r.Header.Set("Idempotency-Key", "repeat-"+path)
+			w := httptest.NewRecorder()
+			s.Handler().ServeHTTP(w, r)
+			answers = append(answers, w)
+		}
+		first, again := answers[0], answers[1]
+		if again.Code != first.Code || again.Body.String() != first.Body.String() || again.Header().Get("Content-Type") != first.Header().Get("Content-Type") || again.Header().Get("Content-Disposition") != first.Header().Get("Content-Disposition") {
+			t.Fatalf("%s: %d %q %v, want %d %q %v", path, again.Code, again.Body, again.Header(), first.Code, first.Body, first.Header())
+		}
+	}
+}

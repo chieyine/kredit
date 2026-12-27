@@ -3,10 +3,10 @@ package paymentclaims
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
+	"kredit/internal/access"
 	"kredit/internal/db"
 	"kredit/internal/identifier"
 	"kredit/internal/ledger"
@@ -38,8 +38,9 @@ func (s *PostgresStore) Create(ctx context.Context, input CreateInput) (Claim, e
 	input.SourceAccountMasked = strings.TrimSpace(input.SourceAccountMasked)
 	input.TransferReference = strings.TrimSpace(input.TransferReference)
 	input.EvidenceDocumentID = strings.TrimSpace(input.EvidenceDocumentID)
-	if input.TransferReference == "" {
-		return Claim{}, errors.New("transfer reference is required")
+	input.IdempotencyKey = strings.TrimSpace(input.IdempotencyKey)
+	if input.TransferReference == "" || input.IdempotencyKey == "" {
+		return Claim{}, errors.New("transfer reference and idempotency key are required")
 	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -161,26 +162,25 @@ func (s *PostgresStore) Get(ctx context.Context, id string) (Claim, error) {
 	return claim, tx.Commit(ctx)
 }
 
-func (s *PostgresStore) ListForObligation(ctx context.Context, id string) []Claim {
-	items, err := s.ReadForObligation(ctx, id)
-	if err != nil {
-		panic(fmt.Errorf("paymentclaims: failed to read claims for obligation %s: %w", id, err))
+// lockReview holds the reviewer's current authority, then the debt, for the rest
+// of the transaction. Collection takes the debt before its claims, so a review
+// does too.
+func lockReview(ctx context.Context, tx pgx.Tx, actor, organization, id string) error {
+	if err := access.LockOrganizationAuthority(ctx, tx, actor, organization, access.PermissionManageFinancial); err != nil {
+		return err
 	}
-	return items
-}
-func (s *PostgresStore) ListForBuyer(ctx context.Context, id string) []Claim {
-	items, err := s.ReadForBuyer(ctx, id)
-	if err != nil {
-		panic(fmt.Errorf("paymentclaims: failed to read claims for buyer %s: %w", id, err))
+	var obligation string
+	err := tx.QueryRow(ctx, `SELECT obligation_id::text FROM app.payment_claims WHERE id=$1::uuid AND supplier_organization_id=$2::uuid`, id, organization).Scan(&obligation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
 	}
-	return items
-}
-func (s *PostgresStore) ListForSupplier(ctx context.Context, id string) []Claim {
-	items, err := s.ReadForSupplier(ctx, id)
 	if err != nil {
-		panic(fmt.Errorf("paymentclaims: failed to read claims for supplier %s: %w", id, err))
+		return err
 	}
-	return items
+	if err = db.SetObligationContext(ctx, tx, obligation); err != nil {
+		return err
+	}
+	return tx.QueryRow(ctx, `SELECT id::text FROM app.obligations WHERE id=$1::uuid FOR UPDATE`, obligation).Scan(&obligation)
 }
 
 func (s *PostgresStore) Decide(ctx context.Context, id, actor, decision, reason, paymentID string) (Claim, error) {
@@ -197,6 +197,9 @@ func (s *PostgresStore) Decide(ctx context.Context, id, actor, decision, reason,
 		return Claim{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err = lockReview(ctx, tx, actor, identity.OrganizationID, id); err != nil {
+		return Claim{}, err
+	}
 	var claim Claim
 	err = tx.QueryRow(ctx, `UPDATE app.payment_claims SET state='rejected',reviewed_by=$2::uuid,review_reason=$3,reviewed_at=now() WHERE id=$1::uuid AND supplier_organization_id=$4::uuid AND state='pending' RETURNING id::text,obligation_id::text,buyer_user_id::text,supplier_organization_id::text,amount_kobo,currency,paid_at,COALESCE(source_account_masked,''),transfer_reference,COALESCE(evidence_document_id::text,''),state,hold_expires_at,COALESCE(reviewed_by::text,''),COALESCE(review_reason,''),COALESCE(payment_id::text,''),created_at,reviewed_at`, id, actor, reason, identity.OrganizationID).Scan(claimFields(&claim)...)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -257,20 +260,10 @@ func (s *PostgresStore) Confirm(ctx context.Context, id, actor, reason string, r
 		return Claim{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err = lockReview(ctx, tx, actor, identity.OrganizationID, id); err != nil {
+		return Claim{}, err
+	}
 	var claim Claim
-	if err = tx.QueryRow(ctx, claimSelect+` WHERE id=$1::uuid`, id).Scan(claimFields(&claim)...); err != nil {
-		return Claim{}, err
-	}
-	if claim.SupplierOrganizationID != identity.OrganizationID {
-		return Claim{}, ErrNotFound
-	}
-	if err = db.SetObligationContext(ctx, tx, claim.ObligationID); err != nil {
-		return Claim{}, err
-	}
-	// Match the common obligation-before-claim lock order used by collection.
-	if _, err = tx.Exec(ctx, `SELECT id FROM app.obligations WHERE id=$1::uuid FOR UPDATE`, claim.ObligationID); err != nil {
-		return Claim{}, err
-	}
 	if err = tx.QueryRow(ctx, claimSelect+` WHERE id=$1::uuid FOR UPDATE`, id).Scan(claimFields(&claim)...); err != nil {
 		return Claim{}, err
 	}

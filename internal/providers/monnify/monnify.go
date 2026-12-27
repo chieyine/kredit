@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"kredit/internal/mandates"
 	"kredit/internal/platform/httpjson"
 	"kredit/internal/providers/bankdebit"
+	"kredit/internal/settlement"
 )
 
 type Client struct {
@@ -31,12 +34,28 @@ type Client struct {
 	mu                                              sync.Mutex
 	token                                           string
 	expires                                         time.Time
+	pending                                         *login
 }
+
+// login is one sign-in shared by every caller that needs a token meanwhile.
+type login struct {
+	done  chan struct{}
+	token string
+	err   error
+}
+
+// errUnauthorized means Monnify refused the access token before doing anything.
+var errUnauthorized = errors.New("monnify refused the access token")
 
 func New(name, key, secret, contract, callback string, live bool, store bankdebit.RecoveryStore) (*Client, error) {
 	u, e := url.Parse(callback)
-	if name == "" || key == "" || secret == "" || contract == "" || strings.ContainsAny(key+secret, "\r\n") || store == nil || e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+	if name == "" || key == "" || secret == "" || contract == "" || strings.ContainsAny(key+secret, "\r\n") || store == nil || e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return nil, errors.New("monnify requires API key, secret, contract code, HTTPS return URL and durable storage")
+	}
+	// Refuse a key that names the other environment. Keys without a known
+	// prefix are left to Monnify, whose two addresses do not share accounts.
+	if (live && strings.HasPrefix(key, "MK_TEST_")) || (!live && strings.HasPrefix(key, "MK_PROD_")) {
+		return nil, errors.New("monnify API key belongs to the other environment")
 	}
 	endpoint := "https://sandbox.monnify.com"
 	if live {
@@ -69,6 +88,9 @@ func (c *Client) request(ctx context.Context, method, path, auth string, in, out
 	}
 	// The complete response read is checked below; Close only releases it.
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("%w: %w", errUnauthorized, collections.ResponseError("monnify", res.StatusCode, res.Body))
+	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return collections.ResponseError("monnify", res.StatusCode, res.Body)
 	}
@@ -87,28 +109,76 @@ func (c *Client) request(ctx context.Context, method, path, auth string, in, out
 }
 func (c *Client) accessToken(ctx context.Context) (string, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.token != "" && time.Now().Before(c.expires) {
+		defer c.mu.Unlock()
 		return c.token, nil
 	}
+	current := c.pending
+	if current == nil {
+		current = &login{done: make(chan struct{})}
+		c.pending = current
+		// Others may be waiting for this sign-in, so it outlives its first
+		// caller. The HTTP client bounds how long it can take.
+		go c.signIn(context.WithoutCancel(ctx), current)
+	}
+	c.mu.Unlock()
+	select {
+	case <-current.done:
+		return current.token, current.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+func (c *Client) signIn(ctx context.Context, current *login) {
+	token, expires, err := c.requestToken(ctx)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err == nil {
+		c.token, c.expires = token, expires
+	}
+	current.token, current.err = token, err
+	c.pending = nil
+	close(current.done)
+}
+func (c *Client) requestToken(ctx context.Context) (string, time.Time, error) {
 	var data struct {
 		Token   string `json:"accessToken"`
 		Expires int64  `json:"expiresIn"`
 	}
 	e := c.request(ctx, "POST", "/api/v1/auth/login", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.key+":"+c.secret)), nil, &data)
 	if e != nil {
-		return "", e
+		return "", time.Time{}, e
 	}
 	if data.Token == "" || data.Expires <= 60 {
-		return "", errors.New("monnify login returned invalid credentials")
+		return "", time.Time{}, errors.New("monnify login returned invalid credentials")
 	}
-	c.token = data.Token
-	c.expires = time.Now().Add(time.Duration(min(data.Expires, 3600)-30) * time.Second)
-	return c.token, nil
+	return data.Token, time.Now().Add(time.Duration(min(data.Expires, 3600)-30) * time.Second), nil
+}
+
+// forget drops a refused token, unless another caller already replaced it.
+func (c *Client) forget(token string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.token == token {
+		c.token = ""
+	}
 }
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
 	token, e := c.accessToken(ctx)
 	if e != nil {
+		return e
+	}
+	e = c.request(ctx, method, path, "Bearer "+token, in, out)
+	if !errors.Is(e, errUnauthorized) {
+		return e
+	}
+	c.forget(token)
+	// Only a read is sent again. A debit or permission request is never
+	// repeated here; the next one signs in afresh.
+	if method != http.MethodGet {
+		return e
+	}
+	if token, e = c.accessToken(ctx); e != nil {
 		return e
 	}
 	return c.request(ctx, method, path, "Bearer "+token, in, out)
@@ -122,6 +192,15 @@ func (c *Client) Enrollment(ctx context.Context, ref string) (bankdebit.Enrollme
 	return c.store.Load(ctx, c.name, ref)
 }
 func (c *Client) CompleteEnrollment(ctx context.Context, ref, user string, d bankdebit.Details) (bankdebit.Enrollment, error) {
+	// Check the bank before the send fence: a refused bank after it would leave
+	// the customer waiting for an operator.
+	banks, e := c.Banks(ctx)
+	if e != nil {
+		return bankdebit.Enrollment{}, e
+	}
+	if !slices.ContainsFunc(banks, func(b settlement.Bank) bool { return b.Code == d.BankCode }) {
+		return bankdebit.Enrollment{}, errors.New("choose a bank from the current list")
+	}
 	v, e := c.store.Begin(ctx, c.name, ref, user, d)
 	if e != nil {
 		return v, e
@@ -198,9 +277,16 @@ func (c *Client) readMandate(ctx context.Context, v bankdebit.Enrollment) (manda
 	}
 	return m, nil
 }
-func date(s string) (time.Time, error) {
+
+// Monnify has not confirmed whether a date without an offset is UTC or Nigerian
+// time. startDate and endDate each take the reading that makes the permission
+// shorter, so no debit is sent outside it under either meaning.
+func startDate(s string) (time.Time, error) { return date(s, time.UTC) }
+func endDate(s string) (time.Time, error)   { return date(s, time.FixedZone("WAT", 3600)) }
+
+func date(s string, unstated *time.Location) (time.Time, error) {
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.000-0700", "2006-01-02T15:04:05"} {
-		if t, e := time.Parse(layout, s); e == nil {
+		if t, e := time.ParseInLocation(layout, s, unstated); e == nil {
 			return t, nil
 		}
 	}
@@ -224,11 +310,11 @@ func (c *Client) GetMandate(ctx context.Context, ref string) (mandates.Mandate, 
 		return m, e
 	}
 	m.AmountCeiling, _ = bankdebit.Kobo(data.Amount)
-	m.StartsAt, e = date(data.Start)
+	m.StartsAt, e = startDate(data.Start)
 	if e != nil {
 		return m, e
 	}
-	m.EndsAt, e = date(data.End)
+	m.EndsAt, e = endDate(data.End)
 	if e != nil {
 		return m, e
 	}
@@ -269,6 +355,9 @@ func (c *Client) CancelMandate(ctx context.Context, ref, reason string) (mandate
 		if err != nil {
 			return mandates.Mandate{}, err
 		}
+		if !bankdebit.PathSegment(m.Code) {
+			return mandates.Mandate{}, errors.New("monnify returned an invalid mandate code")
+		}
 		e = c.call(ctx, "PATCH", "/api/v1/direct-debit/mandate/cancel-mandate/"+url.PathEscape(m.Code), nil, nil)
 	default:
 		e = errors.New("authorization outcome must be confirmed first")
@@ -300,8 +389,8 @@ func (c *Client) Submit(ctx context.Context, in collections.Request) (collection
 	if e != nil {
 		return collections.Response{}, collections.NotSubmitted(e)
 	}
-	start, e1 := date(m.Start)
-	end, e2 := date(m.End)
+	start, e1 := startDate(m.Start)
+	end, e2 := endDate(m.End)
 	amount, _ := bankdebit.Kobo(m.Amount)
 	if e1 != nil || e2 != nil || time.Now().Before(start) || !time.Now().Before(end) || (m.Status != "ACTIVATED" && m.Status != "ACTIVE") || int64(in.AmountKobo) > amount {
 		return collections.Response{}, collections.NotSubmitted(errors.New("bank permission is not available for this debit"))

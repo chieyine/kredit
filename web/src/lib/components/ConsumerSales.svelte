@@ -2,8 +2,8 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { chooseWorkspace, requestedWorkspace } from '$lib/workspace-context';
-	import { read, readAllPurchases, purchase, Mutation, money, label, type Purchase } from '$lib/consumer';
-	import { record, errorText } from '$lib/api/reliable';
+	import { readAllPurchases, purchase, Mutation, money, label, type Purchase } from '$lib/consumer';
+	import { record, errorText, LatestRequest, checkedJSON } from '$lib/api/reliable';
 	import { organization, type Organization } from '$lib/records';
 	let { mode = 'buyer' }: { mode?: 'buyer' | 'seller' | 'admin' } = $props();
 	let items = $state<Purchase[]>([]),
@@ -18,6 +18,10 @@
 		number = $state(''),
 		evidence = $state('');
 	let cursor = $state('');
+	/** The business whose saved restriction the form is showing. */
+	let loadedOrg = $state('');
+	const reads = new LatestRequest(),
+		settingsReads = new LatestRequest();
 	const settingsMutation = new Mutation();
 	const customerContact = $derived(mode === 'seller' ? (page.url.searchParams.get('customer') ?? '') : '');
 	const matching = $derived(
@@ -41,7 +45,10 @@
 				? `/admin/consumer-sales/${s.id}`
 				: `/workspace/sales/consumers/${s.id}?organization=${s.organization_id}`;
 	}
+	const read = (url: string, signal: AbortSignal) => checkedJSON(url, record, { signal });
 	async function load() {
+		const request = reads.begin(),
+			url = endpoint;
 		busy = true;
 		error = '';
 		loaded = false;
@@ -49,34 +56,39 @@
 		try {
 			if (mode === 'seller' && !org) return;
 			if (customerContact) {
-				items = await readAllPurchases(endpoint);
+				const all = await readAllPurchases(url, request.signal);
+				if (!request.current()) return;
+				items = all;
 				cursor = '';
 				loaded = true;
 				return;
 			}
-			const data = record(await read(endpoint));
+			const data = await read(url, request.signal);
+			if (!request.current()) return;
 			if (!Array.isArray(data.items)) throw new Error('The purchase list could not be verified.');
 			items = data.items.map(purchase);
 			cursor = typeof data.next_cursor === 'string' ? data.next_cursor : '';
 			loaded = true;
 		} catch (e) {
-			error = errorText(e, 'Could not load purchases.');
+			if (request.current()) error = errorText(e, 'Could not load purchases.');
 		} finally {
-			busy = false;
+			if (request.current()) busy = false;
 		}
 	}
 	async function more() {
+		const request = reads.begin();
 		busy = true;
 		error = '';
 		try {
-			const data = record(await read(endpoint + '?before=' + encodeURIComponent(cursor)));
+			const data = await read(endpoint + '?before=' + encodeURIComponent(cursor), request.signal);
+			if (!request.current()) return;
 			if (!Array.isArray(data.items)) throw new Error('Could not verify the next page.');
 			items = [...items, ...data.items.map(purchase)];
 			cursor = typeof data.next_cursor === 'string' ? data.next_cursor : '';
 		} catch (e) {
-			error = errorText(e, 'Could not load more purchases.');
+			if (request.current()) error = errorText(e, 'Could not load more purchases.');
 		} finally {
-			busy = false;
+			if (request.current()) busy = false;
 		}
 	}
 	async function retry() {
@@ -95,7 +107,9 @@
 	async function init() {
 		try {
 			if (mode === 'seller') {
-				const data = record(await read('/api/v1/organizations'));
+				const request = reads.begin();
+				const data = await read('/api/v1/organizations', request.signal);
+				if (!request.current()) return;
 				if (!Array.isArray(data.organizations)) throw new Error('Could not load businesses.');
 				businesses = data.organizations.map(organization);
 				org = requestedWorkspace(businesses);
@@ -127,6 +141,8 @@
 		}
 	}
 	async function saveSettings() {
+		// Never save one business's decision onto another.
+		if (busy || !org || loadedOrg !== org) return;
 		busy = true;
 		error = '';
 		try {
@@ -148,19 +164,40 @@
 		}
 	}
 	async function loadSettings() {
+		const request = settingsReads.begin(),
+			target = org;
+		loadedOrg = '';
+		enabled = true;
+		evidence = '';
 		busy = true;
 		error = '';
+		message = '';
 		try {
-			const s = record(await read(`/api/v1/ops/organizations/${encodeURIComponent(org)}/consumer-settings`));
-			enabled = s.enabled === true;
+			const s = await read(`/api/v1/ops/organizations/${encodeURIComponent(target)}/consumer-settings`, request.signal);
+			if (!request.current() || org !== target) return;
+			if (typeof s.enabled !== 'boolean') throw new Error('The saved restriction could not be verified.');
+			enabled = s.enabled;
 			evidence = String(s.review_evidence ?? '');
+			loadedOrg = target;
 		} catch (e) {
-			error = errorText(e, 'Settings unavailable.');
+			if (request.current()) error = errorText(e, 'Settings unavailable.');
 		} finally {
-			busy = false;
+			if (request.current()) busy = false;
 		}
 	}
-	onMount(init);
+	function changeOrg() {
+		settingsReads.cancel();
+		loadedOrg = '';
+		enabled = true;
+		evidence = '';
+	}
+	onMount(() => {
+		void init();
+		return () => {
+			reads.cancel();
+			settingsReads.cancel();
+		};
+	});
 </script>
 
 <main class="shell workspace feature-page consumer-sales">
@@ -237,7 +274,7 @@
 				unresolved operating issue. Removing a restriction does not bypass business or bank checks.
 			</p>
 			<a href="/admin/organizations">Browse businesses and their IDs</a><label
-				>Retailer business ID<input bind:value={org} disabled={busy} /></label
+				>Retailer business ID<input bind:value={org} oninput={changeOrg} disabled={busy} /></label
 			><button onclick={loadSettings} disabled={busy || !org}>Load restriction</button>
 			<form
 				onsubmit={(e) => {
@@ -245,7 +282,8 @@
 					void saveSettings();
 				}}
 			>
-				<fieldset disabled={busy || !org}>
+				{#if org && loadedOrg !== org}<p>Load this business’s restriction before you change it.</p>{/if}
+				<fieldset disabled={busy || !org || loadedOrg !== org}>
 					<label>Reason<textarea bind:value={evidence} minlength="20" maxlength="2000" required></textarea></label
 					><label><input type="checkbox" bind:checked={enabled} />No consumer-sale restriction</label><button
 						>Save exception decision</button

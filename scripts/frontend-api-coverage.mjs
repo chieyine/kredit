@@ -171,6 +171,10 @@ const noSeparateScreen = new Map([
 // component that exposes it. Removing that component makes this check fail.
 const coveredThroughComponent = new Map([
   [
+    "GET /api/v1/me/privacy-requests",
+    "web/src/routes/account/privacy/+page.svelte",
+  ],
+  [
     "GET /api/v1/identity/checks/{id}/{id}/document",
     "web/src/lib/components/IdentityChecks.svelte",
   ],
@@ -439,6 +443,10 @@ for (const [route, file] of coveredThroughComponent) {
 // These paths are assembled from local helper/base variables. Check their
 // actual request expressions as well as the screen mapping above.
 const dynamicBindings = [
+  [
+    "web/src/routes/account/privacy/+page.svelte",
+    ["`/api/v1/me/privacy-requests${pageQuery(before)}`"],
+  ],
   [
     "web/src/routes/workspace/sales/limits/+page.svelte",
     ["checkedJSON(`${base}/trade-lines`"],

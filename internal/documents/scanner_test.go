@@ -14,7 +14,7 @@ import (
 
 func TestDevelopmentScannerReleasesQuarantinedDocument(t *testing.T) {
 	store := NewStore(NewMemoryObjectStore())
-	document, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 4, bytes.NewReader([]byte("safe")))
+	document, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 8, bytes.NewReader([]byte("%PDF-1.7")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func (b blockingScanner) Scan(ctx context.Context, _ Document, _ string) (ScanSt
 }
 func TestScanClaimsBeforeCallingProvider(t *testing.T) {
 	store := NewStore(NewMemoryObjectStore())
-	doc, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 4, bytes.NewReader([]byte("safe")))
+	doc, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 8, bytes.NewReader([]byte("%PDF-1.7")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestExhaustedScansRemainBlockedAfterLeaseExpires(t *testing.T) {
 	store := NewStore(NewMemoryObjectStore())
 	now := time.Now()
 	store.now = func() time.Time { return now }
-	doc, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 4, strings.NewReader("safe"))
+	doc, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 8, strings.NewReader("%PDF-1.7"))
 	if err != nil {
 		t.Fatal(err)
 	}

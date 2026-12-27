@@ -55,7 +55,7 @@ func (s *Server) recordPayment(w http.ResponseWriter, r *http.Request) {
 	}
 	p, a, err := recorder.RecordContext(r.Context(), payments.RecordInput{ObligationID: v.Obligation.ID, SourceType: in.SourceType, AmountKobo: ledger.Money(in.AmountKobo), Currency: in.Currency, Provider: in.Provider, ProviderReference: in.ProviderReference, PaidAt: in.PaidAt, RecordedBy: user.ID, IdempotencyKey: in.IdempotencyKey, ConfirmDuplicateReference: in.ConfirmDuplicate})
 	if errors.Is(err, payments.ErrReferenceUsed) {
-		writeProblem(w, http.StatusConflict, "payment_reference_used", "This sale already has a payment with the same transfer reference. If this is a different transfer, confirm that and save again.")
+		writeProblem(w, http.StatusConflict, "payment_reference_used", "You already recorded a payment with the same transfer reference on this or another sale. If this is a different transfer, confirm that and save again.")
 		return
 	}
 	if err != nil {
@@ -121,14 +121,18 @@ func (s *Server) reconcilePayments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	paymentsForObligation := financialRows
-	transactions := []ledger.Transaction{}
+	paymentIDs := make([]string, 0, len(paymentsForObligation))
 	for _, payment := range paymentsForObligation {
-		posted, err := s.runtime.Ledger.GetByReferenceContext(r.Context(), orgID, "payment", payment.ID)
-		if err != nil {
-			writeProblem(w, 503, "ledger_unavailable", "Your money history is not available right now. Please try again shortly.")
-			return
-		}
-		transactions = append(transactions, posted...)
+		paymentIDs = append(paymentIDs, payment.ID)
+	}
+	posted, err := s.runtime.readPaymentJournals(r.Context(), orgID, paymentIDs)
+	if err != nil {
+		writeProblem(w, 503, "ledger_unavailable", "Your money history is not available right now. Please try again shortly.")
+		return
+	}
+	transactions := []ledger.Transaction{}
+	for _, id := range paymentIDs {
+		transactions = append(transactions, posted[id]...)
 	}
 	writeJSON(w, 200, map[string]any{"obligation_id": v.Obligation.ID, "cached_outstanding_kobo": saved, "rebuilt_outstanding_kobo": rebuilt, "payments": paymentsForObligation, "ledger_transactions": transactions})
 }

@@ -210,8 +210,11 @@ type TradeLineActivationInput struct {
 	DrawdownID             string
 	TradeLineID            string
 	SupplierOrganizationID string
+	SupplierLegalName      string
 	BuyerUserID            string
+	BuyerPersonID          string
 	BuyerBusinessID        string
+	BuyerLegalName         string
 	MandateID              string
 	PrincipalKobo          ledger.Money
 	GoodsDescription       string

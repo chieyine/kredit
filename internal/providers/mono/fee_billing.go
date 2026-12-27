@@ -10,6 +10,7 @@ import (
 	"kredit/internal/ledger"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -63,7 +64,7 @@ func (c *Client) ReadFeeAuthorization(ctx context.Context, id string) (billing.F
 		_ = json.Unmarshal(d.Customer, &v)
 		customer = v.ID
 	}
-	if !successfulEnvelope(out.Status) || d.ID != id || d.MandateType != "emandate" || d.DebitType != "variable" || d.Amount <= 0 || !validReference(customer) {
+	if !successfulEnvelope(out.Status) || d.ID != id || !strings.EqualFold(d.MandateType, "emandate") || !strings.EqualFold(d.DebitType, "variable") || d.Amount <= 0 || !validReference(customer) {
 		return billing.FeeAuthorization{}, errors.New("separate variable fee mandate was not confirmed")
 	}
 	start, err := parseMandateDate(d.StartRaw)
@@ -71,10 +72,10 @@ func (c *Client) ReadFeeAuthorization(ctx context.Context, id string) (billing.F
 		return billing.FeeAuthorization{}, err
 	}
 	end, err := parseMandateDate(d.EndRaw)
-	if err != nil || end.IsZero() {
-		return billing.FeeAuthorization{}, errors.New("mandate expiry is required")
+	if err != nil || start.IsZero() || end.IsZero() || !end.After(start) {
+		return billing.FeeAuthorization{}, errors.New("mandate start and later expiry are required")
 	}
-	return billing.FeeAuthorization{ID: id, Reference: d.Reference, Customer: customer, Ceiling: d.Amount, StartsAt: start, EndsAt: end, Ready: d.Status == "approved" && d.Approved && d.Ready && !c.now().Before(start) && c.now().Before(end)}, nil
+	return billing.FeeAuthorization{ID: id, Reference: d.Reference, Customer: customer, Ceiling: d.Amount, StartsAt: start, EndsAt: end, Ready: strings.EqualFold(d.Status, "approved") && d.Approved && d.Ready && !c.now().Before(start) && c.now().Before(end)}, nil
 }
 func feeResult(out collections.Response) billing.FeeDebitResult {
 	state := "pending"

@@ -42,7 +42,7 @@ func TestPostgresStoreRoundTrip(t *testing.T) {
 	}()
 
 	store := NewPostgresStore(pool, NewMemoryObjectStore())
-	doc, err := store.Add(ctx, organizationID, userID, "invoice", "invoice.pdf", "application/pdf", "financial", 3, bytes.NewReader([]byte("pdf")))
+	doc, err := store.Add(ctx, organizationID, userID, "invoice", "invoice.pdf", "application/pdf", "financial", 8, bytes.NewReader([]byte("%PDF-1.7")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,14 +70,14 @@ func TestPostgresStoreRoundTrip(t *testing.T) {
 	defer app.Close()
 	objects := NewMemoryObjectStore()
 	restricted := NewPostgresStore(app.Raw(), objects)
-	slot, _, err := restricted.CreateUpload(ctx, organizationID, userID, "invoice", "direct.pdf", "application/pdf", "financial", 3, time.Minute)
+	slot, _, err := restricted.CreateUpload(ctx, organizationID, userID, "invoice", "direct.pdf", "application/pdf", "financial", 8, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = objects.Put(ctx, slot.ObjectKey, bytes.NewBufferString("pdf"), 3, "application/pdf"); err != nil {
+	if err = objects.Put(ctx, slot.ObjectKey, bytes.NewBufferString("%PDF-1.7"), 8, "application/pdf"); err != nil {
 		t.Fatal(err)
 	}
-	digest := sha256.Sum256([]byte("pdf"))
+	digest := sha256.Sum256([]byte("%PDF-1.7"))
 	expected := hex.EncodeToString(digest[:])
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {

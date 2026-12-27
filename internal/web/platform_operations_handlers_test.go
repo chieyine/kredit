@@ -15,6 +15,8 @@ import (
 	"kredit/internal/auth"
 	"kredit/internal/config"
 	"kredit/internal/db"
+
+	"github.com/google/uuid"
 )
 
 func TestPlatformOperationsRequiresRoleAndStepUp(t *testing.T) {
@@ -39,14 +41,7 @@ func TestPlatformOperationsRequiresRoleAndStepUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.audit_events WHERE actor_user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.platform_role_assignments WHERE user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.mfa_methods WHERE user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.sessions WHERE user_id=$1::uuid`, user.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.otp_challenges WHERE target_hash IS NOT NULL AND id=$1::uuid`, challenge.ID)
-		_, _ = database.Raw().Exec(ctx, `DELETE FROM app.users WHERE id=$1::uuid`, user.ID)
-	}()
+	defer closeTestOperator(t, database.Raw(), user.ID, challenge.ID)
 	server := NewServerWithRuntime(cfg, slog.Default(), runtime)
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/ops/overview", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
@@ -120,6 +115,7 @@ func TestPlatformOperationsRequiresRoleAndStepUp(t *testing.T) {
 	}
 	for range 2 {
 		recoveryRequest := httptest.NewRequest(http.MethodPost, "/api/v1/ops/customer-registrations/"+recoveryAttempt, strings.NewReader(`{"action":"not_created","reason":"Provider dashboard confirms no customer was created for this attempt."}`))
+		recoveryRequest.Header.Set("Idempotency-Key", uuid.NewString())
 		recoveryRequest.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
 		recoveryRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "recovery-csrf-fixture"})
 		recoveryRequest.Header.Set("X-CSRF-Token", "recovery-csrf-fixture")

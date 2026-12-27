@@ -1,8 +1,17 @@
 <script lang="ts">
 	import { readableDate } from '$lib/datetime';
-	import { checkedJSON, LatestRequest, record, rows, text, publicError } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		errorText,
+		LatestRequest,
+		normalizeNigerianPhone,
+		record,
+		rows,
+		text,
+		publicError
+	} from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
-	import { formatKobo } from '$lib/money';
+	import { formatKobo, parseNaira } from '$lib/money';
 	let { org, admin = false, onselect }: { org: string; admin?: boolean; onselect?: (id: string) => void } = $props();
 	type Authorization = {
 		id: string;
@@ -119,20 +128,26 @@
 		}
 	}
 	function start() {
-		if (!/^\d+(\.\d{1,2})?$/.test(ceiling)) {
+		const amount = parseNaira(ceiling);
+		if (amount < 0) {
 			error = 'Enter the maximum amount in naira.';
 			return;
 		}
-		const [whole, fraction = ''] = ceiling.split('.');
-		const amount = Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
-		if (!Number.isSafeInteger(amount) || amount < 20000 || amount > 2500000000) {
+		try {
+			// Checked here only. The bank receives the number as it was typed.
+			normalizeNigerianPhone(phone);
+		} catch (cause) {
+			error = errorText(cause, 'Check the contact phone number.');
+			return;
+		}
+		if (amount < 20000 || amount > 2500000000) {
 			error = 'The maximum amount must be between ₦200 and ₦25 million.';
 			return;
 		}
 		void send({
 			action: 'start',
-			email,
-			phone,
+			email: email.trim(),
+			phone: phone.trim(),
 			address,
 			bvn,
 			ceiling_kobo: amount,
@@ -177,7 +192,7 @@
 							mutation = intentFor('authorize', item.id);
 							void send({ action: 'authorize', id: item.id });
 						}}>Open bank permission setup</button
-					>{/if}{#if item.authorization_url && safeURL(item.authorization_url)}<a
+					>{/if}{#if item.state === 'mandate_pending' && safeURL(item.authorization_url)}<a
 						href={safeURL(item.authorization_url)}
 						target="_blank"
 						rel="noopener noreferrer">Give permission with the bank</a
@@ -200,8 +215,8 @@
 		>
 			<fieldset disabled={busy}>
 				<legend>Create a fee bank permission</legend><label
-					>Business email<input type="email" bind:value={email} required /></label
-				><label>Contact phone<input type="tel" bind:value={phone} required /></label><label
+					>Business email<input type="email" bind:value={email} required maxlength="254" /></label
+				><label>Contact phone<input type="tel" bind:value={phone} required maxlength="20" /></label><label
 					>Business address<input bind:value={address} required maxlength="100" /></label
 				><label
 					>Shareholder BVN<input

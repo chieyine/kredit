@@ -49,7 +49,10 @@ func newPaymentFixture(t *testing.T, principal int64) *paymentFixture {
 	if err := pool.QueryRow(base, `INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES($1,'limited_company','test','test') RETURNING id::text`, "Phase 3 "+f.paymentKeyPrefix).Scan(&f.organizationID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(base, `INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,gen_random_uuid(),$3,'goods',current_date+7,now()+interval '7 days','ACTIVE',$2::uuid) RETURNING id::text`, f.organizationID, f.userID, principal).Scan(&f.requestID); err != nil {
+	if _, err := pool.Exec(base, `INSERT INTO app.memberships(organization_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'owner','active')`, f.organizationID, f.userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(base, `WITH buyer_business AS (INSERT INTO app.businesses(owner_user_id,legal_name,business_type,business_address,industry) VALUES($2::uuid,'Fixture buyer','limited_company','test','retail') RETURNING id) INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,(SELECT id FROM buyer_business),$3,'goods',current_date+7,now()+interval '7 days','ACTIVE',$2::uuid) RETURNING id::text`, f.organizationID, f.userID, principal).Scan(&f.requestID); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(base, `INSERT INTO app.agreement_versions(credit_request_id,version,canonical_json,document_hash,terms_version,privacy_version,created_by) VALUES($1::uuid,1,'{}',$2,'v1','v1',$3::uuid) RETURNING id::text`, f.requestID, "phase3-agreement-"+f.requestID, f.userID).Scan(&f.agreementID); err != nil {
@@ -84,7 +87,9 @@ func newPaymentFixture(t *testing.T, principal int64) *paymentFixture {
 		_, _ = pool.Exec(ctx, `DELETE FROM app.credit_requests WHERE id=$1::uuid`, f.requestID)
 		_, _ = pool.Exec(ctx, `DELETE FROM ledger.postings WHERE transaction_id IN(SELECT id FROM ledger.transactions WHERE reference_id=$1 OR id=$2::uuid)`, f.obligationID, f.activationTransactionID)
 		_, _ = pool.Exec(ctx, `DELETE FROM ledger.transactions WHERE reference_id=$1 OR id=$2::uuid`, f.obligationID, f.activationTransactionID)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.memberships WHERE organization_id=$1::uuid`, f.organizationID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.organizations WHERE id=$1::uuid`, f.organizationID)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.businesses WHERE owner_user_id=$1::uuid`, f.userID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.users WHERE id=$1::uuid`, f.userID)
 		pool.Close()
 	})

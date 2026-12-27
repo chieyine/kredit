@@ -7,6 +7,9 @@
 	import BankReturnNotice from '$lib/components/BankReturnNotice.svelte';
 	import { workspaceLinks, workspacePrimary, workspaceMore, workspaceHref } from '$lib/workspace-navigation';
 	let { children } = $props();
+	const contentKey = $derived(
+		page.url.pathname.startsWith('/workspace/purchases') ? '/workspace/purchases' : page.url.pathname + page.url.search
+	);
 	const links = $derived(
 		workspaceLinks.map(([label, href]) => [label, workspaceHref(href, page.url)] as [string, string])
 	);
@@ -23,10 +26,12 @@
 </script>
 
 <svelte:head><title>Kredit</title></svelte:head>
-{#key page.url.pathname}
-	<AuthGate area="business workspace">
-		<div class="workspace-shell">
-			<ConnectivityBanner />
+<!-- The account check stays in place between pages, so moving around never hides
+the workspace behind "Checking your account". Purchases watches its own address. -->
+<AuthGate area="business workspace">
+	<div class="workspace-shell">
+		<ConnectivityBanner />
+		{#key page.url.pathname}
 			<PortalNav
 				label="Your business"
 				homeHref={workspaceHref('/workspace/today', page.url)}
@@ -35,12 +40,12 @@
 				mobileMore={more}
 				onsignout={signOut}
 			/>
-			<div class="portal-content">
-				<BankReturnNotice />{#key page.url.pathname + page.url.search}{@render children()}{/key}
-			</div>
+		{/key}
+		<div class="portal-content">
+			{#key page.url.pathname}<BankReturnNotice />{/key}{#key contentKey}{@render children()}{/key}
 		</div>
-	</AuthGate>
-{/key}
+	</div>
+</AuthGate>
 
 <style>
 	.workspace-shell {

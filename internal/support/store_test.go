@@ -1,6 +1,9 @@
 package support
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestCaseTimelineIsAppendOnly(t *testing.T) {
 	store := NewStore()
@@ -8,10 +11,13 @@ func TestCaseTimelineIsAppendOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.Transition(item.ID, "operator-1", InProgress, "review started"); err != nil {
+	if _, _, err := store.TransitionContext(context.Background(), item.ID, "org-1", "operator-1", InProgress, "review started"); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(store.Timeline(item.ID)); got != 2 {
-		t.Fatalf("timeline length = %d, want 2", got)
+	if _, timeline, err := store.Read(context.Background(), item.ID, "org-1"); err != nil || len(timeline) != 2 {
+		t.Fatalf("timeline = %+v %v, want 2 events", timeline, err)
+	}
+	if _, _, err := store.Read(context.Background(), item.ID, "org-2"); err == nil {
+		t.Fatal("another organization read this case")
 	}
 }

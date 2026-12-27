@@ -67,7 +67,6 @@ type Service interface {
 	Count() int
 	Create(string, CreateInput) (Organization, Membership, error)
 	Get(string) (Organization, bool)
-	ListForUser(string) []Organization
 	ReadForUser(context.Context, string) ([]Organization, error)
 	Membership(string, string) (Membership, bool)
 	ReadMembership(context.Context, string, string) (Membership, error)
@@ -152,10 +151,10 @@ func (s *Store) ReadForUser(ctx context.Context, userID string) ([]Organization,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.ListForUser(userID), nil
+	return s.listForUser(userID), nil
 }
 
-func (s *Store) ListForUser(userID string) []Organization {
+func (s *Store) listForUser(userID string) []Organization {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := make([]Organization, 0)

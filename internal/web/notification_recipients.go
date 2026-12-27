@@ -7,13 +7,28 @@ import (
 	"kredit/internal/db"
 	"kredit/internal/notifications"
 	"kredit/internal/organizations"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // EmitNotification resolves people and contact details before queueing a message.
 // An organization UUID is never a destination or a notification recipient user.
+//
+// Most callers have already saved the change this message is about and cannot
+// undo it, so a message that could not be queued is reported here.
 func (r *Runtime) EmitNotification(ctx context.Context, event notifications.Event) ([]notifications.Delivery, error) {
+	deliveries, err := r.emitNotification(ctx, event)
+	if err != nil {
+		if r.Metrics != nil {
+			r.Metrics.Inc("notification_emit_failures_total")
+		}
+		slog.ErrorContext(ctx, "notification could not be queued", "event_type", event.Type, "event_id", event.ID, "reference", event.Reference, "organization_id", event.OrganizationID, "request_id", requestIDFromContext(ctx), "error", err)
+	}
+	return deliveries, err
+}
+
+func (r *Runtime) emitNotification(ctx context.Context, event notifications.Event) ([]notifications.Delivery, error) {
 	if event.RecipientID == "" && event.OrganizationID != "" {
 		owner, err := r.Organizations.ReadOwner(ctx, event.OrganizationID)
 		if err != nil {

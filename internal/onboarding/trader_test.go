@@ -10,7 +10,7 @@ func TestTraderBankNameAndVerifiedOwnerCannotBeSubstituted(t *testing.T) {
 	p, _ := s.Ensure("trader", "owner", true, true)
 	p, _, _ = s.UpdateRepresentative("trader", "owner", RepresentativeInput{ExpectedVersion: p.Version, Name: "Ada Okafor", Title: "Owner"})
 	p, _, _ = s.SubmitKYB("trader", "owner", "person-reference", p.Version)
-	p, _, err := s.RecordKYBDecision("trader", "owner", "approved", "owner_identity_approved", time.Now().Add(time.Hour))
+	p, _, err := s.RecordKYBDecisionForReference("trader", "owner", "person-reference", p.Version, "approved", "owner_identity_approved", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func snapshotTraderBank(t *testing.T, s *Store, p Profile, name string) Profile 
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _, err = s.RecordSettlementDecision("trader", "provider", "verified", "")
+	p, _, err = s.RecordSettlementDecisionForReference("trader", "provider", "destination", p.Version, "verified", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -32,7 +32,7 @@ func TestPostgresClaimIsRestartSafeAndExpiresHold(t *testing.T) {
 	if err = pool.QueryRow(ctx, `INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES($1,'limited_company','test','test') RETURNING id::text`, `Claim `+unique).Scan(&orgID); err != nil {
 		t.Fatal(err)
 	}
-	if err = pool.QueryRow(ctx, `INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,gen_random_uuid(),10000,'goods',current_date+7,now()+interval '7 days','ACTIVE',$2::uuid) RETURNING id::text`, orgID, userID).Scan(&requestID); err != nil {
+	if err = pool.QueryRow(ctx, `WITH buyer_business AS (INSERT INTO app.businesses(owner_user_id,legal_name,business_type,business_address,industry) VALUES($2::uuid,'Fixture buyer','limited_company','test','retail') RETURNING id) INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by) VALUES($1::uuid,$2::uuid,(SELECT id FROM buyer_business),10000,'goods',current_date+7,now()+interval '7 days','ACTIVE',$2::uuid) RETURNING id::text`, orgID, userID).Scan(&requestID); err != nil {
 		t.Fatal(err)
 	}
 	if err = pool.QueryRow(ctx, `INSERT INTO app.agreement_versions(credit_request_id,version,canonical_json,document_hash,terms_version,privacy_version,created_by) VALUES($1::uuid,1,'{}',$2,'v1','v1',$3::uuid) RETURNING id::text`, requestID, "claim-"+unique, userID).Scan(&agreementID); err != nil {
@@ -45,12 +45,14 @@ func TestPostgresClaimIsRestartSafeAndExpiresHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM app.memberships WHERE organization_id=$1::uuid`, orgID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.payment_claims WHERE obligation_id=$1::uuid`, obligationID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.obligations WHERE id=$1::uuid`, obligationID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.agreement_versions WHERE id=$1::uuid`, agreementID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.credit_requests WHERE id=$1::uuid`, requestID)
 		_, _ = pool.Exec(ctx, `DELETE FROM ledger.transactions WHERE id=$1::uuid`, transactionID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.organizations WHERE id=$1::uuid`, orgID)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.businesses WHERE owner_user_id=$1::uuid`, userID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.users WHERE id=$1::uuid`, userID)
 	}()
 	ctx = db.WithTenantContext(ctx, userID, orgID)
@@ -112,6 +114,24 @@ func TestPostgresClaimIsRestartSafeAndExpiresHold(t *testing.T) {
 	}
 	if hold := restricted.ActiveHold(context.Background(), obligationID, time.Now()); hold != ledger.Money(1<<63-1) {
 		t.Fatalf("missing identity did not block collection: %d", hold)
+	}
+	if _, err = restricted.Decide(ctx, claim.ID, userID, Rejected, "Transfer was not received", ""); err == nil {
+		t.Fatal("someone outside the business decided a claim")
+	}
+	// The database refuses the same change made without the store's check.
+	tx, err := app.Raw().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.SetTenantContext(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE app.payment_claims SET state='rejected',reviewed_by=$2::uuid,review_reason='forged',reviewed_at=now() WHERE id=$1::uuid`, claim.ID, userID); err == nil {
+		t.Fatal("a direct decision was accepted without financial authority")
+	}
+	_ = tx.Rollback(ctx)
+	if _, err = pool.Exec(ctx, `INSERT INTO app.memberships(organization_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'owner','active')`, orgID, userID); err != nil {
+		t.Fatal(err)
 	}
 	if _, err = restricted.Decide(ctx, claim.ID, userID, Rejected, "Transfer was not received", ""); err != nil {
 		t.Fatal(err)

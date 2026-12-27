@@ -1,10 +1,12 @@
 <script lang="ts">
 	import IdentityChecks from '$lib/components/IdentityChecks.svelte';
-	import { onMount } from 'svelte';
-	import { checkedJSON, LatestRequest, record, rows, text, publicError } from '$lib/api/reliable';
-	import { MutationIntent, MutationError } from '$lib/api/mutation';
+	import { getContext, onMount } from 'svelte';
+	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
+	import { checkedJSON, LatestRequest, record, rows, text, publicError, RequestError } from '$lib/api/reliable';
+	import { MutationIntent, MutationError, type RunOptions } from '$lib/api/mutation';
 	import { settingsProfile, type SettingsProfile } from '$lib/api/onboarding-settings';
 	import { productLabel } from '$lib/product-language';
+	const account = getContext<AccountContext>(ACCOUNT_CONTEXT);
 	let businessType = '',
 		orgID = '',
 		profile: SettingsProfile = { version: 0 },
@@ -14,7 +16,9 @@
 		privacy = '',
 		loading = true,
 		busy = false,
-		message = '';
+		message = '',
+		failure = '',
+		needsSecurity = false;
 	let repName = '',
 		repTitle = '',
 		contact = '',
@@ -123,15 +127,17 @@
 			if (request.current()) loading = false;
 		}
 	}
-	async function mutate(path: string, method: string, body: unknown) {
+	async function mutate(path: string, method: string, body: unknown, options: RunOptions = {}) {
 		if (busy || loading || loadError || !orgID) return null;
 		busy = true;
 		message = '';
+		failure = '';
+		needsSecurity = false;
 		try {
 			const url = `/api/v1/organizations/${encodeURIComponent(orgID)}/onboarding/${path}`;
 			let intent = intents.get(url);
 			if (!intent) {
-				intent = new MutationIntent('onboarding', url);
+				intent = new MutationIntent(`onboarding:${account.userID}`, url);
 				intents.set(url, intent);
 			}
 			const d = await intent.run(
@@ -148,7 +154,8 @@
 					}
 					return { profile: settingsProfile(d.profile), readiness: summary(d.readiness) };
 				},
-				method
+				method,
+				options
 			);
 			if (d.profile && d.readiness) {
 				profile = d.profile;
@@ -157,7 +164,9 @@
 			message = 'Saved. Your setup has been updated.';
 			return d;
 		} catch (cause) {
-			message = cause instanceof MutationError ? cause.message : publicError(cause, 'this setup step');
+			failure = cause instanceof MutationError ? cause.message : publicError(cause, 'this setup step');
+			needsSecurity =
+				(cause instanceof MutationError || cause instanceof RequestError) && cause.code === 'step_up_required';
 			return null;
 		} finally {
 			busy = false;
@@ -166,8 +175,12 @@
 	async function saveRepresentative() {
 		await mutate('representative', 'PATCH', { expected_version: profile.version, name: repName, title: repTitle });
 	}
+	// Asking for another code, or trying another one, is always safe: the server
+	// checks each code against its own record. Someone whose first request timed
+	// out can then switch contact at once. The contact and code are never stored.
+	const codeRequest = (storedDetails: unknown): RunOptions => ({ guardedByRecord: true, storedDetails });
 	async function requestContact() {
-		const d = await mutate('contacts/challenges', 'POST', { identifier: contact, channel });
+		const d = await mutate('contacts/challenges', 'POST', { identifier: contact, channel }, codeRequest({ channel }));
 		if (d) {
 			challengeID = d.challenge_id ?? '';
 			code = d.development_code ?? '';
@@ -175,12 +188,17 @@
 		}
 	}
 	async function verifyContact() {
-		const d = await mutate('contacts/verify', 'POST', {
-			identifier: contact,
-			channel,
-			challenge_id: challengeID,
-			code
-		});
+		const d = await mutate(
+			'contacts/verify',
+			'POST',
+			{
+				identifier: contact,
+				channel,
+				challenge_id: challengeID,
+				code
+			},
+			codeRequest({ channel, challenge_id: challengeID })
+		);
 		if (d) {
 			challengeID = '';
 			code = '';
@@ -193,6 +211,7 @@
 	async function refreshKYB() {
 		await mutate('kyb/reconcile', 'POST', {});
 	}
+	$: agreed = Boolean(terms && privacy) && profile.terms_version === terms && profile.privacy_version === privacy;
 	async function acceptConsents() {
 		await mutate('consents', 'POST', {
 			expected_version: profile.version,
@@ -270,10 +289,11 @@
 			</div>
 			<strong>{readiness.requirements.filter((r) => r.complete).length}/{readiness.requirements?.length}</strong>
 		</section>
-		{#if message}<p class="notice" role="status">
-				{message}
-				{#if message.includes('MFA')}<a href="/account/security">Open security</a>{/if}
+		{#if failure}<p class="error" role="alert">
+				{failure}
+				{#if needsSecurity}<a href="/account/security">Open security</a>{/if}
 			</p>{/if}
+		{#if message}<p class="notice" role="status">{message}</p>{/if}
 		<section class="steps" aria-label="Setup progress">
 			{#each readiness.requirements ?? [] as requirement (requirement.code)}<article class:done={requirement.complete}>
 					<span>{requirement.complete ? '✓' : '○'}</span>
@@ -331,6 +351,7 @@
 								challengeID = '';
 								code = '';
 								message = '';
+								failure = '';
 							}}>Use another contact or request a new code</button
 						>{:else}<button disabled={busy || !contact} onclick={requestContact}>Send me the code</button>{/if}
 				</section>{/if}
@@ -365,12 +386,8 @@
 						Please read the <a href={`/legal/terms?version=${encodeURIComponent(terms)}`}>terms</a> and the
 						<a href={`/legal/privacy?version=${encodeURIComponent(privacy)}`}>privacy notice</a> before you agree to them.
 					</p>
-					<button
-						disabled={busy || (profile.terms_version === terms && profile.privacy_version === privacy)}
-						onclick={acceptConsents}
-						>{profile.terms_version === terms && profile.privacy_version === privacy
-							? 'Agreed'
-							: 'I have read them and I agree'}</button
+					<button disabled={busy || agreed || !terms || !privacy} onclick={acceptConsents}
+						>{agreed ? 'Agreed' : 'I have read them and I agree'}</button
 					>
 				</section>{/if}
 			<section class="card links">

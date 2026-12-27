@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"kredit/internal/platform/paging"
 )
 
 type Consent struct {
@@ -33,7 +35,11 @@ type Store struct {
 type Service interface {
 	AllowsReminders(context.Context, string, string) (bool, error)
 	Record(context.Context, string, string, string, string, string, bool) (Consent, error)
-	List(context.Context, string) ([]Consent, error)
+	// List reads one page of a buyer's decisions, newest first, and marks where
+	// it ended. The mark is empty on the last page.
+	List(ctx context.Context, buyerUserID, before string) ([]Consent, string, error)
+	// Current reads the decision now in force for each supplier and purpose.
+	Current(ctx context.Context, buyerUserID string) ([]Consent, error)
 }
 
 var _ Service = (*Store)(nil)
@@ -52,7 +58,7 @@ func (s *Store) Record(_ context.Context, buyerUserID, supplierOrgID, consentTyp
 	return item, nil
 }
 
-func (s *Store) List(_ context.Context, buyerUserID string) ([]Consent, error) {
+func (s *Store) List(_ context.Context, buyerUserID, _ string) ([]Consent, string, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := make([]Consent, 0)
@@ -61,7 +67,23 @@ func (s *Store) List(_ context.Context, buyerUserID string) ([]Consent, error) {
 			result = append(result, item)
 		}
 	}
-	return result, nil
+	return result, "", nil
+}
+
+func (s *Store) Current(ctx context.Context, buyerUserID string) ([]Consent, error) {
+	all, _, err := s.List(ctx, buyerUserID, "")
+	latest := map[[2]string]int{}
+	result := []Consent{}
+	for _, item := range all {
+		key := [2]string{item.SupplierOrgID, item.ConsentType}
+		if at, found := latest[key]; found {
+			result[at] = item
+			continue
+		}
+		latest[key] = len(result)
+		result = append(result, item)
+	}
+	return result, err
 }
 
 // PostgresStore persists consent evidence in the tenant-scoped relationship
@@ -132,7 +154,30 @@ func (s *PostgresStore) Record(ctx context.Context, buyerUserID, supplierOrgID, 
 	return item, nil
 }
 
-func (s *PostgresStore) List(ctx context.Context, buyerUserID string) ([]Consent, error) {
+const consentColumns = `id::text,buyer_user_id::text,supplier_organization_id::text,consent_type,version,evidence_hash,granted,created_at`
+
+func (s *PostgresStore) List(ctx context.Context, buyerUserID, before string) ([]Consent, string, error) {
+	after, err := paging.Parse(before)
+	if err != nil {
+		return nil, "", err
+	}
+	query, args := `SELECT `+consentColumns+` FROM app.relationship_consents WHERE buyer_user_id=$1::uuid`, []any{buyerUserID, paging.Size}
+	if after != nil {
+		query, args = query+` AND (created_at,id)<($3::timestamptz,$4::uuid)`, append(args, after.At, after.ID)
+	}
+	items, err := s.read(ctx, buyerUserID, query+` ORDER BY created_at DESC,id DESC LIMIT $2`, args...)
+	if err != nil || len(items) < paging.Size {
+		return items, "", err
+	}
+	last := items[len(items)-1]
+	return items, paging.Cursor{At: last.CreatedAt, ID: last.ID}.String(), nil
+}
+
+func (s *PostgresStore) Current(ctx context.Context, buyerUserID string) ([]Consent, error) {
+	return s.read(ctx, buyerUserID, `SELECT DISTINCT ON(supplier_organization_id,consent_type) `+consentColumns+` FROM app.relationship_consents WHERE buyer_user_id=$1::uuid ORDER BY supplier_organization_id,consent_type,created_at DESC,id DESC LIMIT 5000`, buyerUserID)
+}
+
+func (s *PostgresStore) read(ctx context.Context, buyerUserID, query string, args ...any) ([]Consent, error) {
 	if s == nil || s.pool == nil || strings.TrimSpace(buyerUserID) == "" {
 		return nil, errors.New("relationship database and buyer identity are required")
 	}
@@ -144,12 +189,7 @@ func (s *PostgresStore) List(ctx context.Context, buyerUserID string) ([]Consent
 	if _, err := tx.Exec(ctx, `SELECT set_config('app.current_user_id', $1, true)`, buyerUserID); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `
-		SELECT id::text, buyer_user_id::text, supplier_organization_id::text,
-			consent_type, version, evidence_hash, granted, created_at
-		FROM app.relationship_consents
-		WHERE buyer_user_id = $1::uuid
-		ORDER BY created_at DESC,id DESC`, buyerUserID)
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

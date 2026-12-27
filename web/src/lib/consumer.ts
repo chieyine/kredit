@@ -1,5 +1,5 @@
 import { parseNaira, formatKobo } from '$lib/money';
-import { MutationIntent } from '$lib/api/mutation';
+import { MutationIntent, type RunOptions } from '$lib/api/mutation';
 import { checkedJSON, record, type Decoder } from '$lib/api/reliable';
 export type Due = { date: string; amount_kobo: number; paid_kobo: number };
 export type Terms = {
@@ -125,6 +125,7 @@ export function purchase(v: unknown): Purchase {
 	const r = record(v);
 	const terms = record(r.terms);
 	const validAmount = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+	const validCount = (value: unknown) => validAmount(value) && Number(value) > 0;
 	const validSchedule = (value: unknown) =>
 		Array.isArray(value) &&
 		value.every((entry) => {
@@ -155,7 +156,16 @@ export function purchase(v: unknown): Purchase {
 		typeof r.customer_name !== 'string' ||
 		typeof r.case_state !== 'string' ||
 		typeof r.release_eligible !== 'boolean' ||
+		typeof r.buyer_user_id !== 'string' ||
+		typeof r.agreement_hash !== 'string' ||
+		typeof r.role !== 'string' ||
 		typeof terms.item !== 'string' ||
+		!validAmount(terms.deposit_kobo) ||
+		!validCount(terms.quantity) ||
+		!validCount(terms.count) ||
+		!validCount(terms.delivery_days) ||
+		!validAmount(terms.threshold_percent) ||
+		Number(terms.threshold_percent) > 100 ||
 		!Number.isSafeInteger(r.version) ||
 		!validEvents ||
 		!validAmount(terms.total_kobo) ||
@@ -228,36 +238,54 @@ export function purchaseOverdue(
 	const outstanding = BigInt(sale.outstanding_kobo);
 	return due < outstanding ? due : outstanding;
 }
+type PendingAction = { url: string; body: string; decode: Decoder<unknown>; options?: RunOptions };
 // Persist request identities/digests, never purchase or banking evidence.
 export class Mutation {
 	private intents = new Map<string, MutationIntent>();
+	/** Unconfirmed actions sent from this page, one per address, so one never blocks another. */
+	private waiting = new Map<string, PendingAction>();
 	private scope: string;
 	constructor(scope = 'consumer') {
 		this.scope = scope;
 	}
-	pending: { url: string; body: string; decode: Decoder<unknown> } | null = null;
-	async retry(): Promise<unknown> {
-		if (!this.pending)
-			throw new Error('Re-enter the original details to recover this action, or check its saved record.');
-		return this.send(this.pending.url, JSON.parse(this.pending.body), this.pending.decode);
-	}
-	async send(url: string, body: unknown, decode: Decoder<unknown>): Promise<unknown> {
-		const encoded = JSON.stringify(body);
-		if (this.pending && (this.pending.url !== url || this.pending.body !== encoded))
-			throw new Error('Retry the previous action with its original details before starting another.');
-		const intentScope = `${this.scope}:${url}`;
-		let intent = this.intents.get(intentScope);
+	private intent(url: string): MutationIntent {
+		let intent = this.intents.get(url);
 		if (!intent) {
 			intent = new MutationIntent(this.scope, url);
-			this.intents.set(intentScope, intent);
+			this.intents.set(url, intent);
 		}
-		this.pending = { url, body: encoded, decode };
+		return intent;
+	}
+	/** The latest unconfirmed action whose details this page still holds. */
+	get pending(): PendingAction | null {
+		return [...this.waiting.values()].at(-1) ?? null;
+	}
+	/** True when an action on this address is unconfirmed, including one sent before a reload. */
+	hasUnresolved(url: string): boolean {
+		return this.intent(url).unresolved;
+	}
+	recoveryReference(url: string): string {
+		return this.intent(url).recoveryReference;
+	}
+	async retry(url = this.pending?.url): Promise<unknown> {
+		const action = url === undefined ? undefined : this.waiting.get(url);
+		if (!action) throw new Error('Re-enter the original details to recover this action, or check its saved record.');
+		return this.send(action.url, JSON.parse(action.body), action.decode, action.options);
+	}
+	async send(url: string, body: unknown, decode: Decoder<unknown>, options?: RunOptions): Promise<unknown> {
+		const encoded = JSON.stringify(body);
+		const earlier = this.waiting.get(url);
+		if (earlier && earlier.body !== encoded)
+			throw new Error('Retry the previous action with its original details before starting another.');
+		const intent = this.intent(url);
+		this.waiting.delete(url);
+		this.waiting.set(url, { url, body: encoded, decode, options });
 		try {
-			const result = await intent.run(body, decode);
-			this.pending = null;
+			const result = await intent.run(body, decode, 'POST', options);
+			this.waiting.delete(url);
 			return result;
 		} catch (error) {
-			if (!intent.unresolved) this.pending = null;
+			if (!intent.unresolved) this.waiting.delete(url);
 			throw error;
 		}
 	}

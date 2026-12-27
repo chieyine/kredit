@@ -74,7 +74,7 @@ func TestAuditCompleteProviderResponse(t *testing.T) {
 
 func TestAuditOversizedScanCannotReleaseDocument(t *testing.T) {
 	store := NewStore(NewMemoryObjectStore())
-	doc, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 4, strings.NewReader("safe"))
+	doc, err := store.Add(context.Background(), "org", "actor", "evidence", "proof.pdf", "application/pdf", "dispute", 8, strings.NewReader("%PDF-1.7"))
 	if err != nil {
 		t.Fatal(err)
 	}

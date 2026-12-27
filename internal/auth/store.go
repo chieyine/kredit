@@ -60,6 +60,7 @@ type OTPChallenge struct {
 	TargetValue  string
 	Purpose      string
 	CodeHash     []byte
+	Client       string
 	AttemptCount int
 	ExpiresAt    time.Time
 	ConsumedAt   time.Time
@@ -106,9 +107,43 @@ type Store struct {
 const (
 	// Limits for one phone number or email address, across every challenge.
 	otpTargetWindow = time.Hour
-	maxUnusedCodes  = 10
-	maxWrongCodes   = 20
+	maxUnusedCodes  = 20
+	maxWrongCodes   = 30
+	// One caller reaches these first, so locking a stranger's contact needs many
+	// network addresses instead of one.
+	maxUnusedCodesPerClient = 5
+	maxWrongCodesPerClient  = 10
 )
+
+type otpUse struct{ sent, wrong int }
+
+func otpLimited(all, own otpUse) bool {
+	return all.sent >= maxUnusedCodes || all.wrong >= maxWrongCodes || own.sent >= maxUnusedCodesPerClient || own.wrong >= maxWrongCodesPerClient
+}
+
+// ErrContactTaken reports a contact that already signs in to another account.
+var ErrContactTaken = errors.New("contact is already attached to another account")
+
+var (
+	errInvalidChallenge = errors.New("otp challenge is invalid or expired")
+	errUnknownPurpose   = errors.New("that verification purpose is not supported")
+)
+
+func knownPurpose(purpose string) bool {
+	switch purpose {
+	case PurposeLogin, PurposeRecovery, PurposeBuyerInvitation, PurposeContactVerify:
+		return true
+	}
+	return false
+}
+
+// boundCodeHash ties a six-digit code to the one challenge it was sent for, so
+// equal codes never share a digest. The leading byte is the format version.
+func boundCodeHash(key []byte, challengeID, purpose string, targetHash []byte, code string) []byte {
+	mac := hmac.New(sha256.New, key)
+	_, _ = fmt.Fprintf(mac, "otp-code/2\x00%s\x00%s\x00%x\x00%s", strings.ToLower(challengeID), purpose, targetHash, code)
+	return append([]byte{2}, mac.Sum(nil)...)
+}
 
 // ErrOTPTargetLimited protects one contact from guessing spread over many
 // codes and many network addresses.
@@ -139,6 +174,10 @@ func NewStoreWithKeys(tokenHashKey, otpHMACKey string) *Store {
 }
 
 func (s *Store) RequestOTP(identifier, channel, purpose string) (OTPChallenge, string, error) {
+	return s.RequestOTPFrom("", identifier, channel, purpose)
+}
+
+func (s *Store) RequestOTPFrom(client, identifier, channel, purpose string) (OTPChallenge, string, error) {
 	identifier = NormalizeIdentifier(identifier)
 	channel = strings.ToLower(strings.TrimSpace(channel))
 	purpose = strings.ToLower(strings.TrimSpace(purpose))
@@ -146,27 +185,46 @@ func (s *Store) RequestOTP(identifier, channel, purpose string) (OTPChallenge, s
 		return OTPChallenge{}, "", errors.New("valid identifier and channel are required")
 	}
 	if purpose == "" {
-		purpose = "login"
+		purpose = PurposeLogin
+	}
+	if !knownPurpose(purpose) {
+		return OTPChallenge{}, "", errUnknownPurpose
 	}
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	targetHash := s.hashTarget(channel, identifier)
+	var all, own otpUse
 	for _, existing := range s.challenges {
-		if existing.TargetHash == s.hashTarget(channel, identifier) && now.Before(existing.ExpiresAt) && now.Sub(existing.LastSentAt) < 30*time.Second {
+		if existing.TargetHash != targetHash {
+			continue
+		}
+		if existing.ConsumedAt.IsZero() && now.Sub(existing.LastSentAt) < otpTargetWindow {
+			all.sent, all.wrong = all.sent+1, all.wrong+existing.AttemptCount
+			if client != "" && existing.Client == client {
+				own.sent, own.wrong = own.sent+1, own.wrong+existing.AttemptCount
+			}
+		}
+		if now.Before(existing.ExpiresAt) && now.Sub(existing.LastSentAt) < 30*time.Second {
 			return OTPChallenge{}, "", errors.New("otp resend cooldown active")
 		}
+	}
+	if otpLimited(all, own) {
+		return OTPChallenge{}, "", ErrOTPTargetLimited
 	}
 	code, err := randomOTP()
 	if err != nil {
 		return OTPChallenge{}, "", err
 	}
+	id := newID()
 	challenge := OTPChallenge{
-		ID:          newID(),
+		ID:          id,
 		TargetType:  channel,
-		TargetHash:  s.hashTarget(channel, identifier),
+		TargetHash:  targetHash,
 		TargetValue: identifier,
 		Purpose:     purpose,
-		CodeHash:    s.hashCode(code),
+		CodeHash:    boundCodeHash(s.otpHMACKey, id, purpose, []byte(targetHash), code),
+		Client:      client,
 		ExpiresAt:   now.Add(10 * time.Minute),
 		LastSentAt:  now,
 	}
@@ -211,18 +269,21 @@ func (s *Store) VerifyAndAttachIdentifier(userID, challengeID, code, channel, id
 	user := s.users[userID]
 	challenge := s.challenges[challengeID]
 	if user == nil || challenge == nil || !challenge.ConsumedAt.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.AttemptCount >= 5 || challenge.TargetType != channel || challenge.TargetHash != s.hashTarget(channel, identifier) {
-		return errors.New("otp challenge is invalid or expired")
+		return errInvalidChallenge
+	}
+	if user.Status != "active" {
+		return errors.New("active account is required to change a contact")
 	}
 	if challenge.Purpose != PurposeContactVerify {
 		return errors.New("otp challenge was issued for a different purpose")
 	}
 	challenge.AttemptCount++
-	if !hmac.Equal(challenge.CodeHash, s.hashCode(strings.TrimSpace(code))) {
+	if !s.codeMatches(challenge, code) {
 		return errors.New("otp code is invalid")
 	}
 	key := targetKey(channel, identifier)
 	if existing := s.usersByTarget[key]; existing != "" && existing != userID {
-		return errors.New("contact is already attached to another account")
+		return ErrContactTaken
 	}
 	switch channel {
 	case "email":
@@ -236,6 +297,27 @@ func (s *Store) VerifyAndAttachIdentifier(userID, challengeID, code, channel, id
 	}
 	s.usersByTarget[key] = userID
 	challenge.ConsumedAt = now
+	return nil
+}
+
+func (s *Store) ConfirmOTPForUser(userID, challengeID, code, channel, identifier, purpose string) error {
+	channel = strings.ToLower(strings.TrimSpace(channel))
+	now := s.now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	challenge := s.challenges[challengeID]
+	if userID == "" || purpose == "" || challenge == nil || !challenge.ConsumedAt.IsZero() || !now.Before(challenge.ExpiresAt) || challenge.AttemptCount >= 5 || challenge.Purpose != purpose || challenge.TargetHash != s.hashTarget(channel, identifier) {
+		return errInvalidChallenge
+	}
+	challenge.AttemptCount++
+	if !s.codeMatches(challenge, code) {
+		return errors.New("otp code is invalid")
+	}
+	challenge.ConsumedAt = now
+	user := s.users[userID]
+	if user == nil || user.Status != "active" || s.usersByTarget[targetKey(channel, identifier)] != userID {
+		return errors.New("otp code is invalid")
+	}
 	return nil
 }
 
@@ -257,7 +339,7 @@ func (s *Store) verifyOTP(challengeID, code, deviceLabel, expectedChannel, expec
 		return User{}, Session{}, "", errors.New("otp challenge is locked")
 	}
 	challenge.AttemptCount++
-	if !hmac.Equal(challenge.CodeHash, s.hashCode(strings.TrimSpace(code))) {
+	if !s.codeMatches(challenge, code) {
 		return User{}, Session{}, "", errors.New("otp code is invalid")
 	}
 	challenge.ConsumedAt = now
@@ -377,8 +459,8 @@ func (s *Store) RevokeAllSessions(userID string) error {
 func (s *Store) BeginTOTPEnrollment(userID string) (MFAMethod, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.users[userID]; !ok {
-		return MFAMethod{}, errors.New("user not found")
+	if user := s.users[userID]; user == nil || user.Status != "active" {
+		return MFAMethod{}, errors.New("active account is required for MFA enrollment")
 	}
 	if existing := s.mfaMethods[userID]; existing != nil && existing.RevokedAt.IsZero() && !existing.VerifiedAt.IsZero() {
 		return MFAMethod{}, errors.New("MFA is already enrolled; use account recovery to replace it")
@@ -395,6 +477,9 @@ func (s *Store) BeginTOTPEnrollment(userID string) (MFAMethod, error) {
 func (s *Store) VerifyTOTP(userID, code string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if user := s.users[userID]; user == nil || user.Status != "active" {
+		return errors.New("active account is required for MFA enrollment")
+	}
 	method, ok := s.mfaMethods[userID]
 	if !ok || !method.RevokedAt.IsZero() {
 		return errors.New("mfa method is not enrolled")
@@ -522,10 +607,8 @@ func NormalizePhone(value string) string {
 
 const nigeriaCallingCode = "234"
 
-func (s *Store) hashCode(code string) []byte {
-	mac := hmac.New(sha256.New, s.otpHMACKey)
-	_, _ = mac.Write([]byte(code))
-	return mac.Sum(nil)
+func (s *Store) codeMatches(challenge *OTPChallenge, code string) bool {
+	return hmac.Equal(challenge.CodeHash, boundCodeHash(s.otpHMACKey, challenge.ID, challenge.Purpose, []byte(challenge.TargetHash), strings.TrimSpace(code)))
 }
 
 func (s *Store) hashToken(token string) string {

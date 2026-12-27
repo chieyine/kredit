@@ -45,7 +45,17 @@ test('mobile homepage remains navigable', async ({ page }) => {
 	).toBeVisible();
 });
 
-test('private pages are excluded from indexing', async ({ page }) => {
+test('private pages are excluded from indexing', async ({ page, context, request, baseURL }) => {
+	const signedOut = await request.get('/workspace/today', { maxRedirects: 0 });
+	expect(signedOut.status()).toBe(303);
+	expect(signedOut.headers()['cache-control']).toBe('private, no-store');
+	await context.addCookies([{ name: 'kredit_session', value: 'synthetic-index-session', url: baseURL! }]);
+	await page.route('**/api/v1/**', (route) =>
+		route.request().url().endsWith('/api/v1/me')
+			? route.fulfill({ json: { user: { id: 'index-user' } } })
+			: route.fulfill({ status: 503, json: {} })
+	);
 	await page.goto('/workspace/today');
+	await expect(page).toHaveURL(/\/workspace\/today$/);
 	await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', 'noindex,nofollow');
 });

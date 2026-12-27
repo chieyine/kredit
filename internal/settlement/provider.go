@@ -5,7 +5,10 @@ package settlement
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/mail"
 	"regexp"
+	"strings"
 )
 
 var ErrUnknown = errors.New("bank registration is unconfirmed; review the original request before retrying")
@@ -35,6 +38,18 @@ func (in Input) CheckName(name string) error {
 		return ErrNameMismatch
 	}
 	return nil
+}
+
+// ErrNotCreated means the provider was never asked to create anything, so the
+// same or a corrected account may be submitted at once.
+var ErrNotCreated = errors.New("the bank account was not registered")
+
+// NotCreated marks a failure that happened before the create request was sent.
+func NotCreated(cause error) error { return fmt.Errorf("%w: %w", ErrNotCreated, cause) }
+
+func ValidEmail(value string) bool {
+	address, err := mail.ParseAddress(value)
+	return err == nil && address.Address == value && len(value) <= 254
 }
 
 type Destination struct {
@@ -68,6 +83,23 @@ func ValidateBanks(banks []Bank) error {
 		seen[bank.Code] = true
 	}
 	return nil
+}
+
+// UsableBanks leaves out entries that cannot be selected, such as a wallet
+// without a bank code, and keeps the first entry for a repeated code. One bad
+// row must not hide every other bank.
+func UsableBanks(banks []Bank) ([]Bank, error) {
+	usable := []Bank{}
+	seen := map[string]bool{}
+	for _, bank := range banks {
+		bank.Name = strings.TrimSpace(bank.Name)
+		if !bankCode.MatchString(bank.Code) || bank.Name == "" || len(bank.Name) > 200 || seen[bank.Code] {
+			continue
+		}
+		seen[bank.Code] = true
+		usable = append(usable, bank)
+	}
+	return usable, ValidateBanks(usable)
 }
 func ValidateInput(in Input) error {
 	if in.Reference == "" || in.OrganizationID == "" || !bankCode.MatchString(in.BankCode) || !digits.MatchString(in.AccountNumber) {

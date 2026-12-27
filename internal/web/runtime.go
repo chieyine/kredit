@@ -239,12 +239,12 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		}
 	}
 
+	retainedConnections, retainedErr := cfg.RetainedCollections()
+	if retainedErr != nil {
+		providerFailures = append(providerFailures, "retained collection configuration is invalid")
+	}
 	if database != nil {
-		saved, err := cfg.RetainedCollections()
-		if err != nil {
-			providerFailures = append(providerFailures, err.Error())
-		}
-		for _, account := range saved {
+		for _, account := range retainedConnections {
 			if account.Adapter != "mono" {
 				continue
 			}
@@ -275,18 +275,15 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		}
 	}
 	if database != nil {
-		retained, err := cfg.RetainedCollections()
-		if err == nil {
-			for _, account := range retained {
-				if account.Adapter != "paystack" || paystackAccounts[account.Name] != nil {
-					continue
-				}
-				client, createErr := paystack.New(account.Name, account.Token, strings.TrimRight(cfg.AppBaseURL, "/")+"/workspace/purchases/mandates", cfg.Environment == "production", paystackEmailLookup(database))
-				if createErr != nil {
-					providerFailures = append(providerFailures, "saved Paystack account unavailable")
-				} else {
-					paystackAccounts[account.Name] = client
-				}
+		for _, account := range retainedConnections {
+			if account.Adapter != "paystack" || paystackAccounts[account.Name] != nil {
+				continue
+			}
+			client, createErr := paystack.New(account.Name, account.Token, strings.TrimRight(cfg.AppBaseURL, "/")+"/workspace/purchases/mandates", cfg.Environment == "production", paystackEmailLookup(database))
+			if createErr != nil {
+				providerFailures = append(providerFailures, "saved Paystack account unavailable")
+			} else {
+				paystackAccounts[account.Name] = client
 			}
 		}
 	}
@@ -310,34 +307,33 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		}
 	}
 	if database != nil {
-		retained, err := cfg.RetainedCollections()
-		if err == nil {
-			for _, account := range retained {
-				if nativeAccounts[account.Name] != nil {
-					continue
-				}
-				var client bankdebit.NativeClient
-				var createErr error
-				store := bankdebit.NewStore(database.Raw(), cfg.SettingsEncryptionKey)
-				switch account.Adapter {
-				case "flutterwave":
-					client, createErr = flutterwave.New(account.Name, account.Token, account.WebhookSecret, cfg.Environment == "production", store)
-				case "monnify":
-					client, createErr = monnify.New(account.Name, account.APIKey, account.Token, account.ContractCode, strings.TrimRight(cfg.AppBaseURL, "/")+"/workspace/purchases/mandates", cfg.Environment == "production", store)
-				default:
-					continue
-				}
-				if createErr != nil {
-					providerFailures = append(providerFailures, "saved native collector unavailable")
-				} else {
-					nativeAccounts[account.Name] = client
-				}
+		for _, account := range retainedConnections {
+			if nativeAccounts[account.Name] != nil {
+				continue
+			}
+			var client bankdebit.NativeClient
+			var createErr error
+			store := bankdebit.NewStore(database.Raw(), cfg.SettingsEncryptionKey)
+			switch account.Adapter {
+			case "flutterwave":
+				client, createErr = flutterwave.New(account.Name, account.Token, account.WebhookSecret, cfg.Environment == "production", store)
+			case "monnify":
+				client, createErr = monnify.New(account.Name, account.APIKey, account.Token, account.ContractCode, strings.TrimRight(cfg.AppBaseURL, "/")+"/workspace/purchases/mandates", cfg.Environment == "production", store)
+			default:
+				continue
+			}
+			if createErr != nil {
+				providerFailures = append(providerFailures, "saved native collector unavailable")
+			} else {
+				nativeAccounts[account.Name] = client
 			}
 		}
 	}
 	if cfg.SettlementEnabled {
 		if client := paystackAccounts[cfg.SettlementProvider]; client != nil {
 			settlementProvider = client
+		} else if client, ok := nativeAccounts[cfg.SettlementProvider].(interface{ ForSettlement() settlement.Provider }); ok {
+			settlementProvider = client.ForSettlement()
 		} else if client, ok := nativeAccounts[cfg.SettlementProvider].(settlement.Provider); ok {
 			settlementProvider = client
 		} else if cfg.SettlementProvider == cfg.MonoAccount() && monoClient != nil {
@@ -403,16 +399,12 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 	}
 
 	if database != nil {
-		retained, err := cfg.RetainedCollections()
-		if err != nil {
-			providerFailures = append(providerFailures, err.Error())
-		}
 		var savedMandates []*mandates.PostgresProvider
 		if monoClient != nil && monoClient.Name() != mandateRuntime.Name() {
 			savedMandates = append(savedMandates, mandates.NewPostgresProviderWithRemote(database.Raw(), monoClient.ReconciliationOnly()))
 		}
 		_, activeMandateConnected := mandateRuntime.(*mandates.PostgresProvider)
-		for _, account := range retained {
+		for _, account := range retainedConnections {
 			if (account.Name == mandateRuntime.Name() && activeMandateConnected) || (monoClient != nil && account.Name == monoClient.Name()) {
 				continue
 			}
@@ -549,8 +541,13 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		}
 		creditRuntime = creditPostgres
 	}
+	// Set once the business and buyer stores exist. The PostgreSQL handler below
+	// reads the same names inside its own transaction.
+	var drawdownParties func(tradelines.TradeLine) (supplier, buyer, person string)
 	tradeLineStore.SetActivationHandler(func(input tradelines.ActivationInput) (string, error) {
+		supplierName, buyerName, personID := drawdownParties(input.Line)
 		view, _, err := creditRuntime.ActivateTradeLineDrawdown(credit.TradeLineActivationInput{
+			SupplierLegalName: supplierName, BuyerLegalName: buyerName, BuyerPersonID: personID,
 			FeeTerms: input.Drawdown.FeeTerms.Clone(), DrawdownID: input.Drawdown.ID, TradeLineID: input.Line.ID,
 			SupplierOrganizationID: input.Line.SupplierOrganizationID,
 			BuyerUserID:            input.Line.BuyerUserID, BuyerBusinessID: input.Line.BuyerBusinessID,
@@ -602,26 +599,36 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 			if err != nil {
 				return "", nil, err
 			}
+			restore, err := db.SwapScope(ctx, tx, input.Line.BuyerUserID, input.Line.SupplierOrganizationID)
+			if err != nil {
+				return "", nil, err
+			}
 			if _, _, err := scheduleStore.CreateTx(ctx, tx, schedules.CreateInput{FirstCollectionAt: view.Request.CollectionAt, ObligationID: view.Obligation.ID, PrincipalKobo: view.Obligation.PrincipalKobo, ScheduleType: schedules.TypeEqual, Count: 1, StartDate: startDate, DueHour: view.Request.CollectionAt.In(location).Hour(), DueMinute: view.Request.CollectionAt.In(location).Minute(), Timezone: "Africa/Lagos", GraceHours: view.Request.GraceHours, Cadence: schedules.CadenceCustom, AllocationPolicy: "due_date_order"}); err != nil {
 				return "", nil, err
 			}
-			return view.Obligation.ID, finalize, nil
+			return view.Obligation.ID, finalize, restore()
 		})
 	}
 	allocation := func(obligationID string, amount ledger.Money) ([]payments.AllocationTarget, error) {
 		targets, err := scheduleStore.Allocate(obligationID, amount)
 		out := make([]payments.AllocationTarget, 0, len(targets))
 		for _, target := range targets {
+			if target.ScheduleItemID == "" {
+				continue // No schedule: payments records this as unallocated.
+			}
 			out = append(out, payments.AllocationTarget{ScheduleItemID: target.ScheduleItemID, AmountKobo: target.AmountKobo})
 		}
 		return out, err
 	}
-	reallocate := func(targets []payments.AllocationTarget) error {
+	scheduleTargets := func(targets []payments.AllocationTarget) []schedules.AllocationTarget {
 		converted := make([]schedules.AllocationTarget, 0, len(targets))
 		for _, target := range targets {
 			converted = append(converted, schedules.AllocationTarget{ScheduleItemID: target.ScheduleItemID, AmountKobo: target.AmountKobo})
 		}
-		return scheduleStore.ReverseAllocations(converted)
+		return converted
+	}
+	reallocate := func(targets []payments.AllocationTarget) error {
+		return scheduleStore.ReverseAllocations(scheduleTargets(targets))
 	}
 	applyPayment := func(id string, delta ledger.Money) error {
 		apply := func() error { return creditRuntime.ApplyPayment(id, delta) }
@@ -631,8 +638,12 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		return apply()
 	}
 	memoryPaymentStore := payments.NewStoreWithAllocator(ledgerStore, creditRuntime.PaymentSnapshot, applyPayment, allocation, reallocate)
-	memoryPaymentStore.SetCollectedMarker(scheduleStore.MarkCollected)
-	memoryPaymentStore.SetCollectedReversalMarker(scheduleStore.ReverseCollected)
+	memoryPaymentStore.SetCollectedMarker(func(targets []payments.AllocationTarget) error {
+		return scheduleStore.SetCollectedTargets(scheduleTargets(targets), false)
+	})
+	memoryPaymentStore.SetCollectedReversalMarker(func(targets []payments.AllocationTarget) error {
+		return scheduleStore.SetCollectedTargets(scheduleTargets(targets), true)
+	})
 	var paymentStore payments.Service = memoryPaymentStore
 	if database != nil {
 		var invalidate func(string)
@@ -693,7 +704,7 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 	}
 	feeWaivers := func(ctx context.Context, org string) (map[string]ledger.Money, error) {
 		result := map[string]ledger.Money{}
-		actions, err := operationStore.ListForOrganization(ctx, org)
+		actions, err := operationStore.ListForOrganization(ctx, org, "")
 		if err != nil {
 			return nil, err
 		}
@@ -707,9 +718,9 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		}
 		return result, nil
 	}
-	reportStore := reports.NewStore(reports.Source{FeeWaivers: feeWaivers, SupplierViews: creditRuntime.ListForSupplier, BuyerViews: creditRuntime.ListForBuyer, Payments: paymentStore.List, Schedule: scheduleStore.GetForObligation, Disputes: disputeStore.ListForObligation})
+	reportStore := reports.NewStore(reports.Source{FeeWaivers: feeWaivers, SupplierViews: creditRuntime.ListForSupplier, BuyerViews: creditRuntime.ListForBuyer, Payments: paymentStore.List, Schedule: scheduleStore.GetForObligation, Disputes: disputeStore.ReadForObligation})
 	if database != nil {
-		reportStore = reports.NewPostgresStore(database.Raw(), reports.Source{SupplierViews: creditRuntime.ListForSupplier, BuyerViews: creditRuntime.ListForBuyer, Payments: paymentStore.List, Schedule: scheduleStore.GetForObligation, Disputes: disputeStore.ListForObligation})
+		reportStore = reports.NewPostgresStore(database.Raw(), reports.Source{SupplierViews: creditRuntime.ListForSupplier, BuyerViews: creditRuntime.ListForBuyer, Payments: paymentStore.List, Schedule: scheduleStore.GetForObligation, Disputes: disputeStore.ReadForObligation})
 	}
 	var correctionStore corrections.Service = corrections.NewStore()
 	var auditStore audit.Service = audit.NewStore()
@@ -736,6 +747,17 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 	}
 	// Apply pilot guards after selecting the runtime adapter so a durable
 	// deployment cannot silently lose its buyer limits during adapter switch.
+	drawdownParties = func(line tradelines.TradeLine) (supplier, buyer, person string) {
+		// Development data may name a business nobody registered.
+		supplier, buyer, person = line.SupplierOrganizationID, line.BuyerBusinessID, line.BuyerUserID
+		if organization, ok := organizationStore.Get(line.SupplierOrganizationID); ok {
+			supplier = organization.LegalName
+		}
+		if portal, err := buyerStore.ReadBusinessPortal(context.Background(), line.BuyerUserID, line.BuyerBusinessID); err == nil {
+			buyer, person = portal.Business.LegalName, portal.Person.ID
+		}
+		return supplier, buyer, person
+	}
 	buyerStore.SetInvitationGuard(func(input buyers.CreateInvitationInput) error {
 		if len(allowedIndustries) > 0 && !allowedIndustries[strings.ToLower(strings.TrimSpace(input.Industry))] {
 			return fmt.Errorf("industry is not enabled for the pilot")
@@ -793,6 +815,8 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		documentScanner = nil
 		if scanner, err := documents.NewWebhookScanner(cfg.DocumentScannerEndpoint, cfg.DocumentScannerToken); err == nil {
 			documentScanner = scanner
+		} else if cfg.DocumentScannerEndpoint != "" || cfg.DocumentScannerToken != "" {
+			providerFailures = append(providerFailures, "document scanner unavailable")
 		}
 	}
 	supportStore := support.NewStore()
@@ -819,7 +843,12 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		} {
 			var fallback notifications.Provider
 			if connector.endpoint != "" && connector.token != "" {
-				fallback, _ = notifications.NewAdapter(connector.channel, platformsettings.NotificationConnector{Adapter: connector.adapter, Endpoint: connector.endpoint, Token: connector.token, From: connector.from})
+				var fallbackErr error
+				fallback, fallbackErr = notifications.NewAdapter(connector.channel, platformsettings.NotificationConnector{Adapter: connector.adapter, Endpoint: connector.endpoint, Token: connector.token, From: connector.from})
+				if fallbackErr != nil {
+					fallback = nil
+					providerFailures = append(providerFailures, connector.channel+" message connection unavailable")
+				}
 			}
 			configured := notifications.NewConfiguredProvider(connector.channel, platformSettingsStore, fallback).WithDeployment(platformsettings.NotificationConnector{Adapter: connector.adapter, Enabled: connector.endpoint != "" && connector.token != "", Endpoint: connector.endpoint, Token: connector.token, From: connector.from}, cfg.SettingsEncryptionKey)
 			if database != nil {
@@ -855,7 +884,7 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		if err == nil {
 			approvedAt, timeErr := time.Parse(time.RFC3339, cfg.ProviderApprovedAt)
 			if timeErr == nil {
-				approval := collections.ApprovalRecord{ProviderName: cfg.CollectionProvider, WrittenReference: cfg.ProviderApprovalReference, ApprovedBy: cfg.ProviderApprovedBy, ApprovedAt: approvedAt, AllowedCapabilities: []collections.Capability{collections.CapabilityOneTime, collections.CapabilitySettlement, collections.CapabilityReversal}, PilotLimitKobo: cfg.PilotMaxPrincipalKobo}
+				approval := collections.ApprovalRecord{ProviderName: cfg.CollectionProvider, WrittenReference: cfg.ProviderApprovalReference, ApprovedBy: cfg.ProviderApprovedBy, ApprovedAt: approvedAt, AllowedCapabilities: []collections.Capability{collections.CapabilityOneTime, collections.CapabilityRecurring, collections.CapabilityVariable, collections.CapabilitySettlement, collections.CapabilityReversal}, PilotLimitKobo: cfg.PilotMaxPrincipalKobo}
 				adapter := collections.NewApprovedAdapter(connector, approval, true)
 				if adapter.Enabled() {
 					baseCollectionProvider = adapter
@@ -942,10 +971,6 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 				pausedNativeRegistered = true
 			}
 		}
-	}
-	retainedConnections, retainedErr := cfg.RetainedCollections()
-	if retainedErr != nil {
-		providerFailures = append(providerFailures, "retained collection configuration is invalid")
 	}
 	for _, connection := range retainedConnections {
 		if connection.Name == collectionProvider.Name() || (pausedNativeRegistered && connection.Name == cfg.CollectionProvider) || (monoClient != nil && connection.Name == monoClient.Name()) {

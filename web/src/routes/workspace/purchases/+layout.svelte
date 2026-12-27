@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { workspaceHref } from '$lib/workspace-navigation';
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { checkedJSON, LatestRequest, publicError, record, RequestError, rows, text } from '$lib/api/reliable';
@@ -12,8 +12,18 @@
 		error = $state('');
 	const reads = new LatestRequest();
 	const current = $derived(businesses.find((item) => item.id === selected));
+	const DETAIL = /^\/workspace\/purchases\/(orders|obligations|disputes|bank-authorization)\/([^/]+)$/;
+	/** What decides whose purchases these are: the business in the address, and the record on a record page. */
+	const scopeOf = (url: URL) =>
+		[url.searchParams.get('business_id'), url.searchParams.get('organization'), url.pathname.match(DETAIL)?.[0]].join(
+			'|'
+		);
+	const scope = $derived(scopeOf(page.url));
+	/** The scope last checked. Nothing below shows until it matches the address. */
+	let checkedScope = $state('');
 	async function load() {
 		const request = reads.begin();
+		checkedScope = scopeOf(page.url);
 		loading = true;
 		error = '';
 		try {
@@ -35,9 +45,7 @@
 			const workspaceID = page.url.searchParams.get('organization');
 			// Notification links may enter directly without a workspace query. Resolve the
 			// record's actual business before rendering a selector or any financial action.
-			const detail = page.url.pathname.match(
-				/^\/workspace\/purchases\/(orders|obligations|disputes|bank-authorization)\/([^/]+)$/
-			);
+			const detail = page.url.pathname.match(DETAIL);
 			if (detail) {
 				const id = encodeURIComponent(decodeURIComponent(detail[2]));
 				let identity = '';
@@ -85,8 +93,11 @@
 				const url = new URL(page.url);
 				url.searchParams.set('business_id', found.id);
 				if (found.workspaceID) url.searchParams.set('organization', found.workspaceID);
-				if (url.search !== page.url.search)
+				if (url.search !== page.url.search) {
+					// Already checked above, so naming it in the address needs no second check.
+					checkedScope = scopeOf(url);
 					await goto(url.pathname + url.search + url.hash, { replaceState: true, noScroll: true });
+				}
 			}
 		} catch (cause) {
 			if (!request.current()) return;
@@ -102,19 +113,25 @@
 	}
 	function change() {
 		const business = businesses.find((item) => item.id === selected);
-		const destination = '/workspace/purchases';
+		// A single record belongs to one business, so leave it for the list of purchases.
+		const destination = DETAIL.test(page.url.pathname) ? '/workspace/purchases' : page.url.pathname;
 		if (business)
 			void goto(
 				`${destination}?business_id=${encodeURIComponent(business.id)}${business.workspaceID ? '&organization=' + encodeURIComponent(business.workspaceID) : ''}`
 			);
 	}
-	onMount(() => {
-		void load();
-		return () => reads.cancel();
+	$effect(() => {
+		const now = scope;
+		untrack(() => {
+			if (now !== checkedScope) void load();
+		});
 	});
+	$effect(() => () => reads.cancel());
 </script>
 
-{#if loading}<div class="shell purchase-context" role="status">Opening your purchasing workspace…</div>
+{#if loading || scope !== checkedScope}<div class="shell purchase-context" role="status">
+		Opening your purchasing workspace…
+	</div>
 {:else}
 	<div class="shell purchase-context">
 		{#if businesses.length}<label
@@ -136,7 +153,7 @@
 				<p>Buying for yourself? <a href="/personal/purchases">Open personal purchases</a>.</p>
 			</section>{/if}
 	</div>
-	{#if !error && current}{@render children()}{/if}
+	{#if !error && current}{#key page.url.pathname + page.url.search}{@render children()}{/key}{/if}
 {/if}
 
 <style>

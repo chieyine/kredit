@@ -2,13 +2,23 @@
 	import { getContext, onMount } from 'svelte';
 	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
 	import { MutationError, MutationIntent } from '$lib/api/mutation';
-	import { checkedJSON, record, text, publicError, errorText } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		joinPages,
+		optionalText,
+		pageQuery,
+		record,
+		text,
+		publicError,
+		errorText
+	} from '$lib/api/reliable';
 	import VerifyIdentity from './VerifyIdentity.svelte';
 	let {
 		review = false,
 		subjectID = '',
+		subjectIDs,
 		personalOnly = false
-	}: { review?: boolean; subjectID?: string; personalOnly?: boolean } = $props();
+	}: { review?: boolean; subjectID?: string; subjectIDs?: string[]; personalOnly?: boolean } = $props();
 	type Check = {
 		subject_id: string;
 		id: string;
@@ -28,7 +38,9 @@
 		busy = $state(false),
 		error = $state(''),
 		message = $state(''),
-		consentVersion = $state('');
+		consentVersion = $state(''),
+		loadingMore = $state(false),
+		next = $state('');
 	let values = $state<Record<string, string>>({}),
 		consents = $state<Record<string, boolean>>({}),
 		decisions = $state<Record<string, string>>({});
@@ -67,47 +79,53 @@
 	function reviewAction(item: Check) {
 		return item.state === 'failed' ? 'retry' : (decisions[item.id] ?? 'approve');
 	}
-	async function load() {
-		loading = true;
+	async function load(before = '') {
+		if (before) loadingMore = true;
+		else loading = true;
 		error = '';
 		try {
-			const result = await checkedJSON(`/api/v1/identity/checks${review ? '?review=true' : ''}`, (value) => {
-				const body = record(value);
-				if (!Array.isArray(body.cases)) throw new Error('Invalid verification checks');
-				return {
-					consent: text(body.consent_version),
-					items: body.cases.map((value) => {
-						const c = record(value);
-						if (!Number.isSafeInteger(c.version)) throw new Error('Invalid verification version');
-						return {
-							subject_id: typeof c.subject_id === 'string' ? c.subject_id : '',
-							id: text(c.id),
-							provider: text(c.provider),
-							kind: text(c.kind),
-							state: text(c.state),
-							name: text(c.name),
-							operation: text(c.operation),
-							version: c.version as number,
-							document_id: text(c.document_id),
-							verified_name:
-								typeof record(c.safe_result).verified_name === 'string'
-									? text(record(c.safe_result).verified_name)
-									: '',
-							nin_status:
-								typeof record(c.safe_result).nin_status === 'string' ? text(record(c.safe_result).nin_status) : '',
-							cac_status:
-								typeof record(c.safe_result).cac_status === 'string' ? text(record(c.safe_result).cac_status) : ''
-						};
-					})
-				};
-			});
-			items = result.items;
+			const result = await checkedJSON(
+				`/api/v1/identity/checks${review ? '?review=true' : ''}${pageQuery(before, review ? '&' : '?')}`,
+				(value) => {
+					const body = record(value);
+					if (!Array.isArray(body.cases)) throw new Error('Invalid verification checks');
+					return {
+						consent: text(body.consent_version),
+						next: optionalText(body.next_before),
+						items: body.cases.map((value) => {
+							const c = record(value);
+							if (!Number.isSafeInteger(c.version)) throw new Error('Invalid verification version');
+							return {
+								subject_id: typeof c.subject_id === 'string' ? c.subject_id : '',
+								id: text(c.id),
+								provider: text(c.provider),
+								kind: text(c.kind),
+								state: text(c.state),
+								name: text(c.name),
+								operation: text(c.operation),
+								version: c.version as number,
+								document_id: text(c.document_id),
+								verified_name:
+									typeof record(c.safe_result).verified_name === 'string'
+										? text(record(c.safe_result).verified_name)
+										: '',
+								nin_status:
+									typeof record(c.safe_result).nin_status === 'string' ? text(record(c.safe_result).nin_status) : '',
+								cac_status:
+									typeof record(c.safe_result).cac_status === 'string' ? text(record(c.safe_result).cac_status) : ''
+							};
+						})
+					};
+				}
+			);
+			items = before ? joinPages(items, result.items) : result.items;
+			next = result.next;
 			consentVersion = result.consent;
 			showUnconfirmed();
 		} catch (cause) {
 			error = publicError(cause, 'Verification checks could not be loaded.');
 		} finally {
-			loading = false;
+			loading = loadingMore = false;
 		}
 	}
 	async function act(item: Check, action: string) {
@@ -216,7 +234,7 @@
 			error = publicError(cause, 'The document cannot be opened yet.');
 		}
 	}
-	onMount(load);
+	onMount(() => void load());
 </script>
 
 <section class="feature-page">
@@ -228,11 +246,11 @@
 	</p>
 	{#if review}<VerifyIdentity />{/if}
 	{#if message}<p role="status">{message}</p>{/if}{#if error}<p role="alert">{error}</p>{/if}
-	<button disabled={busy || loading} onclick={load}>Refresh saved checks</button>
+	<button disabled={busy || loading} onclick={() => load()}>Refresh saved checks</button>
 	{#if loading}<p>Loading checks…</p>{:else if items.length === 0 && !error}<p>
 			No saved interactive checks. Start or refresh your business verification first.
 		</p>{/if}
-	{#each items.filter((item) => (!subjectID || item.subject_id === subjectID) && (!personalOnly || item.kind === 'person')) as item (item.id)}<article
+	{#each items.filter((item) => (!subjectID || item.subject_id === subjectID) && (!subjectIDs || subjectIDs.includes(item.subject_id)) && (!personalOnly || item.kind === 'person')) as item (item.id)}<article
 		>
 			<h3>
 				{item.kind === 'authority'
@@ -361,6 +379,9 @@
 					<a href="/workspace/help">Contact support</a>{/if}
 			{/if}
 		</article>{/each}
+	{#if next}<button disabled={busy || loading || loadingMore} onclick={() => load(next)}
+			>{loadingMore ? 'Loading…' : 'Show older checks'}</button
+		>{/if}
 </section>
 
 <style>

@@ -11,6 +11,7 @@ import (
 func TestEqualMonthlyScheduleAllocatesEarlyPaymentInDueOrder(t *testing.T) {
 	start := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	store := NewStore()
+	store.now = func() time.Time { return start }
 	schedule, items, err := store.Create(CreateInput{ObligationID: "obl-1", PrincipalKobo: 3000000, ScheduleType: TypeEqual, Count: 6, StartDate: start, DueHour: 9, Timezone: "Africa/Lagos", GraceHours: 48, Cadence: CadenceMonthly, MonthEndPolicy: PolicyCap})
 	if err != nil {
 		t.Fatal(err)
@@ -51,12 +52,12 @@ func TestCustomScheduleValidatesSumAndGraceState(t *testing.T) {
 		t.Fatal(err)
 	}
 	grace := items[0].DueAt.Add(time.Hour)
-	got := store.Evaluate(grace)
-	if len(got) != 1 || got[0].State != ItemInGrace {
+	got, err := store.Evaluate(grace)
+	if err != nil || len(got) != 1 || got[0].State != ItemInGrace {
 		t.Fatalf("state=%v", got)
 	}
-	overdue := store.Evaluate(items[0].CollectionAt.Add(time.Minute))
-	if len(overdue) != 1 || overdue[0].State != ItemOverdue {
+	overdue, err := store.Evaluate(items[0].CollectionAt.Add(time.Minute))
+	if err != nil || len(overdue) != 1 || overdue[0].State != ItemOverdue {
 		t.Fatalf("state=%v", overdue)
 	}
 	_ = ledger.Money(0)

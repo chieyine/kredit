@@ -1,9 +1,10 @@
 package web
 
 import (
+	"context"
 	"kredit/internal/access"
 	"kredit/internal/agreementdocs"
-	"kredit/internal/buyers"
+	"kredit/internal/db"
 	"kredit/internal/ledger"
 	"kredit/internal/mandates"
 	"kredit/internal/notifications"
@@ -39,7 +40,7 @@ func (s *Server) createTradeLine(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusServiceUnavailable, "mandate_verification_unavailable", "trade-line mandate verification is unavailable")
 		return
 	}
-	mandate, err := resolver.ResolveTradeLineMandate(r.Context(), in.MandateID, in.BuyerUserID, in.BuyerBusinessID, orgID)
+	mandate, err := resolver.ResolveTradeLineMandate(db.WithTenantContext(r.Context(), user.ID, orgID), in.MandateID, in.BuyerUserID, in.BuyerBusinessID, orgID)
 	if err != nil || mandate.Status != mandates.Active {
 		writeProblem(w, http.StatusUnprocessableEntity, "mandate_inactive", "an active mandate owned by the selected buyer business is required")
 		return
@@ -77,7 +78,10 @@ func (s *Server) getTradeLine(w http.ResponseWriter, r *http.Request) {
 	if _, _, _, ok := s.requireOrganizationAccess(w, r, orgID, access.PermissionReadOrganization); !ok {
 		return
 	}
-	line, ok := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, ok, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !ok || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -94,7 +98,10 @@ func (s *Server) reduceTradeLineLimit(w http.ResponseWriter, r *http.Request) {
 	if !s.requireCSRF(w, r) {
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -126,7 +133,10 @@ func (s *Server) reserveDrawdown(w http.ResponseWriter, r *http.Request) {
 	if !s.requireCSRF(w, r) {
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -171,7 +181,10 @@ func (s *Server) confirmDrawdown(w http.ResponseWriter, r *http.Request) {
 	if !s.requireDrawdownScope(w, r, lineID, drawdownID, user.ID, "") {
 		return
 	}
-	selected, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	selected, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists {
 		writeProblem(w, 404, "trade_line_not_found", "Customer limit was not found.")
 		return
@@ -212,7 +225,10 @@ func (s *Server) releaseDrawdown(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 400, "invalid_request", err.Error())
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -278,7 +294,10 @@ func (s *Server) receiptDrawdown(w http.ResponseWriter, r *http.Request) {
 // Validate the route's parent before a command can change a drawdown. Checking
 // the returned line afterwards would report failure after committing the change.
 func (s *Server) requireDrawdownScope(w http.ResponseWriter, r *http.Request, lineID, drawdownID, buyerID, organizationID string) bool {
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return false
+	}
 	if !exists || (buyerID == "" && organizationID == "") || (buyerID != "" && line.BuyerUserID != buyerID) || (organizationID != "" && line.SupplierOrganizationID != organizationID) {
 		writeProblem(w, http.StatusNotFound, "trade_line_not_found", "We could not find that customer limit.")
 		return false
@@ -308,7 +327,10 @@ func (s *Server) cancelDrawdown(w http.ResponseWriter, r *http.Request) {
 	if !s.requireCSRF(w, r) {
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -333,7 +355,10 @@ func (s *Server) cancelBuyerDrawdown(w http.ResponseWriter, r *http.Request) {
 	}
 	lineID, _ := pathID(r, "lineID")
 	drawdownID, _ := pathID(r, "drawdownID")
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.BuyerUserID != user.ID {
 		writeProblem(w, http.StatusNotFound, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -364,7 +389,10 @@ func (s *Server) suspendTradeLine(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 400, "invalid_request", err.Error())
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -387,7 +415,10 @@ func (s *Server) resumeTradeLine(w http.ResponseWriter, r *http.Request) {
 	if !s.requireCSRF(w, r) {
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -406,7 +437,10 @@ func (s *Server) tradeLineStatement(w http.ResponseWriter, r *http.Request) {
 	if _, _, _, ok := s.requireOrganizationAccess(w, r, orgID, access.PermissionReadFinancial); !ok {
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != orgID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -425,7 +459,10 @@ func (s *Server) buyerTradeLineStatement(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	lineID, _ := pathID(r, "lineID")
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.BuyerUserID != user.ID {
 		writeProblem(w, 404, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -444,7 +481,10 @@ func (s *Server) getSupplierDrawdownAgreementDocument(w http.ResponseWriter, r *
 	if _, _, _, ok := s.requireOrganizationAccess(w, r, organizationID, access.PermissionReadFinancial); !ok {
 		return
 	}
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.SupplierOrganizationID != organizationID {
 		writeProblem(w, http.StatusNotFound, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -458,7 +498,10 @@ func (s *Server) getBuyerDrawdownAgreementDocument(w http.ResponseWriter, r *htt
 		return
 	}
 	lineID, _ := pathID(r, "lineID")
-	line, exists := s.runtime.ScopedTradeLines(r.Context()).Get(lineID)
+	line, exists, readErr := s.runtime.readTradeLine(r.Context(), lineID)
+	if financialReadError(w, readErr) {
+		return
+	}
 	if !exists || line.BuyerUserID != user.ID {
 		writeProblem(w, http.StatusNotFound, "trade_line_not_found", "We could not find that customer limit.")
 		return
@@ -483,7 +526,7 @@ func (s *Server) renderDrawdownAgreementDocument(w http.ResponseWriter, r *http.
 		writeProblem(w, http.StatusNotFound, "drawdown_not_found", "drawdown was not found")
 		return
 	}
-	supplierName, buyerName := s.drawdownPartyNames(line)
+	supplierName, buyerName := s.drawdownPartyNames(r.Context(), line)
 	document, err := agreementdocs.RenderDrawdownHTML(agreementdocs.DrawdownDocumentData{SupplierName: supplierName, BuyerName: buyerName, Line: line, Drawdown: *drawdown})
 	if err != nil {
 		writeProblem(w, http.StatusConflict, "agreement_document_unavailable", err.Error())
@@ -499,20 +542,24 @@ func (s *Server) renderDrawdownAgreementDocument(w http.ResponseWriter, r *http.
 
 // drawdownPartyNames resolves the legal names printed on a drawdown agreement.
 // A failed lookup leaves the name empty and the document prints the identifier.
-func (s *Server) drawdownPartyNames(line tradelines.TradeLine) (string, string) {
+func (s *Server) drawdownPartyNames(ctx context.Context, line tradelines.TradeLine) (string, string) {
 	var supplierName, buyerName string
 	if organization, ok := s.runtime.Organizations.Get(line.SupplierOrganizationID); ok {
 		supplierName = organization.LegalName
 	}
-	if reader, ok := s.runtime.Buyers.(interface {
-		ReadCustomers(string) ([]buyers.Customer, error)
-	}); ok {
-		if customers, err := reader.ReadCustomers(line.SupplierOrganizationID); err == nil {
-			for _, customer := range customers {
-				if customer.BuyerBusinessID == line.BuyerBusinessID {
-					buyerName = customer.LegalName
-					break
-				}
+	// Each side reads the name under its own authority: the buyer from their own
+	// business profile, the seller from their customer list.
+	identity, _ := db.TenantFromContext(ctx)
+	if identity.UserID == line.BuyerUserID {
+		if portal, err := s.runtime.Buyers.ReadBusinessPortal(ctx, identity.UserID, line.BuyerBusinessID); err == nil {
+			return supplierName, portal.Business.LegalName
+		}
+	}
+	if customers, err := s.runtime.Buyers.ReadCustomers(ctx, identity.UserID, line.SupplierOrganizationID); err == nil {
+		for _, customer := range customers {
+			if customer.BuyerBusinessID == line.BuyerBusinessID {
+				buyerName = customer.LegalName
+				break
 			}
 		}
 	}

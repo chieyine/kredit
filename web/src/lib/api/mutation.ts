@@ -236,14 +236,14 @@ export class MutationIntent {
 					'rejected'
 				);
 			}
-			// The server says it refused this change before making it. A lock or a
-			// rate limit can stop a retry before the original is looked up, so
-			// those settle only a first attempt.
+			// The server says it refused this change before making it. A sign-in,
+			// permission, lock or rate-limit check can stop a retry before the
+			// original is looked up, so those settle only a first attempt.
 			if (
 				sent &&
 				error instanceof RequestError &&
 				error.nothingChanged &&
-				(!wasUnresolved || ![423, 429].includes(error.status))
+				(!wasUnresolved || ![401, 403, 423, 429].includes(error.status))
 			) {
 				this.clear();
 				throw new MutationError(
@@ -273,8 +273,21 @@ export class MutationIntent {
 							: userCopyProblems.has(error.code)
 								? error.message
 								: 'The request was not accepted. Check the details and try again.';
-				throw new MutationError(message, 'rejected');
+				throw new MutationError(message, 'rejected', '', error.code);
 			}
+			// This retry was stopped before the original was looked up, so the
+			// original may still have gone through.
+			if (sent && error instanceof RequestError && [401, 403].includes(error.status))
+				throw new MutationError(
+					error.status === 401
+						? 'Your session has ended, and your earlier request is still unconfirmed. Sign in again and check the record before making another change.'
+						: error.code === 'step_up_required'
+							? 'Your earlier request is still unconfirmed. Confirm it is you with your authenticator code, then retry the same details.'
+							: 'Your earlier request is still unconfirmed, and your account could not retry it. Check the record before making another change.',
+					'unknown',
+					this.recoveryReference,
+					error.code
+				);
 			throw new MutationError(
 				sent
 					? 'We have not confirmed the result. Check the record or retry the same request; do not submit it as a new request.'

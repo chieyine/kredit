@@ -146,6 +146,9 @@ func run() (result error) {
 			_, err := runtime.Documents.Scan(ctx, resourceID, runtime.DocumentScanner)
 			return err
 		},
+		VoiceNote: func(ctx context.Context, args jobs.VoiceNoteArgs, lastAttempt bool) error {
+			return runtime.HandleVoiceNote(ctx, cfg, args, lastAttempt)
+		},
 	})
 	if err != nil {
 		return fmt.Errorf("initialize worker: %w", err)
@@ -173,7 +176,9 @@ func run() (result error) {
 		if event.EventType == "notification.requested" {
 			return runtime.QueueOutboxNotification(ctx, event)
 		}
-		return jobClient.EnqueueReconciliation(ctx, jobs.ReconciliationArgs{Operation: jobs.OpReconcileLedger, ResourceID: event.AggregateType + ":" + event.AggregateID})
+		// The check reads the whole ledger, so events that arrive together share
+		// one run instead of each asking for their own.
+		return jobClient.EnqueueReconciliation(ctx, jobs.ReconciliationArgs{Operation: jobs.OpReconcileLedger})
 	}))
 	schedule := startWorkerSchedule(ctx, logger, []*periodicTask{
 		{name: "maintenance", interval: time.Minute, budget: 30 * time.Second, critical: true, work: func(ctx context.Context) error {
@@ -268,11 +273,19 @@ func enqueueDueNotifications(ctx context.Context, runtime *web.Runtime, client *
 }
 
 func dispatchOutbox(ctx context.Context, dispatcher *outbox.Dispatcher, logger interface{ Error(string, ...any) }) error {
-	_, err := dispatcher.DispatchOnce(ctx, 100)
-	if err != nil {
-		logger.Error("outbox dispatch failed", "error", err)
+	// Small batches keep few events claimed at a time; a burst takes several.
+	const batch = 25
+	for range 4 {
+		published, err := dispatcher.DispatchOnce(ctx, batch)
+		if err != nil {
+			logger.Error("outbox dispatch failed", "error", err)
+			return err
+		}
+		if published < batch {
+			break
+		}
 	}
-	return err
+	return nil
 }
 
 func envOr(name, fallback string) string {

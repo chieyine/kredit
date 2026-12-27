@@ -53,6 +53,9 @@ type Details struct {
 }
 
 func (d Details) Validate() error {
+	d.Email = strings.TrimSpace(d.Email)
+	d.Name = strings.TrimSpace(d.Name)
+	d.Address = strings.TrimSpace(d.Address)
 	email, e := mail.ParseAddress(d.Email)
 	if e != nil || email.Address != d.Email || len(d.Name) < 2 || len(d.Name) > 100 || len(d.Address) < 5 || len(d.Address) > 100 || !regexp.MustCompile(`^\+?[0-9]{10,15}$`).MatchString(d.Phone) || !regexp.MustCompile(`^[0-9]{3,6}$`).MatchString(d.BankCode) || !regexp.MustCompile(`^[0-9]{10}$`).MatchString(d.AccountNumber) || !d.Consent {
 		return errors.New("enter your name, email, phone, address and bank details, and accept the bank permission")
@@ -111,7 +114,10 @@ func (s *Store) Create(ctx context.Context, provider string, in mandates.Authori
 		return mandates.Mandate{}, e
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	b, _ := json.Marshal(in)
+	b, e := json.Marshal(in)
+	if e != nil {
+		return mandates.Mandate{}, e
+	}
 	_, e = tx.Exec(ctx, `INSERT INTO app.bank_debit_enrollments(provider,reference,user_id,input) VALUES($1,$2,$3::uuid,$4::jsonb)`, provider, in.Reference, in.UserID, b)
 	if e != nil {
 		return mandates.Mandate{}, e

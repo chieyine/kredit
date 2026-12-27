@@ -152,8 +152,11 @@ func (s *Server) consumerSales(w http.ResponseWriter, r *http.Request) {
 			writeProblem(w, 422, "purchase_action_invalid", rule.Error())
 		case errors.Is(e, consumer.ErrChanged):
 			writeProblem(w, 409, "purchase_changed", e.Error())
-		default:
+		case errors.Is(e, consumer.ErrRecorded), errors.Is(e, consumer.ErrUnavailable):
 			writeProblem(w, 409, "purchase_action_unconfirmed", e.Error())
+		default:
+			s.logger.Error("consumer purchase action failed", "sale_id", id, "action", in.Action, "request_id", requestIDFromContext(r.Context()), "error", e)
+			writeProblem(w, 409, "purchase_action_unconfirmed", "We could not confirm this change was saved. Refresh the purchase before trying again.")
 		}
 		return
 	}

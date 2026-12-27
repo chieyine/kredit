@@ -122,7 +122,7 @@ func TestNativeLookupPermissionsConsentAndEvidence(t *testing.T) {
 	}
 
 	docs := documents.NewPostgresStore(app, documents.NewMemoryObjectStore())
-	doc, err := docs.Add(ctx, "", user, "identity_"+business.ProviderID, "authority.pdf", "application/pdf", "identity_evidence", 3, bytes.NewReader([]byte("pdf")))
+	doc, err := docs.Add(ctx, "", user, "identity_"+business.ProviderID, "authority.pdf", "application/pdf", "identity_evidence", 8, bytes.NewReader([]byte("%PDF-1.7")))
 	if err != nil {
 		t.Fatal("identity evidence upload", err)
 	}

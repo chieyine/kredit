@@ -99,8 +99,8 @@ func (r *Router) ReadForBuyer(ctx context.Context, user string) ([]Mandate, erro
 func (r *Router) ResolveTradeLineMandate(ctx context.Context, id, user, business, org string) (Mandate, error) {
 	return NewPostgresProvider(r.pool, r.Name()).ResolveTradeLineMandate(ctx, id, user, business, org)
 }
-func (r *Router) ListAuthorizationAttempts(ctx context.Context, actor string) ([]AuthorizationAttempt, error) {
-	return NewPostgresProvider(r.pool, r.Name()).ListAuthorizationAttempts(ctx, actor)
+func (r *Router) ListAuthorizationAttempts(ctx context.Context, actor string, after AttemptCursor) ([]AuthorizationAttempt, error) {
+	return NewPostgresProvider(r.pool, r.Name()).ListAuthorizationAttempts(ctx, actor, after)
 }
 func (r *Router) ResolveAuthorizationAttempt(ctx context.Context, actor, id, action, reference, reason string) error {
 	tx, err := r.pool.Begin(ctx)

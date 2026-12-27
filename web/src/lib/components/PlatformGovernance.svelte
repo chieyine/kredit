@@ -21,13 +21,29 @@
 	} = $props();
 	let governanceIntent: MutationIntent | null = null,
 		transferIntent: MutationIntent | null = null;
+	/** Shown inside the open dialog only, never mixed with the page's own errors. */
+	let dialogError = $state('');
+	/** The change is already saved, so a failed refresh must not read as a failed change. */
+	async function refreshAfter(done: string) {
+		message = done;
+		try {
+			await onchanged();
+		} catch {
+			message = `${done} The page could not refresh. Reload it to confirm.`;
+		}
+	}
 	let governanceModal = $state(false),
 		govReason = $state('');
 	let newGovMode: 'solo_owner' | 'delegated_team' = $state('solo_owner');
 	async function submitGovernanceChange() {
 		if (busy) return;
+		if (govReason.trim().length < 8) {
+			dialogError = 'Say why, in at least 8 characters.';
+			return;
+		}
 		busy = true;
 		error = '';
+		dialogError = '';
 		message = '';
 		try {
 			governanceIntent ??= new MutationIntent('platform-governance', '/api/v1/ops/governance');
@@ -42,15 +58,15 @@
 					return gov;
 				}
 			);
-			message =
-				newGovMode === 'solo_owner'
-					? 'You can now approve your own changes.'
-					: 'Changes now need a second administrator.';
 			governanceModal = false;
 			govReason = '';
-			await onchanged();
+			await refreshAfter(
+				newGovMode === 'solo_owner'
+					? 'You can now approve your own changes.'
+					: 'Changes now need a second administrator.'
+			);
 		} catch (e) {
-			error = errorMessage(e, 'That change was not saved.');
+			dialogError = errorMessage(e, 'That change was not saved.');
 		} finally {
 			busy = false;
 		}
@@ -64,8 +80,13 @@
 	async function submitTransferOwnership() {
 		if (busy) return;
 		const targetUserId = transferTargetUserId.trim().toLowerCase();
+		if (!targetUserId || !transferConfirmed || transferReason.trim().length < 8) {
+			dialogError = 'Enter who takes over, say why in at least 8 characters, and tick the box.';
+			return;
+		}
 		busy = true;
 		error = '';
+		dialogError = '';
 		message = '';
 		try {
 			transferIntent ??= new MutationIntent('platform-transfer', '/api/v1/ops/ownership/transfer');
@@ -82,14 +103,13 @@
 					return result;
 				}
 			);
-			message = 'Ownership handed over.';
 			transferModal = false;
 			transferTargetUserId = '';
 			transferReason = '';
 			transferConfirmed = false;
-			await onchanged();
+			await refreshAfter('Ownership handed over.');
 		} catch (e) {
-			error = errorMessage(e, 'Ownership was not handed over.');
+			dialogError = errorMessage(e, 'Ownership was not handed over.');
 		} finally {
 			busy = false;
 		}
@@ -114,6 +134,7 @@
 			onclick={() => {
 				if (!governance) return;
 				newGovMode = governance.mode;
+				dialogError = '';
 				governanceModal = true;
 				govReason = '';
 			}}>Change this</button
@@ -123,6 +144,7 @@
 			disabled={busy}
 			onclick={() => {
 				transferModal = true;
+				dialogError = '';
 				transferReason = '';
 				transferConfirmed = false;
 				transferTargetUserId = '';
@@ -182,7 +204,7 @@
 					></textarea>
 				</div>
 
-				{#if error}<p role="alert" class="error">{error}</p>{/if}
+				{#if dialogError}<p role="alert" class="error">{dialogError}</p>{/if}
 				<div class="modal-actions">
 					<button type="button" class="cancel-btn" onclick={() => (governanceModal = false)} disabled={busy}
 						>Cancel</button
@@ -245,7 +267,7 @@
 					</label>
 				</div>
 
-				{#if error}<p role="alert" class="error">{error}</p>{/if}
+				{#if dialogError}<p role="alert" class="error">{dialogError}</p>{/if}
 				<div class="modal-actions">
 					<button type="button" class="cancel-btn" onclick={() => (transferModal = false)} disabled={busy}
 						>Cancel</button

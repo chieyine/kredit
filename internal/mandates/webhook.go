@@ -50,6 +50,12 @@ func (p *WebhookProvider) CreateAuthorizationSession(ctx context.Context, input 
 	if err == nil {
 		err = validateConnectorMandate(result, "")
 	}
+	if err == nil && (result.AmountCeiling <= 0 || result.AmountCeiling > input.AmountCeiling) {
+		err = errors.New("mandate connector returned a limit outside the requested permission")
+	}
+	if err == nil && input.Reference != "" && result.Reference != "" && result.Reference != input.Reference {
+		err = errors.New("mandate connector answered for a different request")
+	}
 	return result, err
 }
 func (p *WebhookProvider) GetMandate(ctx context.Context, id string) (Mandate, error) {
@@ -91,6 +97,11 @@ func (p *WebhookProvider) RestoreAuthorization(ctx context.Context, id string) (
 	result.Status = Status(strings.ToUpper(string(result.Status)))
 	if err == nil {
 		err = validateConnectorMandate(result, "")
+	}
+	// Restoring gives a new permission. The old identity stays terminal, and a
+	// permission without its own limit cannot back a debit.
+	if err == nil && (result.ProviderID == id || result.AmountCeiling <= 0) {
+		err = errors.New("mandate connector did not return a new permission with its own limit")
 	}
 	return result, err
 }

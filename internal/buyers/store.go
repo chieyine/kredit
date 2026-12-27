@@ -175,6 +175,8 @@ type invitationRecord struct {
 	tokenHash      string
 	lookupAttempts int
 	lookupWindow   time.Time
+	// Kept so the invitation list matches the database store.
+	sourceReference, acceptedBusinessID string
 }
 
 type Store struct {
@@ -218,11 +220,14 @@ type Service interface {
 	Accept(context.Context, string, string, AcceptInput) (Portal, error)
 	Portal(string) (Portal, error)
 	ReadPortal(context.Context, string) (Portal, error)
-	ListCustomers(string) []Customer
+	ReadCustomers(ctx context.Context, actorUserID, organizationID string) ([]Customer, error)
 	AddBankAccountReference(string, string, string, BankAccountReference) (BankAccountReference, error)
 }
 
-func (s *Store) ListCustomers(organizationID string) []Customer {
+func (s *Store) ReadCustomers(ctx context.Context, _, organizationID string) ([]Customer, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := []Customer{}
@@ -240,7 +245,7 @@ func (s *Store) ListCustomers(organizationID string) []Customer {
 			}
 		}
 	}
-	return result
+	return result, nil
 }
 
 var _ Service = (*Store)(nil)
@@ -311,7 +316,7 @@ func (s *Store) CreateInvitation(ctx context.Context, actorUserID, organizationI
 	}
 	now := s.now()
 	invitation := Invitation{ID: s.newID(), OrganizationID: organizationID, TargetType: input.TargetType, ProposedLegalName: strings.TrimSpace(input.LegalName), ProposedTradingName: strings.TrimSpace(input.TradingName), ProposedBusinessType: strings.TrimSpace(input.BusinessType), ProposedAddress: strings.TrimSpace(input.BusinessAddress), ProposedIndustry: strings.TrimSpace(input.Industry), Status: "pending", ExpiresAt: now.Add(7 * 24 * time.Hour), CreatedAt: now}
-	record := &invitationRecord{Invitation: invitation, targetValue: normalizeTarget(input.Target), tokenHash: s.hashToken(rawToken)}
+	record := &invitationRecord{sourceReference: input.SourceReference, Invitation: invitation, targetValue: normalizeTarget(input.Target), tokenHash: s.hashToken(rawToken)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := organizationID + ":" + input.SourceReference
@@ -479,6 +484,7 @@ func (s *Store) Accept(ctx context.Context, rawToken, userID string, input Accep
 	record.Invitation.Status = "accepted"
 	record.Invitation.AcceptedAt = s.now()
 	record.Invitation.AcceptedByUserID = userID
+	record.acceptedBusinessID = business.ID
 	s.addConsentLocked(userID, "buyer_portal", input.TermsVersion)
 	s.addConsentLocked(userID, "identity_verification", input.IdentityNoticeVersion)
 	s.addConsentLocked(userID, "privacy_notice", input.PrivacyVersion)
@@ -671,7 +677,7 @@ func randomToken() (string, error) {
 func randomID() string {
 	token, err := randomToken()
 	if err != nil {
-		return hex.EncodeToString([]byte(time.Now().String()))[:32]
+		panic("crypto/rand unavailable: " + err.Error())
 	}
 	return token[:32]
 }

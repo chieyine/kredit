@@ -91,7 +91,7 @@ func TestRecoveryAndPrivacyThroughRestrictedLogin(t *testing.T) {
 	if _, err = admin.Exec(ctx, `UPDATE app.account_recovery_requests SET delivery_state='sending',reviewed_at=now()-interval '6 minutes' WHERE id=$1::uuid`, id); err != nil {
 		t.Fatal(err)
 	}
-	waiting, err := s.ListRecoveries(db.WithTenantContext(ctx, reviewer, ""), RecoveryPendingReview)
+	waiting, _, err := s.ListRecoveries(db.WithTenantContext(ctx, reviewer, ""), RecoveryPendingReview, "")
 	if err != nil || !slices.ContainsFunc(waiting, func(r RecoveryRequest) bool { return r.ID == id }) {
 		t.Fatalf("an undelivered approval disappeared: %v", err)
 	}
@@ -120,6 +120,13 @@ func TestRecoveryAndPrivacyThroughRestrictedLogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var supportCase string
+	if err = admin.QueryRow(ctx, `INSERT INTO app.support_cases(subject_type,subject_id,opened_by,state) VALUES('account',$1::text,$1::uuid,'OPEN') RETURNING id::text`, user).Scan(&supportCase); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = admin.Exec(ctx, `INSERT INTO app.support_case_events(case_id,actor_id,action,note) VALUES($1::uuid,$2::uuid,'opened','My own words'),($1::uuid,$3::uuid,'note','Private staff suspicion')`, supportCase, user, reviewer); err != nil {
+		t.Fatal(err)
+	}
 	privacy, err = s.CompletePrivacy(ctx, privacy.ID, reviewer, second, privacy.Version)
 	if err != nil {
 		t.Fatal(err)
@@ -128,19 +135,26 @@ func TestRecoveryAndPrivacyThroughRestrictedLogin(t *testing.T) {
 	if err != nil || !strings.Contains(string(payload), user+"@isolated-recovery.test") {
 		t.Fatalf("subject export: %v", err)
 	}
+	if !strings.Contains(string(payload), "My own words") || strings.Contains(string(payload), "Private staff suspicion") || !strings.Contains(string(payload), "other_note_withheld") {
+		t.Fatal("the export must hold the person's own notes and only mention that staff notes exist")
+	}
+	var completedBy string
+	if err = admin.QueryRow(ctx, `SELECT actor_user_id::text FROM app.audit_events WHERE resource_type='privacy_requests' AND resource_id=$1 ORDER BY occurred_at DESC,id DESC LIMIT 1`, privacy.ID).Scan(&completedBy); err != nil || completedBy != second {
+		t.Fatalf("completion was attributed to %s: %v", completedBy, err)
+	}
 	if _, err = s.PrivacyExport(ctx, privacy.ID, second); err == nil {
 		t.Fatal("another subject read private export")
 	}
 	if _, err = s.CreatePrivacyRequest(ctx, user, "", "ACCESS", "Pending synthetic review"); err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := s.ListPrivacyReview(db.WithTenantContext(ctx, second, "")); err != nil || len(rows) == 0 {
+	if rows, _, err := s.ListPrivacyReview(db.WithTenantContext(ctx, second, ""), ""); err != nil || len(rows) == 0 {
 		t.Fatalf("active reviewer cannot read: %v", err)
 	}
 	if _, err = admin.Exec(ctx, `UPDATE app.platform_role_assignments SET revoked_at=now() WHERE user_id=$1::uuid`, second); err != nil {
 		t.Fatal(err)
 	}
-	if rows, err := s.ListPrivacyReview(db.WithTenantContext(ctx, second, "")); err != nil || len(rows) != 0 {
+	if rows, _, err := s.ListPrivacyReview(db.WithTenantContext(ctx, second, ""), ""); err != nil || len(rows) != 0 {
 		t.Fatalf("revoked reviewer retained access: %d %v", len(rows), err)
 	}
 }

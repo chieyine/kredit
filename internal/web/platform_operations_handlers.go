@@ -18,6 +18,7 @@ import (
 	"kredit/internal/disputes"
 	"kredit/internal/ledger"
 	"kredit/internal/notifications"
+	"kredit/internal/platform/logging"
 	"kredit/internal/platformops"
 	"kredit/internal/reports"
 	"kredit/internal/support"
@@ -216,6 +217,10 @@ func (s *Server) executeOperationsCommand(w http.ResponseWriter, r *http.Request
 		writeProblem(w, http.StatusConflict, "operations_command_unconfirmed", "We could not verify this command's saved result. Retry with the same request details.")
 		return
 	} else if found {
+		if previous.State == "REJECTED" {
+			writeProblem(w, http.StatusConflict, "operations_command_not_sent", "Nothing was sent to the bank for this request. Review the collection and submit a new request if it is still needed.")
+			return
+		}
 		if previous.State != "APPLIED" {
 			writeProblem(w, http.StatusServiceUnavailable, "operations_command_unconfirmed", "This bank operation is already recorded and its outcome needs review. Check collection history and reconcile the provider result; it will not be submitted again.")
 			return
@@ -229,8 +234,15 @@ func (s *Server) executeOperationsCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 	in.PreflightVersion = preflight.CurrentVersion
+	var recorded platformops.Command
 	if platformops.ExternalCommand(in.Type) {
-		_, claimed, err := s.runtime.PlatformOps.BeginExternalCommand(r.Context(), user.ID, in)
+		var claimed bool
+		var err error
+		recorded, claimed, err = s.runtime.PlatformOps.BeginExternalCommand(r.Context(), user.ID, in)
+		if errors.Is(err, platformops.ErrOperationUnfinished) {
+			writeProblem(w, http.StatusConflict, "operations_command_unfinished", "The same operation was started on this collection within the last five minutes and has not reported a result. Check the collection history, then try again.")
+			return
+		}
 		if err != nil || !claimed {
 			writeProblem(w, http.StatusServiceUnavailable, "operations_command_unconfirmed", "This operation could not be claimed safely. Check collection history and reconcile any pending result before another attempt.")
 			return
@@ -252,7 +264,15 @@ func (s *Server) executeOperationsCommand(w http.ResponseWriter, r *http.Request
 		external, err = s.runtime.Collections.Cancel(r.Context(), in.TargetID)
 	}
 	if err != nil {
-		s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: in.OrganizationID, Action: "operations.command.failed", ResourceType: in.TargetType, ResourceID: in.TargetID, Outcome: "failure", Severity: "high", RequestID: in.CorrelationID, Metadata: map[string]string{"command_type": in.Type, "reason": in.Reason}})
+		s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: recorded.OrganizationID, Action: "operations.command.failed", ResourceType: in.TargetType, ResourceID: in.TargetID, Outcome: "failure", Severity: "high", RequestID: in.CorrelationID, Metadata: map[string]string{"command_type": in.Type, "reason": in.Reason}})
+		if errors.Is(err, collections.ErrNothingSent) {
+			reason := strings.TrimPrefix(logging.SafeError(err), collections.ErrNothingSent.Error()+": ")
+			if _, closeErr := s.runtime.PlatformOps.RejectExternalCommand(context.WithoutCancel(r.Context()), user.ID, in, reason); closeErr != nil {
+				s.logger.Error("a refused bank operation could not be closed", "target_id", in.TargetID, "error", closeErr)
+			}
+			writeProblem(w, http.StatusConflict, "operations_command_not_sent", "This request was refused before anything was sent to the bank. Reason: "+reason)
+			return
+		}
 		writeProblem(w, http.StatusServiceUnavailable, "operations_command_unconfirmed", "The bank operation did not return a confirmed result. Its intent is saved; check collection history before taking another action.")
 		return
 	}
@@ -283,7 +303,7 @@ func (s *Server) executeOperationsCommand(w http.ResponseWriter, r *http.Request
 		writeProblem(w, status, "operations_command_failed", err.Error())
 		return
 	}
-	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: in.OrganizationID, Action: "operations.command.applied", ResourceType: in.TargetType, ResourceID: in.TargetID, Outcome: "success", Severity: "high", RequestID: in.CorrelationID, Metadata: map[string]string{"command_id": command.ID, "command_type": in.Type, "reason": in.Reason}})
+	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, OrganizationID: command.OrganizationID, Action: "operations.command.applied", ResourceType: in.TargetType, ResourceID: in.TargetID, Outcome: "success", Severity: "high", RequestID: in.CorrelationID, Metadata: map[string]string{"command_id": command.ID, "command_type": in.Type, "reason": in.Reason}})
 	s.notifyOperationsTarget(r, user.ID, in, command)
 	writeJSON(w, http.StatusOK, map[string]any{"command": command})
 }
@@ -339,7 +359,7 @@ func (s *Server) notifyOperationsTarget(r *http.Request, actorID string, in plat
 		return
 	}
 	for _, recipient := range recipients {
-		_, _ = s.runtime.EmitNotification(r.Context(), notifications.Event{ID: "operations:" + command.ID + ":" + recipient.ID, Type: "OperationsControlApplied", RecipientID: recipient.ID, Email: recipient.Email, Phone: recipient.Phone, OrganizationID: in.OrganizationID, Priority: notifications.PriorityCritical, Reference: fmt.Sprintf("%s (%s)", in.Type, command.ID), NextAction: "Review this protected account or organization change and contact support if unexpected.", SecurePath: "/workspace/settings"})
+		_, _ = s.runtime.EmitNotification(r.Context(), notifications.Event{ID: "operations:" + command.ID + ":" + recipient.ID, Type: "OperationsControlApplied", RecipientID: recipient.ID, Email: recipient.Email, Phone: recipient.Phone, OrganizationID: command.OrganizationID, Priority: notifications.PriorityCritical, Reference: fmt.Sprintf("%s (%s)", in.Type, command.ID), NextAction: "Review this protected account or organization change and contact support if unexpected.", SecurePath: "/workspace/settings"})
 	}
 }
 
@@ -457,7 +477,7 @@ func (s *Server) transitionOperationsCase(w http.ResponseWriter, r *http.Request
 	if !decodeJSONRequest(w, r, &input) {
 		return
 	}
-	item, event, err := s.runtime.Support.TransitionContext(r.Context(), r.PathValue("caseID"), user.ID, support.State(strings.ToUpper(strings.TrimSpace(input.State))), strings.TrimSpace(input.Note))
+	item, event, err := s.runtime.Support.TransitionContext(r.Context(), r.PathValue("caseID"), support.AnyOrganization, user.ID, support.State(strings.ToUpper(strings.TrimSpace(input.State))), strings.TrimSpace(input.Note))
 	if err != nil {
 		writeProblem(w, http.StatusConflict, "case_transition_failed", err.Error())
 		return
@@ -633,7 +653,7 @@ func (s *Server) operationsCase(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	item, timeline, err := s.runtime.Support.Read(r.Context(), id)
+	item, timeline, err := s.runtime.Support.Read(r.Context(), id, support.AnyOrganization)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeProblem(w, http.StatusNotFound, "case_not_found", "support case was not found")

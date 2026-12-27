@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -172,6 +173,46 @@ func ReverseSplitTx(ctx context.Context, tx pgx.Tx, payment string, at time.Time
 	}
 	_, err = splitFeeLedger().PostSplitFeeTx(ctx, tx, payment, total, true, at)
 	return err
+}
+
+// RefundCollectionFeeTx closes the collection fee of a reversed payment and
+// returns the amount still charged for it, for the caller to reverse in the
+// journal. When the fee is already on a bill, the bill keeps the money received
+// for it as a credit balance, which RecordReceipt pays back against bank
+// evidence. The caller owns the transaction and holds the obligation lock.
+func RefundCollectionFeeTx(ctx context.Context, tx pgx.Tx, payment, actor string, at time.Time) (ledger.Money, error) {
+	var fee, org, state, invoice, billed string
+	var remaining ledger.Money
+	if err := tx.QueryRow(ctx, `SELECT f.id::text,f.supplier_organization_id::text,COALESCE(l.invoice_id::text,'') FROM app.fees f LEFT JOIN app.fee_invoice_lines l ON l.fee_id=f.id WHERE f.payment_id=$1::uuid AND f.fee_type='collection'`, payment).Scan(&fee, &org, &invoice); err != nil {
+		return 0, fmt.Errorf("read the collection fee: %w", err)
+	}
+	if invoice != "" {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "fee-invoice:"+invoice); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.QueryRow(ctx, `SELECT state,amount_kobo-waived_kobo FROM app.fees WHERE id=$1::uuid FOR UPDATE`, fee).Scan(&state, &remaining); err != nil {
+		return 0, err
+	}
+	if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT invoice_id::text FROM app.fee_invoice_lines WHERE fee_id=$1::uuid),'')`, fee).Scan(&billed); err != nil {
+		return 0, err
+	}
+	if billed != invoice {
+		return 0, errors.New("this fee was billed a moment ago; try again")
+	}
+	if state == "refunded" {
+		return 0, errors.New("the collection fee for this payment was already refunded")
+	}
+	if _, err := tx.Exec(ctx, `UPDATE app.fees SET state='refunded' WHERE id=$1::uuid`, fee); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.collection_fee.refunded','fee',$3,'success','high',jsonb_build_object('payment_id',$4::text,'invoice_id',$5::text,'previous_state',$6::text,'amount_kobo',$7::bigint))`, actor, org, fee, payment, invoice, state, int64(remaining)); err != nil {
+		return 0, err
+	}
+	if invoice == "" {
+		return remaining, nil
+	}
+	return remaining, settleFeeStates(ctx, tx, org, invoice, at)
 }
 
 // splitFeeLedger posts split-fee journals through the caller's transaction.

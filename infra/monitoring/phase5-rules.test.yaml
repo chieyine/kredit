@@ -9,17 +9,17 @@ tests:
       - eval_time: 6m
         alertname: KreditFinancialTelemetryMissing
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "Required financial monitoring signals are missing"}
       - eval_time: 3m
         alertname: KreditAPIUnavailable
         exp_alerts:
-          - exp_labels: {severity: critical, job: kredit-api}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "Kredit API or its scrape target is unavailable"}
   - name: unknown collection alerts immediately and clears after recovery
     interval: 1m
     input_series:
-      - series: kredit_collection_unknown_states
+      - series: 'kredit_collection_unknown_states{job="kredit-api",environment="production"}'
         values: '0 1 1 0 0'
     alert_rule_test:
       - eval_time: 0m
@@ -28,7 +28,7 @@ tests:
       - eval_time: 1m
         alertname: KreditCollectionUnknownState
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "A collection outcome is unknown; reconcile before retrying"}
       - eval_time: 3m
         alertname: KreditCollectionUnknownState
@@ -36,20 +36,20 @@ tests:
   - name: imbalance and negative balances are immediate
     interval: 1m
     input_series:
-      - series: kredit_ledger_discrepancies
+      - series: 'kredit_ledger_discrepancies{job="kredit-api",environment="production"}'
         values: '1 1 0'
-      - series: kredit_negative_outstanding_balances
+      - series: 'kredit_negative_outstanding_balances{job="kredit-api",environment="production"}'
         values: '1 1 0'
     alert_rule_test:
       - eval_time: 0m
         alertname: KreditLedgerReconciliationFailure
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "Ledger reconciliation failed; investigate before further financial writes"}
       - eval_time: 0m
         alertname: KreditNegativeOutstandingBalance
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "A negative outstanding balance requires immediate investigation"}
       - eval_time: 2m
         alertname: KreditLedgerReconciliationFailure
@@ -57,9 +57,9 @@ tests:
   - name: backlog respects the hold period
     interval: 1m
     input_series:
-      - series: kredit_provider_webhook_oldest_unprocessed_seconds
+      - series: 'kredit_provider_webhook_oldest_unprocessed_seconds{job="kredit-api",environment="production"}'
         values: '301+0x7'
-      - series: kredit_collection_oldest_unresolved_seconds
+      - series: 'kredit_collection_oldest_unresolved_seconds{job="kredit-api",environment="production"}'
         values: '901+0x7'
     alert_rule_test:
       - eval_time: 4m
@@ -68,19 +68,19 @@ tests:
       - eval_time: 6m
         alertname: KreditProviderWebhookBacklog
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "Provider webhook processing is delayed"}
       - eval_time: 6m
         alertname: KreditCollectionReconciliationStale
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "An unresolved collection is older than fifteen minutes"}
   - name: queue and discarded jobs
     interval: 1m
     input_series:
-      - series: kredit_river_pending_jobs
+      - series: 'kredit_river_pending_jobs{job="kredit-api",environment="production"}'
         values: '51+0x12'
-      - series: kredit_river_discarded_jobs
+      - series: 'kredit_river_discarded_jobs{job="kredit-api",environment="production"}'
         values: '1+0x12'
     alert_rule_test:
       - eval_time: 9m
@@ -89,46 +89,48 @@ tests:
       - eval_time: 11m
         alertname: KreditRiverQueueBacklogHigh
         exp_alerts:
-          - exp_labels: {severity: warning}
+          - exp_labels: {severity: warning, job: kredit-api, environment: production}
             exp_annotations: {summary: "More than fifty due background jobs remain queued"}
       - eval_time: 1m
         alertname: KreditRiverDeadLetters
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations: {summary: "A discarded background job requires an assigned operator"}
   - name: healthy complete financial telemetry
     interval: 1m
     input_series:
-      - {series: kredit_ledger_discrepancies, values: '0+0x12'}
-      - {series: kredit_balance_discrepancies, values: '0+0x12'}
-      - {series: kredit_schedule_discrepancies, values: '0+0x12'}
-      - {series: kredit_collection_payment_discrepancies, values: '0+0x12'}
-      - {series: kredit_settlement_discrepancies, values: '0+0x12'}
-      - {series: kredit_provider_webhook_oldest_unprocessed_seconds, values: '0+0x12'}
-      - {series: kredit_collection_unknown_states, values: '0+0x12'}
-      - {series: kredit_notification_dead_letters, values: '0+0x12'}
-      - {series: kredit_outbox_delivery_failures, values: '0+0x12'}
-      - {series: kredit_collection_oldest_unresolved_seconds, values: '0+0x12'}
-      - {series: kredit_river_pending_jobs, values: '0+0x12'}
-      - {series: kredit_river_discarded_jobs, values: '0+0x12'}
-      - {series: kredit_active_obligations, values: '40+0x12'}
-      - {series: kredit_negative_outstanding_balances, values: '0+0x12'}
-      - {series: kredit_financial_reviews_open, values: '0+0x12'}
-      - {series: kredit_financial_reviews_unassigned, values: '0+0x12'}
-      - {series: kredit_financial_review_oldest_open_seconds, values: '0+0x12'}
-      - {series: kredit_drawdown_receipt_issues_open, values: '0+0x12'}
-      - {series: kredit_drawdown_receipt_issue_oldest_open_seconds, values: '0+0x12'}
-      - {series: kredit_backup_last_success_timestamp_seconds, values: '1000+0x12'}
+      - {series: 'kredit_ledger_discrepancies{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_balance_discrepancies{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_schedule_discrepancies{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_collection_payment_discrepancies{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_settlement_discrepancies{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_provider_webhook_oldest_unprocessed_seconds{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_collection_unknown_states{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_notification_dead_letters{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_outbox_delivery_failures{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_collection_oldest_unresolved_seconds{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_river_pending_jobs{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_river_discarded_jobs{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_active_obligations{job="kredit-api",environment="production"}', values: '40+0x12'}
+      - {series: 'kredit_negative_outstanding_balances{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_financial_reviews_open{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_financial_reviews_unassigned{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_financial_review_oldest_open_seconds{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_drawdown_receipt_issues_open{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_drawdown_receipt_issue_oldest_open_seconds{job="kredit-api",environment="production"}', values: '0+0x12'}
+      - {series: 'kredit_backup_last_success_timestamp_seconds{job="kredit-api",environment="production"}', values: '1000+0x12'}
+      - {series: 'kredit_worker_heartbeat_age_seconds{job="kredit-api",environment="production"}', values: '10+0x12'}
     alert_rule_test:
       - {eval_time: 11m, alertname: KreditFinancialTelemetryMissing, exp_alerts: []}
       - {eval_time: 11m, alertname: KreditLedgerReconciliationFailure, exp_alerts: []}
       - {eval_time: 11m, alertname: KreditCollectionUnknownState, exp_alerts: []}
       - {eval_time: 11m, alertname: KreditFinancialProjectionMismatch, exp_alerts: []}
       - {eval_time: 11m, alertname: KreditRiverDeadLetters, exp_alerts: []}
+      - {eval_time: 11m, alertname: KreditWorkerUnavailable, exp_alerts: []}
   - name: a stopped backup schedule alerts
     interval: 1h
     input_series:
-      - series: kredit_backup_last_success_timestamp_seconds
+      - series: 'kredit_backup_last_success_timestamp_seconds{job="kredit-api",environment="production"}'
         values: '0x10'
     alert_rule_test:
       - eval_time: 8h
@@ -137,7 +139,53 @@ tests:
       - eval_time: 10h
         alertname: KreditBackupOverdue
         exp_alerts:
-          - exp_labels: {severity: critical}
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
             exp_annotations:
               summary: "No off-host database backup has succeeded in the last eight hours"
               description: "Run `systemctl status kredit-backup.service` and `journalctl -u kredit-backup.service` on the database host. See docs/runbooks/backup-restore.md."
+  - name: a stopped worker alerts and clears after it returns
+    interval: 1m
+    input_series:
+      - series: 'kredit_worker_heartbeat_age_seconds{job="kredit-api",environment="production"}'
+        values: '10 70 130 190 250 5 10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: KreditWorkerUnavailable
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: KreditWorkerUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
+            exp_annotations:
+              summary: "The background worker has stopped reporting"
+              description: "Collections, notices and reconciliation are not running. Check the worker container and its logs on the application host."
+      - eval_time: 6m
+        alertname: KreditWorkerUnavailable
+        exp_alerts: []
+  - name: a healthy staging system does not hide production
+    interval: 1m
+    input_series:
+      - {series: 'up{job="kredit-api",environment="staging"}', values: '1+0x12'}
+      - {series: 'kredit_http_requests_total{job="kredit-api",environment="staging"}', values: '0+6000x15'}
+      - {series: 'kredit_http_requests_total{job="kredit-api",environment="production"}', values: '0+60x15'}
+      - {series: 'kredit_http_responses_5xx{job="kredit-api",environment="production"}', values: '0+6x15'}
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: KreditAPIUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
+            exp_annotations: {summary: "Kredit API or its scrape target is unavailable"}
+      - eval_time: 15m
+        alertname: KreditHighServerErrorRate
+        exp_alerts:
+          - exp_labels: {severity: critical, job: kredit-api, environment: production}
+            exp_annotations: {summary: "API 5xx rate is above 1%"}
+  - name: latency clears when the percentile is no longer reported
+    interval: 1m
+    input_series:
+      - series: 'kredit_http_request_duration_milliseconds{quantile="0.95",job="kredit-api",environment="production"}'
+        values: '1500+0x5 stale _x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: KreditHighRequestLatency
+        exp_alerts: []

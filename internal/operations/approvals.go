@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"kredit/internal/audit"
 	"kredit/internal/businesspolicy"
 	"kredit/internal/db"
 	"kredit/internal/ledger"
@@ -158,6 +159,8 @@ func (s *PostgresStore) ProposeChange(ctx context.Context, actor string, in Chan
 	if _, err := uuid.Parse(in.ObligationID); err != nil {
 		return errors.New("a valid obligation is required")
 	}
+	// PostgreSQL keeps microseconds; compare a retry at the same precision.
+	in.ExpiresAt = in.ExpiresAt.Truncate(time.Microsecond)
 	in.Reason = strings.TrimSpace(in.Reason)
 	if len(in.Reason) < 8 || len(in.Reason) > 2000 {
 		return errors.New("provide a reason between 8 and 2000 characters")
@@ -170,8 +173,12 @@ func (s *PostgresStore) ProposeChange(ctx context.Context, actor string, in Chan
 	if err = adminRole(ctx, tx, actor, "platform_admin", "finance_operator", "platform_owner"); err != nil {
 		return err
 	}
-	before, org, buyer, err := financialSnapshot(ctx, tx, in.ObligationID, true)
-	if err != nil {
+	if err = db.SetTenantContext(ctx, tx); err != nil {
+		return err
+	}
+	// A retry is answered before the debt is read, because the debt may have been
+	// settled since. Copies of one proposal sent together wait for each other.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('admin-change:'||$1,0))`, in.ID); err != nil {
 		return err
 	}
 	var same bool
@@ -183,6 +190,10 @@ func (s *PostgresStore) ProposeChange(ctx context.Context, actor string, in Chan
 		return nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	before, org, buyer, err := financialSnapshot(ctx, tx, in.ObligationID, true)
+	if err != nil {
 		return err
 	}
 	var now time.Time
@@ -374,6 +385,9 @@ func (s *PostgresStore) DecideChange(ctx context.Context, id, actor, decision, r
 		if err != nil {
 			return err
 		}
+	}
+	if err = audit.RecordAttached(ctx, tx, nil); err != nil {
+		return err
 	}
 	if err = tx.Commit(ctx); err != nil {
 		return err

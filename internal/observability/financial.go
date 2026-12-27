@@ -21,16 +21,20 @@ var financialMetricNames = []string{
 	"drawdown_receipt_issues_open", "drawdown_receipt_issue_oldest_open_seconds",
 	"river_pending_jobs", "river_discarded_jobs", "active_obligations", "negative_outstanding_balances",
 	"backup_last_success_timestamp_seconds",
+	"worker_heartbeat_age_seconds",
 }
 
 // DurableFinancialMetrics returns platform-wide database aggregates, not process
 // counters or tenant-filtered guesses. Missing/invalid instrumentation is an
 // error, never a fabricated zero. The SQL function exposes no customer records.
+// A worker that never reported, or whose record was removed, counts as silent
+// since 1970. A worker that stopped normally ages from the moment it stopped.
 func DurableFinancialMetrics(ctx context.Context, pool *pgxpool.Pool) (string, error) {
 	if pool == nil {
 		return "", errors.New("financial monitoring database is unavailable")
 	}
-	rows, err := pool.Query(ctx, `SELECT metric,value FROM app.phase5_financial_metrics() UNION ALL SELECT metric,value FROM app.recovery_queue_metrics() UNION ALL SELECT metric,value FROM app.backup_metrics()`)
+	rows, err := pool.Query(ctx, `SELECT metric,value FROM app.phase5_financial_metrics() UNION ALL SELECT metric,value FROM app.recovery_queue_metrics() UNION ALL SELECT metric,value FROM app.backup_metrics()
+		UNION ALL SELECT 'worker_heartbeat_age_seconds',GREATEST(0,EXTRACT(epoch FROM clock_timestamp()-COALESCE((SELECT max(updated_at) FROM app.runtime_process_instances WHERE process='worker'),'epoch'::timestamptz)))::double precision`)
 	if err != nil {
 		return "", err
 	}

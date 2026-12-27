@@ -67,7 +67,7 @@ func (s *Server) previewBusinessPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := in.Values.ValidateDeployment(s.config); err != nil {
-		policyFailure(w, err)
+		policyFailure(w, businesspolicy.InvalidError{Cause: err})
 		return
 	}
 	current, err := s.runtime.BusinessPolicies.Read(r.Context())

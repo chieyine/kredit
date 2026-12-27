@@ -12,6 +12,7 @@ import (
 	"kredit/internal/access"
 	"kredit/internal/auth"
 	"kredit/internal/db"
+	"kredit/internal/platform/paging"
 	"maps"
 	"strings"
 	"sync"
@@ -224,6 +225,11 @@ func (s *Store) RequestRecovery(ctx context.Context, identifier, channel, finger
 	defer s.mu.Unlock()
 	key := hex.EncodeToString(s.digest(fingerprint))
 	cutoff := s.now().Add(-time.Hour)
+	for saved, times := range s.rate {
+		if len(times) == 0 || !times[len(times)-1].After(cutoff) {
+			delete(s.rate, saved)
+		}
+	}
 	kept := s.rate[key][:0]
 	for _, at := range s.rate[key] {
 		if at.After(cutoff) {
@@ -566,7 +572,13 @@ func (s *Store) CancelRecovery(ctx context.Context, requestID, userID string) er
 	return nil
 }
 
-func (s *Store) ListRecoveries(ctx context.Context, state string) ([]RecoveryRequest, error) {
+// ListRecoveries reads one page, open work first. The second result marks where
+// it ended; it is empty on the last page.
+func (s *Store) ListRecoveries(ctx context.Context, state, before string) ([]RecoveryRequest, string, error) {
+	after, err := paging.Parse(before)
+	if err != nil {
+		return nil, "", err
+	}
 	if s.pool == nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -576,11 +588,15 @@ func (s *Store) ListRecoveries(ctx context.Context, state string) ([]RecoveryReq
 				out = append(out, cloneRecovery(*r))
 			}
 		}
-		return out, nil
+		return out, "", nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id::text,target_user_id::text,state,requested_channel,risk_facts,independent_factor_count,COALESCE(reviewer_user_id::text,''),COALESCE(review_reason,''),cooling_off_until,expires_at,version,created_at FROM app.account_recovery_requests WHERE $1='' OR state=$1 OR ($1='PENDING_REVIEW' AND (state='COOLING_OFF' AND delivery_state='sending' AND reviewed_at<now()-interval '5 minutes')) ORDER BY created_at`, state)
+	query, args := "", []any{state, paging.Size}
+	if after != nil {
+		query, args = ` AND ((state IN ('COMPLETED','REJECTED','CANCELLED','EXPIRED')),created_at,id)>(NOT $3::boolean,$4::timestamptz,$5::uuid)`, append(args, after.First, after.At, after.ID)
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id::text,target_user_id::text,state,requested_channel,risk_facts,independent_factor_count,COALESCE(reviewer_user_id::text,''),COALESCE(review_reason,''),cooling_off_until,expires_at,version,created_at FROM app.account_recovery_requests WHERE ($1='' OR state=$1 OR ($1='PENDING_REVIEW' AND (state='COOLING_OFF' AND delivery_state='sending' AND reviewed_at<now()-interval '5 minutes')))`+query+` ORDER BY (state IN ('COMPLETED','REJECTED','CANCELLED','EXPIRED')),created_at,id LIMIT $2`, args...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	out := []RecoveryRequest{}
@@ -589,17 +605,23 @@ func (s *Store) ListRecoveries(ctx context.Context, state string) ([]RecoveryReq
 		var risk []byte
 		var cool *time.Time
 		if err = rows.Scan(&r.ID, &r.TargetUserID, &r.State, &r.RequestedChannel, &risk, &r.IndependentFactorCount, &r.ReviewerUserID, &r.ReviewReason, &cool, &r.ExpiresAt, &r.Version, &r.CreatedAt); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if err := json.Unmarshal(risk, &r.RiskFacts); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if cool != nil {
 			r.CoolingOffUntil = *cool
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	next := ""
+	if len(out) == paging.Size {
+		last := out[len(out)-1]
+		finished := last.State == "COMPLETED" || last.State == "REJECTED" || last.State == "CANCELLED" || last.State == "EXPIRED"
+		next = paging.Cursor{First: !finished, At: last.CreatedAt, ID: last.ID}.String()
+	}
+	return out, next, rows.Err()
 }
 
 func (s *Store) Recovery(ctx context.Context, id string) (RecoveryRequest, error) {
@@ -688,13 +710,20 @@ func (s *Store) CreatePrivacyRequest(ctx context.Context, userID, orgID, kind, d
 	return *r, nil
 }
 
-func (s *Store) ListPrivacyForUser(ctx context.Context, userID string) ([]PrivacyRequest, error) {
-	return s.listPrivacy(db.WithTenantContext(ctx, userID, ""), `requester_user_id=$1::uuid`, userID)
+// ListPrivacyForUser reads one page of a person's own requests, newest first.
+func (s *Store) ListPrivacyForUser(ctx context.Context, userID, before string) ([]PrivacyRequest, string, error) {
+	return s.listPrivacy(db.WithTenantContext(ctx, userID, ""), `requester_user_id=$2::uuid`, userID, before)
 }
-func (s *Store) ListPrivacyReview(ctx context.Context) ([]PrivacyRequest, error) {
-	return s.listPrivacy(ctx, `state IN ('IN_REVIEW','CLARIFICATION_REQUIRED','APPROVED','PARTIALLY_APPROVED','IN_PROGRESS')`, "")
+
+// ListPrivacyReview reads one page of open requests, nearest deadline first.
+func (s *Store) ListPrivacyReview(ctx context.Context, before string) ([]PrivacyRequest, string, error) {
+	return s.listPrivacy(ctx, `state IN ('IN_REVIEW','CLARIFICATION_REQUIRED','APPROVED','PARTIALLY_APPROVED','IN_PROGRESS')`, "", before)
 }
-func (s *Store) listPrivacy(ctx context.Context, where, arg string) ([]PrivacyRequest, error) {
+func (s *Store) listPrivacy(ctx context.Context, where, arg, before string) ([]PrivacyRequest, string, error) {
+	after, err := paging.Parse(before)
+	if err != nil {
+		return nil, "", err
+	}
 	if s.pool == nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -707,18 +736,21 @@ func (s *Store) listPrivacy(ctx context.Context, where, arg string) ([]PrivacyRe
 				out = append(out, *r)
 			}
 		}
-		return out, nil
+		return out, "", nil
 	}
-	q := `SELECT p.id::text,p.requester_user_id::text,COALESCE(p.organization_id::text,''),p.request_type,p.state,p.identity_verified_at,p.due_at,p.details,COALESCE(p.decision_reason,''),COALESCE(p.retention_outcome,''),p.legal_hold_applies,COALESCE(p.decided_by::text,''),COALESCE(p.second_approved_by::text,''),p.version,p.created_at,p.completed_at,COALESCE(p.completion_reason,''),COALESCE(e.object_reference,''),e.expires_at FROM app.privacy_requests p LEFT JOIN app.privacy_exports e ON e.request_id=p.id WHERE ` + where + ` ORDER BY p.created_at DESC`
-	var rows pgx.Rows
-	var err error
-	if arg == "" {
-		rows, err = s.pool.Query(ctx, q)
-	} else {
-		rows, err = s.pool.Query(ctx, q, arg)
+	// Reviewers must reach the requests nearest their legal deadline first.
+	args, order, follows := []any{paging.Size}, `p.due_at,p.id`, `(p.due_at,p.id)>`
+	if arg != "" {
+		args, order, follows = append(args, arg), `p.created_at DESC,p.id DESC`, `(p.created_at,p.id)<`
 	}
+	if after != nil {
+		where += fmt.Sprintf(` AND %s($%d::timestamptz,$%d::uuid)`, follows, len(args)+1, len(args)+2)
+		args = append(args, after.At, after.ID)
+	}
+	q := `SELECT p.id::text,p.requester_user_id::text,COALESCE(p.organization_id::text,''),p.request_type,p.state,p.identity_verified_at,p.due_at,p.details,COALESCE(p.decision_reason,''),COALESCE(p.retention_outcome,''),p.legal_hold_applies,COALESCE(p.decided_by::text,''),COALESCE(p.second_approved_by::text,''),p.version,p.created_at,p.completed_at,COALESCE(p.completion_reason,''),COALESCE(e.object_reference,''),e.expires_at FROM app.privacy_requests p LEFT JOIN app.privacy_exports e ON e.request_id=p.id WHERE ` + where + ` ORDER BY ` + order + ` LIMIT $1`
+	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer rows.Close()
 	out := []PrivacyRequest{}
@@ -726,7 +758,7 @@ func (s *Store) listPrivacy(ctx context.Context, where, arg string) ([]PrivacyRe
 		var r PrivacyRequest
 		var ident, completed, exportExpiry *time.Time
 		if err = rows.Scan(&r.ID, &r.RequesterUserID, &r.OrganizationID, &r.RequestType, &r.State, &ident, &r.DueAt, &r.Details, &r.DecisionReason, &r.RetentionOutcome, &r.LegalHoldApplies, &r.DecidedBy, &r.SecondApprovedBy, &r.Version, &r.CreatedAt, &completed, &r.CompletionReason, &r.ExportReference, &exportExpiry); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if ident != nil {
 			r.IdentityVerified = *ident
@@ -739,7 +771,16 @@ func (s *Store) listPrivacy(ctx context.Context, where, arg string) ([]PrivacyRe
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	next := ""
+	if len(out) == paging.Size {
+		last := out[len(out)-1]
+		at := last.DueAt
+		if arg != "" {
+			at = last.CreatedAt
+		}
+		next = paging.Cursor{At: at, ID: last.ID}.String()
+	}
+	return out, next, rows.Err()
 }
 
 func (s *Store) DecidePrivacy(ctx context.Context, id, reviewer, decision, reason string, version int64) (PrivacyRequest, error) {
@@ -917,7 +958,10 @@ func (s *Store) CompletePrivacyWithReason(ctx context.Context, id, reviewer, sec
 		if exportErr != nil {
 			return PrivacyRequest{}, exportErr
 		}
-
+		// What follows is the reviewer's own act, not the subject's.
+		if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, secondApprover); err != nil {
+			return PrivacyRequest{}, err
+		}
 		sum := sha256.Sum256(payload)
 		r.ExportReference = "privacy-export/" + id
 		r.ExportExpiresAt = s.now().Add(7 * 24 * time.Hour)

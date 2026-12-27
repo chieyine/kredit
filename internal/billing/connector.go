@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -44,18 +46,25 @@ func (c *Connector) call(ctx context.Context, method, path string, in, out any) 
 			return err
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, bytes.NewReader(b))
+	// A lookup is identified by its address. Proxies reject or drop a GET body.
+	var body io.Reader
+	if in != nil {
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.endpoint+path, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	res, err := c.client.Do(req)
 	if err != nil {
 		return errors.New("fee provider request is unconfirmed")
 	}
 	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode == http.StatusNotFound && method == http.MethodGet && strings.HasPrefix(res.Header.Get("Content-Type"), "application/") && strings.Contains(res.Header.Get("Content-Type"), "json") {
+	if res.StatusCode == http.StatusNotFound && method == http.MethodGet && isJSON(res.Header.Get("Content-Type")) {
 		return errFeeRecordMissing
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
@@ -67,6 +76,13 @@ func (c *Connector) call(ctx context.Context, method, path string, in, out any) 
 	}
 	return nil
 }
+func isJSON(header string) bool {
+	kind, _, err := mime.ParseMediaType(header) // lower-cases the type
+	return err == nil && (kind == "application/json" || (strings.HasPrefix(kind, "application/") && strings.HasSuffix(kind, "+json")))
+}
+
+var bvnPattern = regexp.MustCompile(`^[0-9]{11}$`)
+
 func (c *Connector) CreateFeeCustomer(ctx context.Context, in FeeCustomer) (string, error) {
 	var out struct {
 		ID string `json:"id"`
@@ -83,7 +99,7 @@ func (c *Connector) FeeCustomerIdentity(ctx context.Context, id string) (string,
 		BVN string `json:"bvn"`
 	}
 	err := c.call(ctx, "GET", "/fee-customers/"+url.PathEscape(id), nil, &out)
-	if err == nil && (out.ID != id || len(out.BVN) != 11) {
+	if err == nil && (out.ID != id || !bvnPattern.MatchString(out.BVN)) {
 		err = errors.New("customer identity not confirmed")
 	}
 	return out.BVN, err
@@ -112,7 +128,11 @@ func (c *Connector) debit(ctx context.Context, method, path string, in FeeDebitR
 		Reference string `json:"reference"`
 		Requested int64  `json:"requested_amount_kobo"`
 	}
-	err := c.call(ctx, method, path, in, &out)
+	var body any
+	if method != http.MethodGet {
+		body = in
+	}
+	err := c.call(ctx, method, path, body, &out)
 	if err == nil && (out.Reference != in.Reference || out.Mandate != in.Mandate || out.Requested != in.Amount) {
 		err = errors.New("fee debit identity mismatch")
 	}

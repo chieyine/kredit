@@ -94,7 +94,7 @@ func (s *Server) transitionSupportCase(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.requireCSRF(w, r) {
 		return
 	}
-	item, _, readErr := s.runtime.Support.Read(r.Context(), caseID)
+	item, _, readErr := s.runtime.Support.Read(r.Context(), caseID, organizationID)
 	if readErr != nil && !errors.Is(readErr, pgx.ErrNoRows) {
 		writeProblem(w, http.StatusServiceUnavailable, "support_case_unavailable", "The support case could not be loaded. Please try again.")
 		return
@@ -108,7 +108,7 @@ func (s *Server) transitionSupportCase(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	updated, event, err := s.runtime.Support.TransitionContext(r.Context(), caseID, user.ID, support.State(input.State), input.Note)
+	updated, event, err := s.runtime.Support.TransitionContext(r.Context(), caseID, organizationID, user.ID, support.State(input.State), input.Note)
 	if err != nil {
 		switch {
 		case errors.Is(err, support.ErrInvalidInput):

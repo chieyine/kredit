@@ -1,8 +1,17 @@
 <script lang="ts">
 	import { workspaceHref } from '$lib/workspace-navigation';
-	import { onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
+	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
 	import { page } from '$app/state';
-	import { checkedJSON, optionalNumber, optionalText, record, text, publicError } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		LatestRequest,
+		optionalNumber,
+		optionalText,
+		record,
+		text,
+		publicError
+	} from '$lib/api/reliable';
 	import { kobo } from '$lib/records';
 	import type { KoboValue } from '$lib/money';
 	import { MutationIntent } from '$lib/api/mutation';
@@ -20,6 +29,8 @@
 		result: { transfer: Transfer | null; authorization_url: string };
 	};
 	type Mandate = { id: string; status: string; amount_ceiling_kobo: KoboValue };
+	const account = getContext<AccountContext>(ACCOUNT_CONTEXT);
+	const reads = new LatestRequest();
 	const enrollmentStates = ['DRAFT', 'STARTED', 'CONFIRMED', 'CANCELLED'] as const;
 	let enrollment: Enrollment | null = $state(null),
 		mandate: Mandate | null = $state(null),
@@ -78,18 +89,23 @@
 				: []
 		};
 	}
-	async function load() {
+	/** True when the saved record was read. */
+	async function load(): Promise<boolean> {
+		const request = reads.begin();
 		busy = true;
 		error = '';
 		try {
-			const data = await checkedJSON(path, decode);
+			const data = await checkedJSON(path, decode, { signal: request.signal });
+			if (!request.current()) return false;
 			enrollment = data.enrollment;
 			mandate = data.mandate;
 			banks = data.banks;
+			return true;
 		} catch (cause) {
-			error = publicError(cause, 'your bank permission');
+			if (request.current()) error = publicError(cause, 'your bank permission');
+			return false;
 		} finally {
-			busy = false;
+			if (request.current()) busy = false;
 		}
 	}
 	async function submit(event: SubmitEvent) {
@@ -98,9 +114,14 @@
 		busy = true;
 		error = '';
 		try {
-			const data = await new MutationIntent(`bank-authorization-${enrollment?.version ?? 0}`, path).run(
+			// The server starts a bank permission once only, whatever the request key,
+			// so corrected details may go out after a failed attempt. The bank details
+			// are never kept in the browser, not even as a digest.
+			const data = await new MutationIntent(`bank-authorization:${account.userID}`, path).run(
 				{ name, email, phone, address, bank_code: bankCode, account_number: accountNumber, consent },
-				decode
+				decode,
+				'POST',
+				{ guardedByRecord: true, storedDetails: { version: enrollment?.version ?? 0 } }
 			);
 			enrollment = data.enrollment;
 			mandate = data.mandate;
@@ -109,8 +130,11 @@
 		} catch (cause) {
 			// Reload first: load() clears the message, which would hide why this failed.
 			const message = publicError(cause, 'your bank permission');
-			await load();
-			error = message;
+			const read = await load();
+			// The request did reach the bank: the saved record says so, not this error.
+			const started =
+				read && (mandate?.status === 'ACTIVE' || ['STARTED', 'CONFIRMED'].includes(enrollment?.state ?? ''));
+			if (!started) error = message;
 		} finally {
 			busy = false;
 		}
@@ -122,7 +146,7 @@
 				!u.username &&
 				!u.password &&
 				!u.port &&
-				(u.hostname === 'paylink.monnify.com' || u.hostname === 'sandbox.monnify.com')
+				(u.hostname === 'monnify.com' || u.hostname.endsWith('.monnify.com'))
 				? u.href
 				: null;
 		} catch {
@@ -131,6 +155,7 @@
 	}
 	onMount(() => {
 		void load();
+		return () => reads.cancel();
 	});
 </script>
 

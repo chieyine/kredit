@@ -42,6 +42,10 @@ const feeAuthSelect = `SELECT id::text,provider,state,customer_reference,mandate
 func scanFeeAuth(row pgx.Row) (SavedAuthorization, error) {
 	var a SavedAuthorization
 	err := row.Scan(&a.ID, &a.Provider, &a.State, &a.Customer, &a.Mandate, &a.URL, &a.Ceiling, &a.StartsAt, &a.EndsAt, &a.Approved)
+	// The bank's link is only for a permission still waiting for the customer.
+	if a.State != "mandate_pending" {
+		a.URL = ""
+	}
 	return a, err
 }
 func (s *FeeService) List(ctx context.Context, org, actor string) ([]SavedAuthorization, error) {
@@ -549,25 +553,24 @@ func feeDebitSelected(ctx context.Context, tx pgx.Tx, org, authorization string)
 // ErrDebitNotFound is the provider's own statement that it has no such debit.
 var ErrDebitNotFound = errors.New("the provider has no record of this fee debit")
 
-// debitNotReceivedAfter leaves time for a slow provider to register a debit.
-const debitNotReceivedAfter = 24 * time.Hour
-
-// savedDebit is what the provider is asked about.
+// savedDebit is what the provider is asked about. A debit is overdue after 24
+// hours, which leaves time for a slow provider to register it.
 type savedDebit struct {
-	Provider, Mandate, State string
-	Amount                   int64
-	Created                  time.Time
+	Provider, Mandate, State, Invoice string
+	Amount                            int64
+	// Overdue is measured on the database clock that recorded the debit.
+	Overdue bool
 }
 
 func (d savedDebit) same(o savedDebit) bool {
 	return d.Provider == o.Provider && d.Mandate == o.Mandate && d.State == o.State && d.Amount == o.Amount
 }
 
-const savedDebitSelect = `SELECT a.provider,a.mandate_reference,d.state,d.amount_kobo,d.created_at FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid`
+const savedDebitSelect = `SELECT a.provider,a.mandate_reference,d.state,d.invoice_id::text,d.amount_kobo,d.created_at<=now()-interval '24 hours' FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid`
 
 func scanSavedDebit(row pgx.Row) (savedDebit, error) {
 	var d savedDebit
-	err := row.Scan(&d.Provider, &d.Mandate, &d.State, &d.Amount, &d.Created)
+	err := row.Scan(&d.Provider, &d.Mandate, &d.State, &d.Invoice, &d.Amount, &d.Overdue)
 	return d, err
 }
 
@@ -601,7 +604,7 @@ func (s *FeeService) reconcile(ctx context.Context, org, actor, id string) error
 		return errors.New("original fee account is unavailable")
 	}
 	result, err := p.ReadFeeDebit(ctx, FeeDebitRequest{debit.Mandate, "fee-debit-" + id, debit.Amount})
-	if errors.Is(err, ErrDebitNotFound) && time.Since(debit.Created) >= debitNotReceivedAfter {
+	if errors.Is(err, ErrDebitNotFound) && debit.Overdue {
 		// The provider says, long after sending, that it never had this debit.
 		// The bill stays payable by bank transfer.
 		result, err = FeeDebitResult{State: "failed"}, nil
@@ -620,6 +623,9 @@ func (s *FeeService) reconcile(ctx context.Context, org, actor, id string) error
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err = lockInvoiceFees(ctx, tx, org, debit.Invoice); err != nil {
+		return err
+	}
 	current, err := scanSavedDebit(tx.QueryRow(ctx, savedDebitSelect+` FOR UPDATE OF d`, id, org))
 	if err != nil {
 		return err
@@ -636,6 +642,9 @@ func (s *FeeService) reconcile(ctx context.Context, org, actor, id string) error
 	}
 	if result.State == "succeeded" {
 		if _, err = ledger.NewPostgresStore(nil).PostFeeProviderDebitTx(ctx, tx, id, ledger.Money(debit.Amount), time.Now()); err != nil {
+			return err
+		}
+		if err = settleFeeStates(ctx, tx, org, debit.Invoice, time.Now()); err != nil {
 			return err
 		}
 	}

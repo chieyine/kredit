@@ -2,7 +2,18 @@
 	import { MutationIntent } from '$lib/api/mutation';
 	import { record, text } from '$lib/api/reliable';
 	import VerifyIdentity from '$lib/components/VerifyIdentity.svelte';
-	const intent = new MutationIntent('admin-controls', '/api/v1/ops/commands');
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- idempotency keys are never rendered
+	const intents = new Map<string, MutationIntent>();
+	/** One saved request per action and target, so an unconfirmed one never blocks an urgent action elsewhere. */
+	function intentFor(command: { command_type: string; target_type: string; target_id: string }) {
+		const key = [command.command_type, command.target_type, command.target_id].join(':');
+		let intent = intents.get(key);
+		if (!intent) {
+			intent = new MutationIntent(`admin-controls:${key}`, '/api/v1/ops/commands');
+			intents.set(key, intent);
+		}
+		return intent;
+	}
 	import { adminPost, commandPreview, lagosISO, type CommandPreview } from '$lib/admin-client';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -19,7 +30,8 @@
 	let preview: CommandPreview | null = $state(null),
 		message = $state(''),
 		ready = $state(false),
-		busy = $state(false);
+		busy = $state(false),
+		unconfirmed = $state(false);
 	onMount(() => {
 		targetType = page.url.searchParams.get('target_type') || targetType;
 		const suspended = page.url.searchParams.get('status') === 'suspended';
@@ -50,6 +62,7 @@
 		if (busy) return;
 		busy = true;
 		message = '';
+		unconfirmed = false;
 		try {
 			const candidate = payload();
 			const verified = commandPreview(await adminPost('/api/v1/ops/commands/preview', candidate));
@@ -75,19 +88,25 @@
 		const candidate = reviewed;
 		busy = true;
 		message = '';
+		unconfirmed = false;
 		try {
-			const data = await intent.run(candidate, (value) => {
-				const response = record(value),
-					command = record(response.command);
-				text(command.id);
-				if (
-					command.state !== 'APPLIED' ||
-					command.command_type !== candidate.command_type ||
-					command.target_id !== candidate.target_id
-				)
-					throw new Error('Result unavailable');
-				return { id: text(command.id) };
-			});
+			const data = await intentFor(candidate).run(
+				candidate,
+				(value) => {
+					const response = record(value),
+						command = record(response.command);
+					text(command.id);
+					if (
+						command.state !== 'APPLIED' ||
+						command.command_type !== candidate.command_type ||
+						command.target_id !== candidate.target_id
+					)
+						throw new Error('Result unavailable');
+					return { id: text(command.id) };
+				},
+				'POST',
+				{ settledCodes: ['operations_command_not_sent', 'operations_command_unfinished'] }
+			);
 			message = `Done. Reference ${data.id}`;
 			preview = null;
 			reviewed = null;
@@ -96,6 +115,7 @@
 				cause instanceof Error
 					? cause.message
 					: 'We have not confirmed the result. Check the record before applying this again.';
+			unconfirmed = intentFor(candidate).unresolved;
 		} finally {
 			busy = false;
 		}
@@ -164,7 +184,9 @@
 			<button type="submit" class="primary" disabled={busy}>{busy ? 'Checking…' : 'Preview impact'}</button>
 		</fieldset>
 	</form>
-	{#if message}<p aria-live="polite">{message}</p>{/if}
+	{#if message}<p aria-live="polite">{message}</p>{/if}{#if unconfirmed}<p>
+			Check whether it went through before you try again. <a href="/admin/audit">Open the audit trail</a>
+		</p>{/if}
 	{#if preview}<section>
 			<h2>Impact preview</h2>
 			<p>{preview.impact_preview.effect}</p>

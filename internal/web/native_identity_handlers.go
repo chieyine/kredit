@@ -17,16 +17,15 @@ func (s *Server) listNativeIdentity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	items := []identity.NativeCase{}
-	for _, provider := range identity.NativeAccounts(s.runtime.Identity) {
-		cases, err := provider.List(identity.WithActor(r.Context(), user.ID), review)
-		if err != nil {
-			writeProblem(w, 503, "verification_unavailable", "Saved verification checks could not be loaded.")
-			return
-		}
-		items = append(items, cases...)
+	items, next, err := identity.ListNativeCases(identity.WithActor(r.Context(), user.ID), identity.NativeAccounts(s.runtime.Identity), review, r.URL.Query().Get("before"))
+	if invalidPage(w, err) {
+		return
 	}
-	writeJSON(w, 200, map[string]any{"cases": items, "consent_version": identity.NativeConsentVersion})
+	if err != nil {
+		writeProblem(w, 503, "verification_unavailable", "Saved verification checks could not be loaded.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"cases": items, "next_before": next, "consent_version": identity.NativeConsentVersion})
 }
 func (s *Server) actNativeIdentity(w http.ResponseWriter, r *http.Request) {
 	session, user, ok := s.requireAuth(w, r)

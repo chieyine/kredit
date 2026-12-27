@@ -15,6 +15,17 @@ func TestPostgresProviderFailsClosedWithoutDatabase(t *testing.T) {
 	}
 }
 
+func TestRecoveryWithoutDatabaseIsUnavailable(t *testing.T) {
+	for _, p := range []*PostgresProvider{nil, {}} {
+		if _, err := p.ListAuthorizationAttempts(t.Context(), "operator", AttemptCursor{}); err == nil {
+			t.Fatal("listed attempts without a database")
+		}
+		if err := p.ResolveAuthorizationAttempt(t.Context(), "operator", "id", "not_created", "", "synthetic provider evidence"); err == nil {
+			t.Fatal("resolved an attempt without a database")
+		}
+	}
+}
+
 func TestMockMandateActivatesWithCeiling(t *testing.T) {
 	provider := NewMockProvider()
 	mandate, err := provider.CreateAuthorizationSession(context.Background(), AuthorizationInput{UserID: "user-1", BusinessID: "business-1", AmountCeiling: 120000000, Purpose: "one-time-credit"})

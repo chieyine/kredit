@@ -2,13 +2,16 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"kredit/internal/billing"
 	"kredit/internal/db"
+	"kredit/internal/ledger"
 	"kredit/internal/observability"
 	"kredit/internal/platform/logging"
 
@@ -33,6 +36,7 @@ const (
 	KindCollection      = "kredit.collection"
 	KindNotification    = "kredit.notification"
 	KindDocument        = "kredit.document"
+	KindVoiceNote       = "kredit.voice_note"
 
 	OpExpireReservations          = "expire_drawdown_reservations"
 	OpReconcileSupplierOnboarding = "reconcile_supplier_onboarding"
@@ -119,8 +123,26 @@ func (DocumentArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: QueueDocuments, MaxAttempts: 5, UniqueOpts: unfinishedOnly()}
 }
 
+// VoiceNoteArgs names an incoming voice note. It never holds the recording, its
+// text or a readable phone number.
+type VoiceNoteArgs struct {
+	MessageID string `json:"message_id" river:"unique"`
+	MediaID   string `json:"media_id"`
+	PhoneID   string `json:"phone_id"`
+	Sender    []byte `json:"sealed_sender"`
+}
+
+func (VoiceNoteArgs) Kind() string { return KindVoiceNote }
+func (VoiceNoteArgs) InsertOpts() river.InsertOpts {
+	// A finished job also counts, so a repeated webhook is answered once.
+	return river.InsertOpts{Queue: QueueNotifications, MaxAttempts: 4, UniqueOpts: river.UniqueOpts{ByArgs: true}}
+}
+
 type OperationHandler func(context.Context, string, string) error
 type CollectionHandler func(context.Context, CollectionArgs) error
+
+// VoiceNoteHandler is also told whether this is the last attempt.
+type VoiceNoteHandler func(context.Context, VoiceNoteArgs, bool) error
 
 type Handlers struct {
 	CleanupDocuments func(context.Context) error
@@ -129,6 +151,7 @@ type Handlers struct {
 	Collection       CollectionHandler
 	Notification     OperationHandler
 	Document         OperationHandler
+	VoiceNote        VoiceNoteHandler
 	Tracer           *observability.Tracer
 	Metrics          *observability.Store
 }
@@ -214,6 +237,8 @@ func (w *MaintenanceWorker) Work(ctx context.Context, job *river.Job[Maintenance
 				failed = append(failed, fmt.Errorf("activate eligible sales: %w", err))
 			}
 		}
+		// Only rows whose state really changes are written: this runs every
+		// minute over every open instalment.
 		_, err := w.Pool.Exec(ctx, `
 			UPDATE app.schedule_items
 			SET state = CASE
@@ -222,7 +247,12 @@ func (w *MaintenanceWorker) Work(ctx context.Context, job *river.Job[Maintenance
 				ELSE 'OVERDUE'
 			END
 			WHERE state NOT IN ('PAID','CANCELLED','PARTIALLY_PAID')
-			  AND allocated_kobo = 0`)
+			  AND allocated_kobo = 0
+			  AND state <> CASE
+				WHEN now() < due_at THEN 'OPEN'
+				WHEN now() < collection_at THEN 'IN_GRACE'
+				ELSE 'OVERDUE'
+			END`)
 		if err != nil {
 			failed = append(failed, fmt.Errorf("evaluate repayment schedules: %w", err))
 		}
@@ -253,32 +283,37 @@ func ExpireDrawdownReservations(ctx context.Context, pool *pgxpool.Pool) error {
 		return errors.New("maintenance worker database is not configured")
 	}
 	cursor := ""
+	var failed []error
 	for {
 		rows, err := pool.Query(ctx, `SELECT organization_id FROM app.drawdown_expiry_tenants($1,100)`, cursor)
 		if err != nil {
-			return err
+			return errors.Join(append(failed, err)...)
 		}
 		var organizations []string
 		for rows.Next() {
 			var id string
 			if err = rows.Scan(&id); err != nil {
 				rows.Close()
-				return err
+				return errors.Join(append(failed, err)...)
 			}
 			organizations = append(organizations, id)
 		}
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
-			return err
+			return errors.Join(append(failed, err)...)
 		}
 		if len(organizations) == 0 {
-			return nil
+			return errors.Join(failed...)
 		}
 		for _, organization := range organizations {
 			tenantCtx := db.WithTenantContext(ctx, "", organization)
+			// One business with a bad record must not hold back the others.
 			if err := expireTenantDrawdownReservations(tenantCtx, pool); err != nil {
-				return err
+				failed = append(failed, fmt.Errorf("business %s: %w", organization, err))
+			}
+			if ctx.Err() != nil {
+				return errors.Join(failed...)
 			}
 			cursor = organization
 		}
@@ -353,27 +388,20 @@ func (w *ReconciliationWorker) Work(ctx context.Context, job *river.Job[Reconcil
 	return reconcileLedger(ctx, w.Pool, w.Logger)
 }
 
-const reconciliationSQL = `SELECT t.id::text,COALESCE(sum(p.debit_kobo),0),COALESCE(sum(p.credit_kobo),0)
- FROM ledger.transactions t LEFT JOIN ledger.postings p ON p.transaction_id=t.id
- GROUP BY t.id HAVING count(p.id)=0 OR COALESCE(sum(p.debit_kobo),0)<>COALESCE(sum(p.credit_kobo),0)
- ORDER BY t.id`
+// NextRetry repeats a failed check at the scheduled pace. While one waits, new
+// requests join it, so a long backoff would leave the ledger unchecked.
+func (*ReconciliationWorker) NextRetry(*river.Job[ReconciliationArgs]) time.Time {
+	return time.Now().Add(5 * time.Minute)
+}
 
 func reconcileLedger(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
-	rows, err := pool.Query(ctx, reconciliationSQL)
+	report, err := ledger.Reconcile(ctx, pool)
 	if err != nil {
-		return fmt.Errorf("reconcile ledger: %w", err)
-	}
-	defer rows.Close()
-	if rows.Next() {
-		var transactionID string
-		var debits, credits int64
-		if err := rows.Scan(&transactionID, &debits, &credits); err != nil {
-			return err
-		}
-		return fmt.Errorf("ledger imbalance or missing postings transaction=%s debits=%d credits=%d", transactionID, debits, credits)
-	}
-	if err := rows.Err(); err != nil {
 		return err
+	}
+	if !report.Balanced() {
+		return fmt.Errorf("ledger imbalance or missing postings in %d transactions, debits=%s credits=%s, first: %s",
+			report.UnbalancedCount, report.DebitKobo, report.CreditKobo, strings.Join(report.UnbalancedIDs[:min(10, len(report.UnbalancedIDs))], ","))
 	}
 	if logger != nil {
 		logger.Info("financial reconciliation passed")
@@ -396,6 +424,9 @@ func (w *ProviderWebhookWorker) Work(ctx context.Context, job *river.Job[Provide
 	}
 	if !job.Args.SignatureValid {
 		return river.JobCancel(errors.New("provider webhook signature is invalid"))
+	}
+	if !json.Valid(job.Args.Payload) {
+		return river.JobCancel(errors.New("provider webhook payload is not valid JSON"))
 	}
 	tx, err := w.Pool.Begin(ctx)
 	if err != nil {
@@ -489,6 +520,18 @@ func (w *DocumentWorker) Work(ctx context.Context, job *river.Job[DocumentArgs])
 	return w.Handler(ctx, job.Args.Operation, job.Args.DocumentID)
 }
 
+type VoiceNoteWorker struct {
+	river.WorkerDefaults[VoiceNoteArgs]
+	Handler VoiceNoteHandler
+}
+
+func (w *VoiceNoteWorker) Work(ctx context.Context, job *river.Job[VoiceNoteArgs]) error {
+	if w.Handler == nil {
+		return errors.New("voice note handler is not configured")
+	}
+	return w.Handler(ctx, job.Args, job.Attempt >= job.MaxAttempts)
+}
+
 const (
 	// jobTimeout covers a webhook's two minute budget and stays inside its five
 	// minute inbox lease.
@@ -531,6 +574,9 @@ func NewClientWithHandlers(pool *pgxpool.Pool, logger *slog.Logger, handlers Han
 	}
 	if handlers.Document != nil {
 		river.AddWorker(workers, &DocumentWorker{Handler: handlers.Document})
+	}
+	if handlers.VoiceNote != nil {
+		river.AddWorker(workers, &VoiceNoteWorker{Handler: handlers.VoiceNote})
 	}
 	share := workerShares(int(pool.Config().MaxConns))
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
@@ -585,6 +631,9 @@ func (c *Client) EnqueueNotification(ctx context.Context, args NotificationArgs)
 	return c.insert(ctx, args, nil)
 }
 func (c *Client) EnqueueDocument(ctx context.Context, args DocumentArgs) error {
+	return c.insert(ctx, args, nil)
+}
+func (c *Client) EnqueueVoiceNote(ctx context.Context, args VoiceNoteArgs) error {
 	return c.insert(ctx, args, nil)
 }
 

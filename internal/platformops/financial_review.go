@@ -14,6 +14,11 @@ var ErrFinancialDifferenceUnresolved = errors.New("financial discrepancy remains
 // RefreshFinancialReviews records discrepancies without changing balances or
 // inventing provider settlements. Reappearing discrepancies reopen the case.
 func (s *Store) RefreshFinancialReviews(ctx context.Context) error {
+	if s == nil || s.pool == nil {
+		return errors.New("financial review database unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -22,34 +27,18 @@ func (s *Store) RefreshFinancialReviews(ctx context.Context) error {
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('financial-review-refresh',0))`); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `INSERT INTO app.financial_review_cases(kind,target_id,expected,actual)
- SELECT kind,target_id,expected,actual FROM app.financial_review_differences(false)
- ON CONFLICT(kind,target_id) DO UPDATE SET expected=EXCLUDED.expected,actual=EXCLUDED.actual,last_seen_at=now(),state='OPEN',resolved_at=NULL
- WHERE app.financial_review_cases.state='RESOLVED' OR app.financial_review_cases.expected<>EXCLUDED.expected OR app.financial_review_cases.actual<>EXCLUDED.actual
- RETURNING id::text`)
-	if err != nil {
-		return err
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if _, err = tx.Exec(ctx, `INSERT INTO app.financial_review_events(case_id,action,reason) VALUES($1::uuid,'DETECTED','Durable financial records disagree')`, id); err != nil {
-			return err
-		}
-	}
-	_, err = tx.Exec(ctx, `UPDATE app.financial_review_cases c SET last_seen_at=now() WHERE state='OPEN' AND EXISTS(SELECT 1 FROM app.financial_review_differences(false) d WHERE d.kind=c.kind AND d.target_id=c.target_id)`)
+	// One reading of the discrepancies serves every case. A case that returns
+	// after being resolved belongs to nobody again: its last reviewer may be gone.
+	_, err = tx.Exec(ctx, `WITH seen AS (
+  INSERT INTO app.financial_review_cases AS c(kind,target_id,expected,actual)
+  SELECT kind,target_id,expected,actual FROM app.financial_review_differences(false)
+  ON CONFLICT(kind,target_id) DO UPDATE SET expected=EXCLUDED.expected,actual=EXCLUDED.actual,last_seen_at=now(),state='OPEN',resolved_at=NULL,
+   owner_id=CASE WHEN c.state='RESOLVED' THEN NULL ELSE c.owner_id END
+  RETURNING new.id,old.state AS previous,old.expected IS DISTINCT FROM new.expected OR old.actual IS DISTINCT FROM new.actual AS changed
+ )
+ INSERT INTO app.financial_review_events(case_id,action,reason)
+ SELECT id,CASE WHEN previous='RESOLVED' THEN 'REOPENED' ELSE 'DETECTED' END,'Durable financial records disagree'
+ FROM seen WHERE previous='RESOLVED' OR changed`)
 	if err != nil {
 		return err
 	}
@@ -112,8 +101,10 @@ func (s *Store) DecideFinancialReview(ctx context.Context, id, actor, action, re
 		if owner != actor {
 			return errors.New("claim this case before resolving it")
 		}
+		// Read without stopping payments: one statement already sees one consistent
+		// moment, and a difference saved a moment later reopens the case.
 		var mismatch bool
-		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.financial_review_differences(true) WHERE kind=$1 AND target_id=$2)`, kind, target).Scan(&mismatch); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.financial_review_differences(false) WHERE kind=$1 AND target_id=$2)`, kind, target).Scan(&mismatch); err != nil {
 			return err
 		}
 		if mismatch {

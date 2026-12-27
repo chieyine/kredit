@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"kredit/internal/access"
 	"kredit/internal/platform/httpjson"
+	"kredit/internal/platform/paging"
 )
 
 type actorKey struct{}
@@ -169,9 +171,45 @@ type NativeCase struct {
 	Version    int64             `json:"version"`
 	SafeResult map[string]string `json:"safe_result"`
 	DocumentID string            `json:"document_id"`
+	position   paging.Cursor
 }
 
-func (p *NativeLookup) List(ctx context.Context, review bool) ([]NativeCase, error) {
+// ListNativeCases reads one page across every provider account. Checks still
+// open come first, so a long history can never hide work that is waiting. The
+// second result marks where the page ended; it is empty on the last page.
+func ListNativeCases(ctx context.Context, accounts []*NativeLookup, review bool, before string) ([]NativeCase, string, error) {
+	after, err := paging.Parse(before)
+	if err != nil {
+		return nil, "", err
+	}
+	items := []NativeCase{}
+	for _, account := range accounts {
+		cases, err := account.list(ctx, review, after)
+		if err != nil {
+			return nil, "", err
+		}
+		items = append(items, cases...)
+	}
+	slices.SortFunc(items, func(a, b NativeCase) int {
+		if a.position.First != b.position.First {
+			if a.position.First {
+				return -1
+			}
+			return 1
+		}
+		if order := b.position.At.Compare(a.position.At); order != 0 {
+			return order
+		}
+		return strings.Compare(b.ID, a.ID)
+	})
+	if len(items) < paging.Size {
+		return items, "", nil
+	}
+	items = items[:paging.Size]
+	return items, items[len(items)-1].position.String(), nil
+}
+
+func (p *NativeLookup) list(ctx context.Context, review bool, after *paging.Cursor) ([]NativeCase, error) {
 	tx, err := p.begin(ctx)
 	if err != nil {
 		return nil, err
@@ -179,11 +217,15 @@ func (p *NativeLookup) List(ctx context.Context, review bool) ([]NativeCase, err
 	defer func() { _ = tx.Rollback(ctx) }()
 	actor, _ := ctx.Value(actorKey{}).(string)
 	if review {
-		if err = access.LockPlatformAuthority(ctx, tx, actor, access.PermissionReviewCompliance); err != nil {
+		if err = access.LockPlatformReadAuthority(ctx, tx, actor, access.PermissionReviewCompliance); err != nil {
 			return nil, err
 		}
 	}
-	rows, err := tx.Query(ctx, `SELECT subject_id::text,id::text,provider,kind,CASE WHEN state='verified' AND expires_at<=now() THEN 'expired' ELSE state END,full_name,operation,version,safe_result,COALESCE(document_id::text,'') FROM app.native_identity_sessions WHERE provider=$1 AND ($2 OR user_id=app.current_user_id()) ORDER BY (state NOT IN ('verified','failed') OR expires_at<=now()) DESC,created_at DESC,id DESC`, p.name, review)
+	query, args := "", []any{p.name, review, paging.Size}
+	if after != nil {
+		query, args = ` AND (open,created_at,id)<($4::boolean,$5::timestamptz,$6::uuid)`, append(args, after.First, after.At, after.ID)
+	}
+	rows, err := tx.Query(ctx, `SELECT subject_id::text,id::text,provider,kind,CASE WHEN state='verified' AND expires_at<=now() THEN 'expired' ELSE state END,full_name,operation,version,safe_result,COALESCE(document_id::text,''),open,created_at FROM (SELECT *,state NOT IN ('verified','failed') OR COALESCE(expires_at<=now(),false) AS open FROM app.native_identity_sessions) sessions WHERE provider=$1 AND ($2 OR user_id=app.current_user_id())`+query+` ORDER BY open DESC,created_at DESC,id DESC LIMIT $3`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -191,9 +233,10 @@ func (p *NativeLookup) List(ctx context.Context, review bool) ([]NativeCase, err
 	items := []NativeCase{}
 	for rows.Next() {
 		var v NativeCase
-		if err = rows.Scan(&v.SubjectID, &v.ID, &v.Provider, &v.Kind, &v.State, &v.Name, &v.Operation, &v.Version, &v.SafeResult, &v.DocumentID); err != nil {
+		if err = rows.Scan(&v.SubjectID, &v.ID, &v.Provider, &v.Kind, &v.State, &v.Name, &v.Operation, &v.Version, &v.SafeResult, &v.DocumentID, &v.position.First, &v.position.At); err != nil {
 			return nil, err
 		}
+		v.position.ID = v.ID
 		items = append(items, v)
 	}
 	return items, rows.Err()

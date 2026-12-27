@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount, setContext, type Snippet } from 'svelte';
+	import { onMount, setContext, untrack, type Snippet } from 'svelte';
+	import { page } from '$app/state';
 	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
 	import { checkedJSON, clearPrivateBrowserData, LatestRequest, record, RequestError, text } from '$lib/api/reliable';
 	let { children, area = 'account' }: { children: Snippet; area?: string } = $props();
@@ -26,13 +27,40 @@
 		} catch (error) {
 			if (!request.current()) return;
 			if (error instanceof RequestError && error.status === 401) {
-				clearPrivateBrowserData();
-				location.replace(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`);
+				leave();
 				return;
 			}
 			gateStatus = 'error';
 		}
 	}
+	function leave() {
+		clearPrivateBrowserData();
+		location.replace(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`);
+	}
+	// Moving between pages checks the session again without hiding the page. A
+	// signed-out person leaves at once, and another account starts afresh. Any
+	// other failure is left to the page's own requests.
+	async function recheck() {
+		const request = requests.begin();
+		try {
+			const id = await checkedJSON('/api/v1/me', (value) => text(record(record(value).user).id), {
+				signal: request.signal
+			});
+			if (!request.current() || id === userID) return;
+			clearPrivateBrowserData();
+			location.reload();
+		} catch (error) {
+			if (request.current() && error instanceof RequestError && error.status === 401) leave();
+		}
+	}
+	let checkedPath = '';
+	$effect(() => {
+		const path = page.url.pathname;
+		untrack(() => {
+			if (checkedPath && checkedPath !== path && gateStatus === 'ready') void recheck();
+			checkedPath = path;
+		});
+	});
 	onMount(() => {
 		void verify();
 		return () => requests.cancel();

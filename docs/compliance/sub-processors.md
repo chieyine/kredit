@@ -41,6 +41,8 @@ to a general-purpose model provider, so it carries the tightest controls:
 - the key travels in the `x-goog-api-key` header, never a URL;
 - a per-sender budget of 12 requests per 10 minutes bounds both spend and volume;
 - voice notes are not downloaded at all when the assistant is unavailable;
+- voice notes are read by the background worker; its queue holds the message and
+  media references and an encrypted phone number, never audio or a transcript;
 - provider error bodies are never logged, because they can echo the message;
 - it holds no write capability. It cannot create a sale, confirm one or record a
   payment, and its replies say so.

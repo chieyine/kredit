@@ -3,8 +3,11 @@ package web
 import (
 	"errors"
 	"kredit/internal/access"
+	"kredit/internal/operations"
 	"kredit/internal/whatsapp"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 func (s *Server) listOperationActions(w http.ResponseWriter, r *http.Request) {
@@ -12,12 +15,23 @@ func (s *Server) listOperationActions(w http.ResponseWriter, r *http.Request) {
 	if _, _, _, ok := s.requireOrganizationAccess(w, r, orgID, access.PermissionReadAudit); !ok {
 		return
 	}
-	actions, err := s.runtime.Operations.ListForOrganization(r.Context(), orgID)
+	before := r.URL.Query().Get("before")
+	if before != "" {
+		if _, err := uuid.Parse(before); err != nil {
+			writeProblem(w, 400, "invalid_cursor", "Invalid page reference.")
+			return
+		}
+	}
+	actions, err := s.runtime.Operations.ListForOrganization(r.Context(), orgID, before)
 	if err != nil {
 		writeProblem(w, http.StatusServiceUnavailable, "operation_history_unavailable", "We could not load your business activity. Please try again.")
 		return
 	}
-	writeJSON(w, 200, map[string]any{"actions": actions})
+	next := ""
+	if len(actions) == operations.PageSize {
+		next = actions[len(actions)-1].ID
+	}
+	writeJSON(w, 200, map[string]any{"actions": actions, "next_cursor": next})
 }
 
 func (s *Server) whatsappWebhook(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +72,13 @@ func (s *Server) myNotifications(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, 200, map[string]any{"notifications": s.runtime.Notifications.ListDeliveries(user.ID)})
+	deliveries, err := s.runtime.Notifications.ListDeliveries(r.Context(), user.ID)
+	if err != nil {
+		s.logger.Error("notifications could not be listed", "error", err)
+		writeProblem(w, http.StatusServiceUnavailable, "notifications_unavailable", "Your notifications could not be loaded. Please try again.")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"notifications": deliveries})
 }
 
 // Credit and release holds apply to both parties. Reporting payments, declining

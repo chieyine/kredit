@@ -177,7 +177,7 @@
 
 ### 18. [MEDIUM] Inconsistent app.fees.state updates across debit reconciliation/reversal and app-clock 24h check
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/billing/invoices.go settleFeeStates sets fee states on receipt, reconcile and reversal, and the 24h check uses the database clock; existing rows are not backfilled)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/authorized.go` (lines `495-521`)
 - **Category**: `Financial Correctness`
@@ -187,7 +187,7 @@
 
 ### 19. [MEDIUM] Reconcile hardcodes Currency 'NGN' and skips amount check on settled/settlement_pending responses
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/collections/engine.go uses the attempt's recorded currency and refuses a settled or pending amount that does not match)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `706-708, 722-724`)
 - **Category**: `Financial & Ledger Correctness / Multi-Currency & Settlement`
@@ -207,7 +207,7 @@
 
 ### 21. [MEDIUM] freezeSettlementRoute does not match settlement_provider to the mandate's collection provider
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/collections/settlement_route.go splits only when the seller's account is registered with the provider making the debit)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/settlement_route.go` (lines `32-39`)
 - **Category**: `Financial & Ledger Correctness / Multi-Provider Routing`
@@ -227,7 +227,7 @@
 
 ### 23. [MEDIUM] Trade-line drawdown activation records UUIDs as legal names/person_id, skips replay validation, and overwrites caller GUC
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Drawdown agreements now carry the real legal names and person record, a replay with different terms is refused, and the caller's database identity is restored; internal/credit/postgres.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/postgres.go` (lines `258-276`)
 - **Category**: `Evidence Integrity & Idempotency`
@@ -237,7 +237,7 @@
 
 ### 24. [MEDIUM] PaymentSnapshot, ApplyPayment, and ApplyAdjustment use stale cache, leak failed mutations, and skip authority locks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (The database credit store no longer reads or changes balances from its cache; those three calls return an error because only the transactional payment store may do it; internal/credit/postgres.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/postgres.go` (lines `626-649`)
 - **Category**: `Financial & Ledger Correctness`
@@ -247,7 +247,7 @@
 
 ### 25. [MEDIUM] Standard activation journals store credit_request_id under reference_type 'obligation'
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (New activation journals reference the obligation id and keep their old idempotency key; existing rows are unchanged and still resolve through ledger.reference_organization; internal/credit/store.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/store.go` (lines `242, 708`)
 - **Category**: `Financial & Ledger Correctness`
@@ -277,7 +277,7 @@
 
 ### 28. [MEDIUM] Duplicate manual transfer-reference check is scoped only per obligation, not per supplier
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (A manual transfer reference already used on any sale of the same supplier now needs explicit confirmation, while buyer claims keep their per-sale check because each is reviewed; internal/payments/postgres.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/postgres.go` (lines `141-149`)
 - **Category**: `Financial & Ledger Correctness`
@@ -287,7 +287,7 @@
 
 ### 29. [MEDIUM] payments.postLedgerTx bypasses ledger.PostgresStore and omits ledger.* outbox events
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Payment and collection-fee journals now go through the ledger store, which checks them and emits the ledger events; internal/payments/postgres.go and internal/ledger/postgres.go)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/postgres.go` (lines `581-603`)
 - **Category**: `Architecture & Event Consistency`
@@ -307,7 +307,7 @@
 
 ### 31. [MEDIUM] Flutterwave GetByReference does not handle reversed or refunded transaction statuses
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (internal/providers/flutterwave/flutterwave.go unchanged: Flutterwave must confirm the status text or refund lookup for returned payments; an unknown status stays pending and is held for review)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/flutterwave/flutterwave.go` (lines `283-291`)
 - **Category**: `Financial & Ledger Correctness`
@@ -317,7 +317,7 @@
 
 ### 32. [MEDIUM] Flutterwave CompleteEnrollment adds 24h to RequiredUntil without re-checking the 364-day ceiling
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/flutterwave/flutterwave.go caps the end date at 364 days while still covering the repayment period)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/flutterwave/flutterwave.go` (lines `78, 104-106, 375`)
 - **Category**: `Financial & API Contract`
@@ -327,7 +327,7 @@
 
 ### 33. [MEDIUM] Monnify naive mandateStartDate/mandateEndDate timestamps assume UTC instead of verifying WAT timezone semantics
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (internal/providers/monnify/monnify.go now reads dates without an offset the shorter way so no debit is sent past expiry; Monnify must still confirm whether such dates, including those Kredit sends, are UTC or Nigerian time)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/monnify/monnify.go` (lines `139, 201-207`)
 - **Category**: `Financial & Ledger Correctness`
@@ -337,7 +337,7 @@
 
 ### 34. [MEDIUM] ReadFeeAuthorization omits missing-start and date-order checks and uses case-sensitive status/type matching
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/mono/fee_billing.go requires a start and a later end, and ignores letter case in type and status)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/fee_billing.go` (lines `64-75`)
 - **Category**: `Financial & Ledger Correctness`
@@ -347,7 +347,7 @@
 
 ### 35. [MEDIUM] Mono webhook fuzz test contradicts dispute and reversal notice contract (MandateID is empty)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/providers/mono/fuzz_test.go accepts a reference instead of a mandate id for dispute and reversal events and seeds both)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/fuzz_test.go` (lines `36-38`)
 - **Category**: `Testing & Contract Drift`
@@ -357,7 +357,7 @@
 
 ### 36. [MEDIUM] Mono debitResponse never emits ProviderReversed, leaving fee_billing reversal branch dead code
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: open (internal/providers/mono/mono.go unchanged: Mono must confirm its reversed and refunded status text; an unknown status stays pending and is held for review)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/mono.go` (lines `286-293`)
 - **Category**: `Financial & Ledger Correctness`
@@ -367,7 +367,7 @@
 
 ### 37. [MEDIUM] Paystack GetMandate reports unactivated PENDING authorizations as PAUSED, firing spurious MANDATE_REVOKED notices
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/mandates/provider.go keeps a never-approved Paystack permission pending and sends no revoked notice)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/paystack/paystack.go` (lines `141-150`)
 - **Category**: `Financial & Ledger Correctness`
@@ -377,7 +377,7 @@
 
 ### 38. [MEDIUM] Schedule capacity checks use unchecked int64 addition and fabricate empty-ID targets when unscheduled
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Capacity sums use checked addition and an unscheduled allocation is a documented empty id that reversal also accepts; internal/schedules/store.go)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/schedules/store.go` (lines `320-335, 459-465, 495-501, 675-678, 712-718`)
 - **Category**: `financial_integrity`
@@ -387,7 +387,7 @@
 
 ### 39. [MEDIUM] Schedule ReverseAllocations allows collected > allocated, reopens overdue items, and risks deadlock
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (Reversal locks items in id order, refuses collected or cancelled items and recomputes open, grace or overdue from the dates; internal/schedules/store.go)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/schedules/store.go` (lines `370-405, 740-776`)
 - **Category**: `financial_integrity`
@@ -397,7 +397,7 @@
 
 ### 40. [MEDIUM] Settlement receipt replay check does not normalize bank references (double-posting risk)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (internal/settlement/receipts.go normalizes the bank reference, locks on it across businesses and refuses a reuse)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/settlement/receipts.go` (lines `150-172`)
 - **Category**: `financial_integrity`

@@ -232,3 +232,58 @@ func TestCustomerRecoveryRequiresUnmaskedMatchingReferenceEvidence(t *testing.T)
 		t.Fatalf("expected verified transient identity: %v", err)
 	}
 }
+
+func TestClientsRefuseTheOtherEnvironmentAndWeakSettings(t *testing.T) {
+	resolve := func(context.Context, string, string) (string, error) { return "", nil }
+	long := strings.Repeat("w", 32)
+	for _, test := range []struct {
+		name, key, hook, redirect string
+		live, ok                  bool
+	}{
+		{"sandbox", "test_sk_a", "short", "https://kredit.example/x", false, true},
+		{"live", "live_sk_a", long, "https://kredit.example/x", true, true},
+		{"live with sandbox key", "test_sk_a", long, "https://kredit.example/x", true, false},
+		{"sandbox with live key", "live_sk_a", long, "https://kredit.example/x", false, false},
+		{"weak live webhook", "live_sk_a", "short", "https://kredit.example/x", true, false},
+		{"line break", "test_sk_a\r\nX: y", long, "https://kredit.example/x", false, false},
+		{"no host", "test_sk_a", long, "https://:443/x", false, false},
+	} {
+		build := New
+		if test.live {
+			build = NewLive
+		}
+		c, err := build("", test.key, test.hook, test.redirect, false, resolve)
+		if (err == nil) != test.ok || (err == nil && c.live != test.live) {
+			t.Errorf("%s: %v", test.name, err)
+		}
+	}
+}
+
+func TestCancellationAcceptsBothSuccessWords(t *testing.T) {
+	for status, ok := range map[string]bool{"success": true, "successful": true, "failed": false} {
+		c := testClient(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"status":"` + status + `"}`)) })
+		if _, err := c.CancelMandate(t.Context(), "mandate", ""); (err == nil) != ok {
+			t.Errorf("%s: %v", status, err)
+		}
+	}
+}
+
+func TestCustomerDetailsAreCheckedBeforeRegistration(t *testing.T) {
+	good := CustomerInput{FirstName: "Ada", LastName: "Trading", Email: "ada@example.test", Phone: "+2348012345678", Address: strings.Repeat("\u1ecd", 100), BVN: "12345678901", ConsentVersion: "v1"}
+	if _, err := ValidateCustomerInput(good); err != nil {
+		t.Fatalf("a hundred letters were counted as bytes: %v", err)
+	}
+	for name, change := range map[string]func(*CustomerInput){
+		"email":        func(in *CustomerInput) { in.Email = "ada" },
+		"named email":  func(in *CustomerInput) { in.Email = "Ada <ada@example.test>" },
+		"phone":        func(in *CustomerInput) { in.Phone = "0801-234" },
+		"long address": func(in *CustomerInput) { in.Address += "x" },
+		"long name":    func(in *CustomerInput) { in.LastName = strings.Repeat("x", 101) },
+	} {
+		in := good
+		change(&in)
+		if _, err := ValidateCustomerInput(in); err == nil {
+			t.Errorf("invalid %s accepted", name)
+		}
+	}
+}

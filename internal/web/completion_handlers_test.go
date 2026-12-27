@@ -59,11 +59,11 @@ func TestBuyerCanFindStandaloneBankPermission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	current, views, found, err := s.findBuyerMandate(t.Context(), "standalone-buyer", created.ID)
+	current, views, found, err := s.runtime.findBuyerMandate(t.Context(), "standalone-buyer", created.ID)
 	if err != nil || !found || current.ID != created.ID || len(views) != 0 {
 		t.Fatalf("standalone permission hidden: %+v %v %v", current, found, err)
 	}
-	_, _, found, err = s.findBuyerMandate(t.Context(), "another-buyer", created.ID)
+	_, _, found, err = s.runtime.findBuyerMandate(t.Context(), "another-buyer", created.ID)
 	if err != nil || found {
 		t.Fatalf("another buyer found permission: %v %v", found, err)
 	}

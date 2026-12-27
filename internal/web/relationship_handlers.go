@@ -40,7 +40,16 @@ func (s *Server) listBuyerConsents(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	consents, err := s.runtime.Relationships.List(r.Context(), user.ID)
+	before := r.URL.Query().Get("before")
+	consents, next, err := s.runtime.Relationships.List(r.Context(), user.ID, before)
+	if invalidPage(w, err) {
+		return
+	}
+	// A decision still in force can be older than the page being read.
+	current := []relationships.Consent{}
+	if err == nil && before == "" {
+		current, err = s.runtime.Relationships.Current(r.Context(), user.ID)
+	}
 	if err != nil {
 		writeProblem(w, http.StatusServiceUnavailable, "consent_history_unavailable", "We could not load your seller permissions. Please try again.")
 		return
@@ -50,7 +59,7 @@ func (s *Server) listBuyerConsents(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusServiceUnavailable, "supplier_directory_unavailable", "Your seller permissions could not be fully loaded. Try again.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"consents": consents, "suppliers": suppliers})
+	writeJSON(w, http.StatusOK, map[string]any{"consents": consents, "current": current, "suppliers": suppliers, "next_before": next})
 }
 
 func (s *Server) buyerPermissionSuppliers(r *http.Request, buyerID string, consents []relationships.Consent) ([]relationships.Supplier, error) {

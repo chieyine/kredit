@@ -65,7 +65,7 @@ func TestSoloOwnerApprovesOwnFinancialChangeAsRestrictedRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(`INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_owner',$1::uuid,'Solo owner financial test')`, user.ID)
-	defer exec(`DELETE FROM app.platform_role_assignments WHERE user_id=$1::uuid`, user.ID)
+	defer closeTestOperator(t, admin.Raw(), user.ID, challenge.ID)
 
 	org, seller, buyer, business, sale, agreement, obligation, journal := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	for _, id := range []string{seller, buyer} {
@@ -97,6 +97,7 @@ func TestSoloOwnerApprovesOwnFinancialChangeAsRestrictedRole(t *testing.T) {
 	approve := func(target string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]any{"target_type": "financial_change", "target_id": target, "reason": "Reviewed against the source records", "confirm": true})
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/ops/solo-owner/approve", bytes.NewReader(body))
+		request.Header.Set("Idempotency-Key", uuid.NewString())
 		request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: session})
 		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "solo-owner-csrf-1234"})
 		request.Header.Set("X-CSRF-Token", "solo-owner-csrf-1234")

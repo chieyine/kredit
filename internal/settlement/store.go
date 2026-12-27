@@ -69,7 +69,7 @@ func Register(ctx context.Context, pool *pgxpool.Pool, key string, provider Prov
 		return Destination{}, ErrUnknown
 	}
 	result, err := provider.CreateDestination(ctx, in)
-	if errors.Is(err, ErrNameMismatch) {
+	if errors.Is(err, ErrNameMismatch) || errors.Is(err, ErrNotCreated) {
 		// The provider refused before creating anything, so a different account
 		// may be submitted at once.
 		if saveErr := finishRegistration(ctx, pool, in, "READY", nil); saveErr != nil {

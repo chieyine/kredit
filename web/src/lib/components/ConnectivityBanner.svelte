@@ -49,7 +49,7 @@
 	.connectivity {
 		position: sticky;
 		top: 0;
-		z-index: 40;
+		z-index: 60;
 		display: flex;
 		justify-content: center;
 		gap: 0.6rem;

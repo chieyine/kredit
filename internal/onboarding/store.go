@@ -114,10 +114,8 @@ type Service interface {
 	UpdateRepresentative(organizationID, actorUserID string, input RepresentativeInput) (Profile, Summary, error)
 	RecordContactVerified(organizationID, actorUserID, channel string) (Profile, Summary, error)
 	SubmitKYB(organizationID, actorUserID, providerReference string, expectedVersion int64) (Profile, Summary, error)
-	RecordKYBDecision(organizationID, actorUserID, state, reason string, expiresAt time.Time) (Profile, Summary, error)
 	RecordKYBDecisionForReference(organizationID, actorUserID, providerReference string, expectedVersion int64, state, reason string, expiresAt time.Time) (Profile, Summary, error)
 	UpdateSettlement(organizationID, actorUserID string, input SettlementInput) (Profile, Summary, error)
-	RecordSettlementDecision(organizationID, actorUserID, state, reason string) (Profile, Summary, error)
 	ApproveSettlement(organizationID, actorUserID, providerReference string, expectedVersion int64, evidence SettlementEvidence, reason string) (Profile, Summary, error)
 	RecordSettlementDecisionForReference(organizationID, actorUserID, providerReference string, expectedVersion int64, state, reason string) (Profile, Summary, error)
 	UpdateBilling(organizationID, actorUserID string, input BillingInput) (Profile, Summary, error)
@@ -125,7 +123,7 @@ type Service interface {
 	UpdateCreditPolicy(organizationID, actorUserID string, input CreditPolicyInput) (Profile, Summary, error)
 	AcceptConsents(organizationID, actorUserID string, expectedVersion int64, termsVersion, privacyVersion string) (Profile, Summary, error)
 	SyncSecurity(organizationID, actorUserID string, ownerMFA bool) (Profile, Summary, error)
-	Reconcile(now time.Time) []Profile
+	Reconcile(now time.Time) ([]Profile, error)
 }
 
 type Store struct {
@@ -250,19 +248,24 @@ func (s *Store) SubmitKYB(org, actor, ref string, expected int64) (Profile, Summ
 		return nil
 	})
 }
-func (s *Store) RecordKYBDecision(org, actor, state, reason string, expires time.Time) (Profile, Summary, error) {
-	return s.RecordKYBDecisionForReference(org, actor, "", 0, state, reason, expires)
-}
+
+var errDecisionTarget = errors.New("the provider reference and onboarding version being decided are required")
 
 func (s *Store) RecordKYBDecisionForReference(org, actor, providerReference string, expectedVersion int64, state, reason string, expires time.Time) (Profile, Summary, error) {
+	if providerReference == "" || expectedVersion <= 0 {
+		return Profile{}, Summary{}, errDecisionTarget
+	}
 	return s.mutate(org, actor, "kyb.decision", expectedVersion, func(p *Profile, _ legalpublication.Versions) error {
 		if state != "provider_review" && state != "approved" && state != "rejected" && state != "expired" {
 			return errors.New("invalid KYB provider state")
 		}
+		if state == "approved" && !expires.After(s.now()) {
+			return errors.New("an approval needs a future expiry date")
+		}
 		if p.KYBProviderReference == "" {
 			return errors.New("KYB has not been submitted")
 		}
-		if providerReference != "" && p.KYBProviderReference != providerReference {
+		if p.KYBProviderReference != providerReference {
 			return errors.New("KYB provider reference changed; refresh before applying the result")
 		}
 		p.KYBState, p.KYBReasonCode, p.KYBDecidedAt, p.KYBExpiresAt = state, strings.TrimSpace(reason), s.now(), expires
@@ -287,9 +290,6 @@ func (s *Store) UpdateSettlement(org, actor string, in SettlementInput) (Profile
 		return nil
 	})
 }
-func (s *Store) RecordSettlementDecision(org, actor, state, reason string) (Profile, Summary, error) {
-	return s.RecordSettlementDecisionForReference(org, actor, "", 0, state, reason)
-}
 
 // SettlementEvidence names the provider connection that must have registered the
 // account being approved.
@@ -307,11 +307,14 @@ func (s *Store) ApproveSettlement(string, string, string, int64, SettlementEvide
 	return Profile{}, Summary{}, ErrSettlementEvidence
 }
 func (s *Store) RecordSettlementDecisionForReference(org, actor, ref string, version int64, state, reason string) (Profile, Summary, error) {
+	if ref == "" || version <= 0 {
+		return Profile{}, Summary{}, errDecisionTarget
+	}
 	return s.mutate(org, actor, "settlement.decision", version, func(p *Profile, _ legalpublication.Versions) error {
 		if state != "provider_review" && state != "verified" && state != "rejected" && state != "expired" {
 			return errors.New("invalid settlement provider state")
 		}
-		if ref != "" && p.SettlementProviderReference != ref {
+		if p.SettlementProviderReference != ref {
 			return errors.New("settlement reference changed; refresh before applying the decision")
 		}
 		if p.SettlementProviderReference == "" {
@@ -393,10 +396,10 @@ func (s *Store) SyncSecurity(org, actor string, ownerMFA bool) (Profile, Summary
 	})
 }
 
-func (s *Store) Reconcile(now time.Time) []Profile {
+func (s *Store) Reconcile(now time.Time) ([]Profile, error) {
 	versions, err := legalpublication.Resolve(s.legalReader)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -405,6 +408,10 @@ func (s *Store) Reconcile(now time.Time) []Profile {
 		expired := (p.KYBState == "approved" && !p.KYBExpiresAt.IsZero() && !now.Before(p.KYBExpiresAt))
 		if expired {
 			p.KYBState = "expired"
+		}
+		// The same limit as app.reconcile_supplier_onboarding.
+		if (p.SettlementState == "pending_verification" || p.SettlementState == "provider_review") && !p.SettlementChangedAt.After(now.Add(-72*time.Hour)) {
+			p.SettlementState, expired = "expired", true
 		}
 		state := summarize(*p, now, versions).State
 		if expired || state != p.ReadinessState {
@@ -416,7 +423,7 @@ func (s *Store) Reconcile(now time.Time) []Profile {
 			changed = append(changed, *p)
 		}
 	}
-	return changed
+	return changed, nil
 }
 
 func summarize(p Profile, now time.Time, selected ...legalpublication.Versions) Summary {
@@ -445,7 +452,7 @@ func summarize(p Profile, now time.Time, selected ...legalpublication.Versions) 
 	state := StateIncomplete
 	if len(missing) == 0 {
 		state = StatePilotReady
-	} else if p.KYBState == "rejected" || p.SettlementState == "rejected" {
+	} else if p.KYBState == "rejected" || p.SettlementState == "rejected" || p.BillingState == "rejected" {
 		state = "rejected"
 	} else if p.KYBState == "expired" || p.SettlementState == "expired" || p.BillingState == "expired" {
 		state = "expired"

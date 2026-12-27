@@ -20,6 +20,7 @@ import (
 	"kredit/internal/ledger"
 	"kredit/internal/mandates"
 	"kredit/internal/platform/httpjson"
+	"kredit/internal/providers/bankdebit"
 )
 
 type EmailLookup func(context.Context, string) (string, error)
@@ -46,6 +47,11 @@ func (c *Client) Capabilities() collections.Capabilities {
 	return collections.Capabilities{AuthorizationSession: true, OneTime: true, Recurring: true, Variable: true, SupportedCurrencies: []string{"NGN"}}
 }
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
+	return c.callPage(ctx, method, path, in, out, nil)
+}
+
+// callPage also reads the paging details that accompany a list.
+func (c *Client) callPage(ctx context.Context, method, path string, in, out, meta any) error {
 	var body io.Reader
 	if in != nil {
 		b, e := json.Marshal(in)
@@ -72,12 +78,18 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 	var envelope struct {
 		Status bool            `json:"status"`
 		Data   json.RawMessage `json:"data"`
+		Meta   json.RawMessage `json:"meta"`
 	}
 	if e = httpjson.Decode(res.Body, 1<<20, &envelope); e != nil {
 		return errors.New("paystack response was invalid")
 	}
 	if !envelope.Status {
 		return errors.New("paystack did not confirm the request")
+	}
+	if meta != nil && len(envelope.Meta) > 0 {
+		if e = json.Unmarshal(envelope.Meta, meta); e != nil {
+			return errors.New("paystack response was invalid")
+		}
 	}
 	if out != nil {
 		return json.Unmarshal(envelope.Data, out)
@@ -129,7 +141,7 @@ type authorization struct {
 
 func (c *Client) authorization(ctx context.Context, id string) (authorization, error) {
 	var a authorization
-	if id == "" {
+	if !bankdebit.PathSegment(id) {
 		return a, errors.New("authorization reference required")
 	}
 	e := c.call(ctx, "GET", "/customer/authorization/verify/"+url.PathEscape(id), nil, &a)
@@ -147,7 +159,7 @@ func (c *Client) GetMandate(ctx context.Context, id string) (mandates.Mandate, e
 	if a.Active {
 		state = mandates.Active
 	}
-	return mandates.Mandate{Provider: c.name, ProviderAdapter: "paystack", ProviderID: id, Status: state, Variable: true}, nil
+	return mandates.Mandate{Provider: c.name, ProviderAdapter: "paystack", ProviderID: id, Status: state, Variable: true, InactiveOnly: !a.Active}, nil
 }
 func (c *Client) CancelMandate(ctx context.Context, id, reason string) (mandates.Mandate, error) {
 	a, e := c.authorization(ctx, id)
@@ -205,7 +217,7 @@ func (c *Client) GetByReference(ctx context.Context, in collections.Request) (co
 			Email string `json:"email"`
 		} `json:"customer"`
 	}
-	if in.ExternalReference == "" || in.AmountKobo <= 0 {
+	if !bankdebit.PathSegment(in.ExternalReference) || in.AmountKobo <= 0 {
 		return collections.Response{}, errors.New("original reference and amount required")
 	}
 	e := c.call(ctx, "GET", "/transaction/verify/"+url.PathEscape(in.ExternalReference), nil, &t)

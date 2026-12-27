@@ -68,3 +68,78 @@ func TestSuccessfulDebitsAreCheckedAgain(t *testing.T) {
 		}
 	}
 }
+
+// probedProvider runs a check while its lookup or cancellation is unanswered.
+type probedProvider struct {
+	*observedProvider
+	during func()
+	answer Response
+}
+
+func (p *probedProvider) Get(_ context.Context, id string) (Response, error) {
+	p.during()
+	p.answer.ProviderCollectionID = id
+	return p.answer, nil
+}
+func (p *probedProvider) Cancel(_ context.Context, id string) (Response, error) {
+	p.during()
+	return Response{State: ProviderReversed, ProviderCollectionID: id}, nil
+}
+
+func TestProviderCallsHoldNoLockAndTheirAnswersOutliveTheCaller(t *testing.T) {
+	for _, action := range []string{"reconcile", "cancel"} {
+		t.Run(action, func(t *testing.T) {
+			f := financialFixture(t)
+			ctx, disconnect := context.WithCancel(f.ctx)
+			p := &probedProvider{observedProvider: &observedProvider{MockProvider: NewMockProvider("secret")}}
+			engine := f.engine(p)
+			a, err := engine.PostgresEngine.Start(f.ctx, f.id, action+":"+f.id, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.answer = Response{State: ProviderSucceeded, SucceededAmountKobo: a.RequestedAmountKobo}
+			p.during = func() {
+				if held := f.pool.Stat().AcquiredConns(); held != 0 {
+					t.Errorf("%d database connections held while the provider answers", held)
+				}
+				disconnect()
+			}
+			want := AttemptSucceeded
+			if action == "cancel" {
+				want = AttemptCancelled
+				_, err = engine.PostgresEngine.Cancel(ctx, a.ID)
+			} else {
+				_, err = engine.PostgresEngine.Reconcile(ctx, a.ID)
+			}
+			if err != nil {
+				t.Fatalf("the provider acted but its answer was lost: %v", err)
+			}
+			if saved, ok := engine.GetAttemptContext(f.ctx, a.ID); !ok || saved.State != want {
+				t.Fatalf("saved state=%s want %s", saved.State, want)
+			}
+		})
+	}
+}
+
+func TestCancellationNeverOverwritesAResultThatArrivedFirst(t *testing.T) {
+	f := financialFixture(t)
+	p := &probedProvider{observedProvider: &observedProvider{MockProvider: NewMockProvider("secret")}}
+	engine := f.engine(p)
+	a, err := engine.PostgresEngine.Start(f.ctx, f.id, "race:"+f.id, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.during = func() {
+		event := Webhook{EventID: "first", ExternalReference: a.ExternalReference, ProviderCollectionID: a.ProviderCollectionID, State: ProviderSucceeded, SucceededAmountKobo: a.RequestedAmountKobo}
+		event.Signature = p.Sign(event)
+		if _, err := engine.PostgresEngine.ProcessWebhook(f.ctx, event); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err = engine.PostgresEngine.Cancel(f.ctx, a.ID); err == nil {
+		t.Fatal("a paid debit was recorded as cancelled")
+	}
+	if saved, ok := engine.GetAttemptContext(f.ctx, a.ID); !ok || saved.State != AttemptSucceeded {
+		t.Fatalf("state=%s", saved.State)
+	}
+}

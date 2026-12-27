@@ -47,6 +47,9 @@ type Command struct {
 	Result         map[string]any `json:"result,omitempty"`
 	CorrelationID  string         `json:"correlation_id,omitempty"`
 	CreatedAt      time.Time      `json:"created_at,omitzero"`
+	// OrganizationID is the business that owns the target, as saved with the
+	// command. It is empty when the target belongs to no single business.
+	OrganizationID string `json:"-"`
 }
 
 var commandTypes = map[string]bool{
@@ -134,9 +137,9 @@ func (s *Store) previewCommand(ctx context.Context, in CommandInput, q commandQu
 		impact["effect"] = "queue a quarantined, completed upload for a fresh malware scan; it remains unavailable until the scanner confirms it is clean"
 		impact["will_notify"] = false
 	case "retry_job":
-		impact["effect"] = "requeue one failed job using its existing idempotency boundary"
+		impact["effect"] = "requeue one failed job using its existing idempotency boundary, with one more attempt if it has used them all"
 	case "retry_webhook":
-		impact["effect"] = "requeue one verified failed webhook without changing its provider identity"
+		impact["effect"] = "requeue one verified failed webhook without changing its provider identity, with one more attempt if it has used them all"
 	case "suspend_user":
 		impact["effect"] = "block sign-in and revoke active sessions"
 	case "restore_user":
@@ -199,6 +202,40 @@ func validateCommand(in CommandInput, execute bool) error {
 		}
 	}
 	return nil
+}
+
+// targetOrganization finds the business a command affects from the target
+// itself. The one named in a request only has to agree with it.
+func targetOrganization(ctx context.Context, q commandQueryer, in CommandInput) (string, error) {
+	query := ""
+	switch in.Type {
+	case "retry_document_scan":
+		query = `SELECT COALESCE(organization_id::text,'') FROM app.documents WHERE id=$1::uuid`
+	case "suspend_organization":
+		query = `SELECT id::text FROM app.organizations WHERE id=$1::uuid`
+	case "restore_organization":
+		query = `SELECT target_id::text FROM app.platform_suspensions WHERE id=$1::uuid AND target_type='organization'`
+	case "place_risk_hold":
+		if in.TargetType == "supplier" {
+			query = `SELECT id::text FROM app.organizations WHERE id=$1::uuid`
+		}
+	case "lift_risk_hold":
+		if in.TargetType == "supplier" {
+			query = `SELECT target_id::text FROM app.risk_holds WHERE id=$1::uuid AND target_type='supplier'`
+		}
+	case "resolve_unknown_submission", "retry_collection", "cancel_collection":
+		query = `SELECT organization_id::text FROM app.collection_identity_by_attempt($1::uuid)`
+	}
+	organization := ""
+	if query != "" {
+		if err := q.QueryRow(ctx, query, in.TargetID).Scan(&organization); err != nil {
+			return "", fmt.Errorf("find the business this command affects: %w", err)
+		}
+	}
+	if in.OrganizationID != "" && !strings.EqualFold(in.OrganizationID, organization) {
+		return "", errors.New("the named business does not own this target")
+	}
+	return organization, nil
 }
 
 func (s *Store) targetVersion(ctx context.Context, q commandQueryer, in CommandInput, lock bool) (int64, string, error) {
@@ -283,7 +320,7 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 	}
 	var storedHash string
 	var existing Command
-	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.request_hash,'') FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actorID, in.IdempotencyKey).Scan(&existing.ID, &existing.Type, &existing.TargetType, &existing.TargetID, &existing.CurrentVersion, &existing.Impact, &existing.State, &existing.Result, &existing.CorrelationID, &existing.CreatedAt, &storedHash)
+	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.organization_id::text,''),COALESCE(c.request_hash,'') FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actorID, in.IdempotencyKey).Scan(&existing.ID, &existing.Type, &existing.TargetType, &existing.TargetID, &existing.CurrentVersion, &existing.Impact, &existing.State, &existing.Result, &existing.CorrelationID, &existing.CreatedAt, &existing.OrganizationID, &storedHash)
 	if err == nil {
 		if storedHash != requestHash {
 			return Command{}, errors.New("idempotency key belongs to a different or unverifiable command")
@@ -305,13 +342,16 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 	if in.PreflightVersion == in.ExpectedVersion && len(in.ExternalResult) > 0 {
 		preview.CurrentVersion = in.ExpectedVersion
 	}
+	if preview.OrganizationID, err = targetOrganization(ctx, tx, in); err != nil {
+		return Command{}, err
+	}
 	if preview.CurrentVersion != in.ExpectedVersion {
 		return Command{}, fmt.Errorf("%w: current version is %d", ErrVersionConflict, preview.CurrentVersion)
 	}
 	impactJSON, _ := json.Marshal(preview.Impact)
 	result := map[string]any{}
 	var commandID string
-	err = tx.QueryRow(ctx, `INSERT INTO app.operations_commands(command_type,target_type,target_id,organization_id,requested_by,reason,expected_version,idempotency_key,impact_preview,correlation_id,request_hash) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5::uuid,$6,$7,$8,$9,$10,$11) RETURNING id::text,created_at`, in.Type, in.TargetType, in.TargetID, in.OrganizationID, actorID, strings.TrimSpace(in.Reason), in.ExpectedVersion, in.IdempotencyKey, impactJSON, in.CorrelationID, requestHash).Scan(&commandID, &preview.CreatedAt)
+	err = tx.QueryRow(ctx, `INSERT INTO app.operations_commands(command_type,target_type,target_id,organization_id,requested_by,reason,expected_version,idempotency_key,impact_preview,correlation_id,request_hash) VALUES($1,$2,$3,NULLIF($4,'')::uuid,$5::uuid,$6,$7,$8,$9,$10,$11) RETURNING id::text,created_at`, in.Type, in.TargetType, in.TargetID, preview.OrganizationID, actorID, strings.TrimSpace(in.Reason), in.ExpectedVersion, in.IdempotencyKey, impactJSON, in.CorrelationID, requestHash).Scan(&commandID, &preview.CreatedAt)
 	if err != nil {
 		return Command{}, err
 	}
@@ -324,11 +364,12 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 		}
 		result["document_id"] = in.TargetID
 	case "retry_job":
-		tag, e := tx.Exec(ctx, `UPDATE jobs.river_job SET state='available',scheduled_at=now(),finalized_at=NULL WHERE id=$1::bigint AND attempt+1=$2 AND state IN ('retryable','discarded','cancelled')`, in.TargetID, in.ExpectedVersion)
-		err = e
-		if tag.RowsAffected() != 1 && err == nil {
+		var attempt, maximum int
+		err = tx.QueryRow(ctx, requeueJobs+`id=$1::bigint AND attempt+1=$2 AND state IN ('retryable','discarded','cancelled') RETURNING attempt,max_attempts`, in.TargetID, in.ExpectedVersion).Scan(&attempt, &maximum)
+		if errors.Is(err, pgx.ErrNoRows) {
 			err = errors.New("job is no longer retryable")
 		}
+		result["attempts_used"], result["max_attempts"] = attempt, maximum
 	case "retry_webhook":
 		tag, e := tx.Exec(ctx, `UPDATE app.provider_webhook_inbox SET state='received',last_error=NULL,processed_at=NULL WHERE provider=$1 AND event_id=$2 AND attempts+1=$3 AND state='failed'`, in.TargetType, in.TargetID, in.ExpectedVersion)
 		err = e
@@ -336,7 +377,7 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 			err = errors.New("webhook is no longer retryable")
 		}
 		if err == nil {
-			jobTag, jobErr := tx.Exec(ctx, `UPDATE jobs.river_job SET state='available',scheduled_at=now(),finalized_at=NULL WHERE kind='kredit.provider_webhook' AND args->>'provider'=$1 AND args->>'event_id'=$2 AND state IN ('retryable','discarded','cancelled')`, in.TargetType, in.TargetID)
+			jobTag, jobErr := tx.Exec(ctx, requeueJobs+`kind='kredit.provider_webhook' AND args->>'provider'=$1 AND args->>'event_id'=$2 AND state IN ('retryable','discarded','cancelled')`, in.TargetType, in.TargetID)
 			err = jobErr
 			if err == nil && jobTag.RowsAffected() == 0 {
 				err = errors.New("no failed webhook job is available to retry")
@@ -439,6 +480,10 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 	return preview, nil
 }
 
+// A job that used every attempt would be discarded again at its next failure
+// without the usual retries, so it gets one more, as River's own retry gives.
+const requeueJobs = `UPDATE jobs.river_job SET state='available',scheduled_at=now(),finalized_at=NULL,max_attempts=GREATEST(max_attempts,LEAST(attempt+1,32767)) WHERE `
+
 func restoreSuspension(ctx context.Context, tx pgx.Tx, targetType, id, actor, reason string, version int64) (string, error) {
 	var targetID, previous string
 	if err := tx.QueryRow(ctx, `SELECT target_id::text,previous_status FROM app.platform_suspensions WHERE id=$1::uuid AND target_type=$2 AND version=$3 AND lifted_at IS NULL FOR UPDATE`, id, targetType, version).Scan(&targetID, &previous); err != nil {
@@ -539,6 +584,6 @@ func (s *Store) ActiveHold(ctx context.Context, targetType, targetID, scope stri
 		return false, nil
 	}
 	var blocked bool
-	err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.risk_holds WHERE target_type=$1 AND target_id=$2::uuid AND lifted_at IS NULL AND expires_at>now() AND scope IN ($3,'all_sensitive'))`, targetType, targetID, scope).Scan(&blocked)
+	err := s.pool.QueryRow(ctx, `SELECT app.risk_hold_active($1,$2::uuid,$3)`, targetType, targetID, scope).Scan(&blocked)
 	return blocked, err
 }

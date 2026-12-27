@@ -40,7 +40,7 @@
 		} catch {
 			if (request.current()) error = 'We could not open that invoice. Please try again.';
 		} finally {
-			opening = false;
+			if (request.current()) opening = false;
 		}
 	}
 </script>

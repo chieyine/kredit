@@ -29,9 +29,15 @@ test.beforeAll(async () => {
 			res.end('{}');
 		}
 	});
+	const port = Number(process.env.EDITORIAL_FIXTURE_PORT);
+	if (!Number.isInteger(port) || port < 1 || port > 65535) {
+		throw new Error(
+			`EDITORIAL_FIXTURE_PORT must be an integer between 1 and 65535, got ${process.env.EDITORIAL_FIXTURE_PORT}`
+		);
+	}
 	await new Promise<void>((resolve, reject) => {
 		api.once('error', reject);
-		api.listen(Number(process.env.EDITORIAL_FIXTURE_PORT), '127.0.0.1', resolve);
+		api.listen(port, '127.0.0.1', resolve);
 	});
 });
 test.afterAll(async () => {

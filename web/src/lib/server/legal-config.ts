@@ -1,6 +1,7 @@
 import { env } from '$env/dynamic/private';
 import { error } from '@sveltejs/kit';
 import { legalPublication } from './legal-publication';
+import { isLocalHost } from './local-host';
 
 export type LegalConfig = typeof legalPublication;
 export function loadLegalConfig(): LegalConfig {
@@ -10,7 +11,7 @@ export function loadLegalConfig(): LegalConfig {
 export function assertLaunchWebConfig() {
 	loadLegalConfig();
 	if (env.APP_ENV?.trim().toLowerCase() !== 'production') return;
-	if (!env.FRONTEND_PROXY_SIGNING_KEY || env.FRONTEND_PROXY_SIGNING_KEY.length < 32) {
+	if ((env.FRONTEND_PROXY_SIGNING_KEY?.trim().length ?? 0) < 32) {
 		throw error(503, 'FRONTEND_PROXY_SIGNING_KEY must match the API signing key.');
 	}
 	const origin = env.ORIGIN?.trim();
@@ -24,7 +25,7 @@ export function assertLaunchWebConfig() {
 	} catch {
 		throw error(503, 'API_INTERNAL_URL must be an absolute internal service URL.');
 	}
-	if (!['http:', 'https:'].includes(apiURL.protocol) || ['localhost', '127.0.0.1', '::1'].includes(apiURL.hostname)) {
+	if (!['http:', 'https:'].includes(apiURL.protocol) || isLocalHost(apiURL.hostname)) {
 		throw error(503, 'API_INTERNAL_URL must point to the production internal API service.');
 	}
 }

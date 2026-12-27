@@ -23,7 +23,7 @@ func (s *Server) buyerBankEnrollment(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" && !s.requireCSRF(w, r) {
 		return
 	}
-	current, _, found, err := s.findBuyerMandate(r.Context(), user.ID, r.PathValue("reference"))
+	current, _, found, err := s.runtime.findBuyerMandate(r.Context(), user.ID, r.PathValue("reference"))
 	if financialReadError(w, err) {
 		return
 	}
@@ -90,6 +90,10 @@ func (s *Server) nativeBankWebhook(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, (1<<20)+1))
 	if err != nil {
 		writeProblem(w, 400, "invalid_event", "Could not read event.")
+		return
+	}
+	if len(raw) > 1<<20 {
+		writeProblem(w, http.StatusRequestEntityTooLarge, "event_too_large", "Provider event body exceeds the 1 MiB limit.")
 		return
 	}
 	notice, err := client.ParseNotice(r.Header, raw)

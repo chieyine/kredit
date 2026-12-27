@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { errorText } from '$lib/api/reliable';
+	import { actualPaymentTime, positiveNaira } from '$lib/financial-input';
 	import { readableDate, readableDateTime } from '$lib/datetime';
 	import { nairaInput } from '$lib/money';
 	import { onMount, tick } from 'svelte';
@@ -11,7 +12,6 @@
 		label,
 		actionLabel,
 		eventLabel,
-		kobo,
 		pendingPurchaseClaims,
 		type Purchase
 	} from '$lib/consumer';
@@ -30,6 +30,8 @@
 		note = $state(''),
 		occurred = $state('');
 	const mutation = new Mutation();
+	/** The reference of an action sent before this page was reloaded and never confirmed. */
+	let earlier = $state('');
 	const endpoint = $derived(
 		admin
 			? `/api/v1/ops/consumer-sales/${encodeURIComponent(id)}`
@@ -50,6 +52,7 @@
 		error = '';
 		try {
 			sale = purchase(await read(endpoint));
+			earlier = mutation.pending ? '' : mutation.recoveryReference(endpoint);
 		} catch (e) {
 			error = errorText(e, 'Could not load this purchase.');
 		} finally {
@@ -111,6 +114,12 @@
 			amount = nairaInput(e.amount_kobo);
 			reference = e.reference;
 			occurred = e.occurred_at;
+		} else {
+			// Leaving a customer's report must not carry its unchecked details into
+			// a separate receipt.
+			amount = '';
+			reference = '';
+			occurred = '';
 		}
 	}
 	async function submit() {
@@ -129,15 +138,18 @@
 				related_id: related,
 				reference
 			};
-			if (['payment', 'claim', 'refund', 'reduce_price'].includes(action)) body.amount_kobo = kobo(amount);
+			if (['payment', 'claim', 'refund', 'reduce_price'].includes(action)) body.amount_kobo = positiveNaira(amount);
 			if (['payment', 'claim', 'refund'].includes(action)) {
 				const found = pendingClaims.find((e) => e.id === related);
-				body.occurred_at = found?.occurred_at ?? new Date(occurred).toISOString();
+				body.occurred_at = found?.occurred_at ?? actualPaymentTime(occurred);
 			}
-			const data = await mutation.send(endpoint, body, purchase);
+			// Every action names the version it was decided on, and the server refuses
+			// an older one, so changed details can never take effect twice.
+			const data = await mutation.send(endpoint, body, purchase, { guardedByRecord: true });
 			sale = purchase(data);
 			message = doneMessage(action);
 			action = '';
+			earlier = '';
 		} catch (e) {
 			error = errorText(e, 'The action was not confirmed.');
 		} finally {
@@ -174,6 +186,10 @@
 	{#if error}<p role="alert" class="error">{error}</p>
 		{#if mutation.pending}<button onclick={retry} disabled={busy}>Retry the same unconfirmed action</button
 			>{/if}{/if}{#if message}<p role="status">{message}</p>{/if}
+	{#if earlier && !error}<p role="status">
+			An earlier action on this purchase was not confirmed. Check the purchase history below. If it is not there, you
+			can do it again. Reference for support: <code>{earlier}</code>
+		</p>{/if}
 	{#if !sale}<p>{busy ? 'Opening purchase…' : 'Purchase unavailable.'}</p>
 		<button onclick={load} disabled={busy}>Try again</button>{:else}
 		<header class="feature-heading purchase-heading">
@@ -369,7 +385,8 @@
 								maxlength="200"
 								readonly={Boolean(related)}
 							/></label
-						>{#if !related}<label>When money moved<input type="datetime-local" bind:value={occurred} required /></label
+						>{#if !related}<label
+								>When money moved (Lagos time)<input type="datetime-local" bind:value={occurred} required /></label
 							>{/if}{/if}
 					{#if !['accept', 'received', 'decline'].includes(action)}<label
 							>{buyer ? 'What happened' : 'Reason and evidence'}<textarea

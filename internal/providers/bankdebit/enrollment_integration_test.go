@@ -156,3 +156,75 @@ func TestCancellationStaysPausedWhenBankStillReportsActive(t *testing.T) {
 		t.Fatalf("bank response revived withdrawn permission: %+v", current)
 	}
 }
+
+func TestInterruptedEnrollmentsAreListedPastMissingDetails(t *testing.T) {
+	dsn := os.Getenv("KREDIT_NATIVE_TEST_DB")
+	if dsn == "" {
+		t.Skip("skipping native bank debit integration test: KREDIT_NATIVE_TEST_DB is not configured")
+	}
+	if !strings.Contains(dsn, "/kredit_native_audit?") {
+		t.Fatal("requires the disposable kredit_native_audit database")
+	}
+	ctx := t.Context()
+	admin, e := pgxpool.New(ctx, dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(admin.Close)
+	user, operator := uuid.NewString(), uuid.NewString()
+	for _, id := range []string{user, operator} {
+		if _, e = admin.Exec(ctx, `INSERT INTO app.users(id,normalized_email,status) VALUES($1::uuid,$2,'active')`, id, id+"@example.test"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, e = admin.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_admin',$1::uuid,'Bank recovery test')`, operator); e != nil {
+		t.Fatal(e)
+	}
+	cfg, e := pgxpool.ParseConfig(dsn)
+	if e != nil {
+		t.Fatal(e)
+	}
+	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error { _, e := c.Exec(ctx, "SET ROLE kredit_app"); return e }
+	pool, e := pgxpool.NewWithConfig(ctx, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(pool.Close)
+	provider := "list-" + user[:8]
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), `DELETE FROM app.bank_debit_enrollments WHERE provider=$1`, provider)
+	})
+	// The first saved request has no business, and more follow than fit a page.
+	total := mandates.AttemptLimit + 1
+	if _, e = admin.Exec(ctx, `INSERT INTO app.bank_debit_enrollments(provider,reference,user_id,input,state,created_at) SELECT $1,md5($1||n),$2::uuid,'{}','STARTED',now()-interval '1 day' FROM generate_series(1,$3::int) n`, provider, user, total); e != nil {
+		t.Fatal(e)
+	}
+	store, seen, next := NewStore(pool, ""), map[string]int{}, ""
+	for range 50 {
+		after, e := mandates.ParseAttemptCursor(next)
+		if e != nil {
+			t.Fatal(e)
+		}
+		items, e := store.Pending(ctx, operator, after)
+		if e != nil {
+			t.Fatal(e)
+		}
+		items, next = mandates.MergeAttempts(items)
+		for _, item := range items {
+			if strings.HasPrefix(item.ID, "native:"+provider+":") {
+				seen[item.ID]++
+			}
+		}
+		if next == "" {
+			break
+		}
+	}
+	if len(seen) != total {
+		t.Fatalf("listed %d of %d interrupted requests", len(seen), total)
+	}
+	for id, count := range seen {
+		if count != 1 {
+			t.Fatalf("%s listed %d times", id, count)
+		}
+	}
+}

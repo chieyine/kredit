@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"kredit/internal/audit"
 	"kredit/internal/auth"
@@ -54,7 +56,7 @@ func (s *Server) requestOTP(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid_request", "That verification purpose is not available here.")
 		return
 	}
-	challenge, code, err := s.runtime.Auth.RequestOTP(input.Identifier, input.Channel, purpose)
+	challenge, code, err := s.runtime.Auth.RequestOTPFrom(rateLimitClient(s.clientIP(r)), input.Identifier, input.Channel, purpose)
 	if err != nil {
 		writeProblem(w, http.StatusTooManyRequests, "otp_unavailable", err.Error())
 		return
@@ -308,7 +310,52 @@ func (s *Server) recordSecurityEvent(r *http.Request, action, resourceType, outc
 	if s == nil || s.runtime == nil || s.runtime.Audit == nil {
 		return
 	}
+	// Anyone can cause these refusals without an account, and each saved event is
+	// a permanent database row. Keep a sample every minute and count the rest.
+	if s.runtime.Metrics != nil {
+		s.runtime.Metrics.Inc("security_" + action)
+	}
+	keep, skipped := s.securityEvents.allow(action, time.Now())
+	if skipped > 0 && s.logger != nil {
+		s.logger.Warn("security refusals were counted but not saved individually", "action", action, "count", skipped)
+	}
+	if !keep {
+		return
+	}
 	s.runtime.Audit.Append(audit.Event{Action: action, ResourceType: resourceType, Outcome: outcome, Severity: severity, RequestID: requestIDFromContext(r.Context())})
+}
+
+const savedSecurityEventsPerMinute = 30
+
+type eventSampler struct {
+	mu      sync.Mutex
+	windows map[string]*eventWindow
+}
+
+type eventWindow struct {
+	started time.Time
+	seen    int
+}
+
+// allow reports whether to save this event, and how many the previous minute
+// left out.
+func (e *eventSampler) allow(action string, now time.Time) (bool, int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.windows == nil {
+		e.windows = map[string]*eventWindow{}
+	}
+	window := e.windows[action]
+	skipped := 0
+	if window == nil || now.Sub(window.started) >= time.Minute {
+		if window != nil {
+			skipped = max(0, window.seen-savedSecurityEventsPerMinute)
+		}
+		window = &eventWindow{started: now}
+		e.windows[action] = window
+	}
+	window.seen++
+	return window.seen <= savedSecurityEventsPerMinute, skipped
 }
 
 func sessionTokenFromRequest(r *http.Request) string {

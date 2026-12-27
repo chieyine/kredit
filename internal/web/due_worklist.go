@@ -27,17 +27,17 @@ func (s *Server) listOrganizationDue(w http.ResponseWriter, r *http.Request) {
 		body  map[string]any
 	}
 	dueItems := []dueItem{}
+	schedules, err := s.runtime.Schedules.ForContext(r.Context()).ItemsForObligations(obligationIDs(views, owedObligation))
+	if financialReadError(w, err) {
+		return
+	}
 	for _, v := range views {
 		if v.Obligation == nil || v.Obligation.OutstandingKobo <= 0 {
 			continue
 		}
-		_, schedule, err := s.runtime.Schedules.ForContext(r.Context()).GetForObligation(v.Obligation.ID)
-		if financialReadError(w, err) {
-			return
-		}
 		var amount ledger.Money
 		var due time.Time
-		for _, item := range schedule {
+		for _, item := range schedules[v.Obligation.ID] {
 			remaining := item.PrincipalDueKobo - item.AllocatedKobo
 			if item.State == "CANCELLED" || remaining <= 0 || item.DueAt.After(horizon) {
 				continue

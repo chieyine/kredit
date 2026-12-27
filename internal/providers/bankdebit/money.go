@@ -9,7 +9,14 @@ import (
 )
 
 // Naira emits an exact JSON decimal; binary floats never enter the money path.
-func Naira(kobo int64) json.Number { return json.Number(fmt.Sprintf("%d.%02d", kobo/100, kobo%100)) }
+func Naira(kobo int64) json.Number {
+	sign := ""
+	if kobo < 0 {
+		sign = "-"
+		kobo = -kobo
+	}
+	return json.Number(fmt.Sprintf("%s%d.%02d", sign, uint64(kobo)/100, uint64(kobo)%100))
+}
 
 // Kobo parses a strict non-negative JSON decimal with at most two fractional digits
 // directly into int64 kobo, rejecting scientific notation, fractions, and overflow.

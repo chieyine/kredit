@@ -2,45 +2,53 @@ package payments
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
+// postingResultTx answers posting inserts in order: false means the account
+// does not exist, so the insert returned no row.
 type postingResultTx struct {
 	pgx.Tx
-	results []string
+	results []bool
 	calls   int
 }
 
-func (t *postingResultTx) QueryRow(context.Context, string, ...any) pgx.Row {
-	return postingTransactionRow{}
-}
-func (t *postingResultTx) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
-	result := t.results[t.calls]
-	t.calls++
-	return pgconn.NewCommandTag(result), nil
+func (t *postingResultTx) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	switch {
+	case strings.Contains(sql, "INSERT INTO ledger.postings"):
+		found := t.results[t.calls]
+		t.calls++
+		if !found {
+			return journalReplayTestRow{err: pgx.ErrNoRows}
+		}
+		return journalReplayTestRow{values: []any{int64(1)}}
+	case strings.Contains(sql, "INSERT INTO ledger.transactions"):
+		return journalReplayTestRow{values: []any{"transaction"}}
+	}
+	return journalReplayTestRow{values: []any{"transaction", "payment_recognized", "payment", "payment", "key", time.Now(), time.Now()}}
 }
 
-type postingTransactionRow struct{}
-
-func (postingTransactionRow) Scan(dest ...any) error { *dest[0].(*string) = "transaction"; return nil }
+func (t *postingResultTx) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return &journalReplayTestRows{}, nil
+}
 
 func TestPaymentRequiresBothLedgerPostings(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		results   []string
+		results   []bool
 		wantError bool
 	}{
-		{"missing debit account", []string{"INSERT 0 0"}, true},
-		{"missing credit account", []string{"INSERT 0 1", "INSERT 0 0"}, true},
-		{"both accounts", []string{"INSERT 0 1", "INSERT 0 1"}, false},
+		{"missing debit account", []bool{false}, true},
+		{"missing credit account", []bool{true, false}, true},
+		{"both accounts", []bool{true, true}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tx := &postingResultTx{results: tc.results}
-			err := postLedgerTx(context.Background(), tx, "payment_recognized", "payment", "key", time.Now(), "debit", "credit", 100)
+			err := (&PostgresStore{}).postLedgerTx(context.Background(), tx, "payment_recognized", "payment", "key", time.Now(), "debit", "credit", 100)
 			if (err != nil) != tc.wantError {
 				t.Fatalf("posting error=%v; want failure=%v", err, tc.wantError)
 			}

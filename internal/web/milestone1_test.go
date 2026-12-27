@@ -47,7 +47,7 @@ func TestSupplierOnboardingAndTenantBoundaries(t *testing.T) {
 		t.Fatal("expected csrf cookie")
 	}
 
-	organizationResponse := doJSON(t, client, "/api/v1/organizations", http.MethodPost, map[string]string{"legal_name": "ABC Pharmaceuticals Ltd", "business_type": "limited_company", "business_address": "Lagos", "industry": "pharmaceuticals"}, map[string]string{"X-CSRF-Token": csrfValue}, http.StatusCreated)
+	organizationResponse := doJSON(t, client, "/api/v1/organizations", http.MethodPost, map[string]string{"legal_name": "ABC Pharmaceuticals Ltd", "business_type": "limited_company", "business_address": "Lagos", "industry": "pharmaceuticals"}, map[string]string{"X-CSRF-Token": csrfValue, "Idempotency-Key": "create-business"}, http.StatusCreated)
 	var organizationPayload struct {
 		Organization struct {
 			ID string `json:"id"`

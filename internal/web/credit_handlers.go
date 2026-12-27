@@ -269,6 +269,9 @@ func (s *Server) sendCreditRequest(w http.ResponseWriter, r *http.Request) {
 	if !s.requireSaleRiskClear(w, r, orgID, existing.Request.BuyerUserID, "credit") {
 		return
 	}
+	if !s.requireScannedInvoice(w, r, existing.Request, user.ID) {
+		return
+	}
 	v, err := s.runtime.Credit.Send(id, user.ID)
 	if err != nil {
 		writeRefusal(w, "credit_send_failed", err, "")
@@ -510,6 +513,9 @@ func (s *Server) acceptCreditRequest(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusForbidden, "buyer_authority_required", "Verified authority for this buyer business is required.")
 		return
 	}
+	if !s.requireScannedInvoice(w, r, request.Request, user.ID) {
+		return
+	}
 	v, err := s.runtime.Credit.Accept(id, user.ID, in.AgreementVersionID, in.AgreementHash, in.MandateProviderID, session.AuthenticationLevel, buyers.VerificationCurrent(portal, time.Now()), portal.Representative.AuthorityStatus == "verified")
 	if err != nil {
 		writeRefusal(w, "credit_acceptance_failed", err, "")
@@ -623,4 +629,24 @@ func (s *Server) validateCreditInvoice(r *http.Request, organization, actor, id,
 		return errors.New("the invoice is incomplete or unavailable for this business")
 	}
 	return nil
+}
+
+// requireScannedInvoice stops an unchecked invoice from reaching a buyer or an
+// accepted agreement. A draft may still hold one while the check runs.
+func (s *Server) requireScannedInvoice(w http.ResponseWriter, r *http.Request, sale credit.CreditRequest, actor string) bool {
+	if sale.InvoiceDocumentID == "" {
+		return true
+	}
+	document, err := s.runtime.Documents.ReadForTenant(r.Context(), sale.InvoiceDocumentID, actor, sale.SupplierOrganizationID)
+	switch {
+	case err != nil:
+		writeProblem(w, http.StatusConflict, "invoice_unavailable", "We could not check the invoice for this sale. Please try again.")
+	case document.Purpose != "credit_invoice" || document.SHA256 != sale.InvoiceDocumentHash || document.UploadCompletedAt.IsZero() || document.ScanState == documents.ScanRejected:
+		writeProblem(w, http.StatusConflict, "invoice_rejected", "The invoice on this sale failed its safety check. Attach another copy before continuing.")
+	case document.ScanState != documents.ScanClean:
+		writeProblem(w, http.StatusConflict, "invoice_scan_pending", "The invoice is still being checked for safety. Please try again in a few minutes.")
+	default:
+		return true
+	}
+	return false
 }

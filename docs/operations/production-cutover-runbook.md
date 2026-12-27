@@ -12,7 +12,7 @@ Set `LEGAL_ENTITY_NAME` to the approved operator name. Optional settings are `VP
 
 ## Migration 213: one person per business
 
-The API and worker require migrations through 221. Migration 213 is pre-launch cleanup for the one-owner product, not a customer-account conversion. It drops unused staff invitation, delegation, branch, internal credit-approval, proposed-terms import and history tables, along with the obsolete shared process-status table. It removes staff-only columns and constraints. Customer invitations, business ownership and financial records remain.
+The API and worker require migrations through 238. Migration 213 is pre-launch cleanup for the one-owner product, not a customer-account conversion. It drops unused staff invitation, delegation, branch, internal credit-approval, proposed-terms import and history tables, along with the obsolete shared process-status table. It removes staff-only columns and constraints. Customer invitations, business ownership and financial records remain.
 
 Use the stopped-writer and backup sequence below for any existing installation. Before applying it, confirm the following ownership preflight returns no rows:
 

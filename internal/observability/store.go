@@ -18,19 +18,30 @@ type Duration struct {
 	Count           uint64  `json:"count"`
 	SumMilliseconds float64 `json:"sum_milliseconds"`
 	MaxMilliseconds float64 `json:"max_milliseconds"`
+	// P95Milliseconds covers the last five minutes; zero without any sample.
 	P95Milliseconds float64 `json:"p95_milliseconds"`
+	recent          bool
 }
+
+type sample struct {
+	at           time.Time
+	milliseconds float64
+}
+
+// latencyWindow keeps a percentile about now. Without it a short spike stays in
+// the summary until enough new requests arrive, for hours on a quiet service.
+const latencyWindow = 5 * time.Minute
 
 type Store struct {
 	mu             sync.RWMutex
 	counters       map[string]uint64
-	durations      map[string][]float64
+	durations      map[string][]sample
 	durationTotals map[string]Duration
 	now            func() time.Time
 }
 
 func NewStore() *Store {
-	return &Store{counters: map[string]uint64{}, durations: map[string][]float64{}, durationTotals: map[string]Duration{}, now: func() time.Time { return time.Now().UTC() }}
+	return &Store{counters: map[string]uint64{}, durations: map[string][]sample{}, durationTotals: map[string]Duration{}, now: func() time.Time { return time.Now().UTC() }}
 }
 func (s *Store) Inc(name string) {
 	name = metricName(name)
@@ -67,7 +78,7 @@ func (s *Store) ObserveDuration(name string, duration time.Duration) {
 		copy(samples[:1024], samples[len(samples)-1024:])
 		samples = samples[:1024]
 	}
-	s.durations[name] = append(samples, milliseconds)
+	s.durations[name] = append(samples, sample{at: s.now(), milliseconds: milliseconds})
 	s.mu.Unlock()
 }
 
@@ -84,29 +95,36 @@ func metricName(name string) string {
 			return ""
 		}
 	}
-	return name
+	// Prometheus has no dots in names. One spelling here keeps two callers from
+	// producing the same exported name twice, which makes a scrape fail.
+	return strings.ReplaceAll(name, ".", "_")
 }
 
 func (s *Store) Snapshot() Snapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	now := s.now()
 	values := make(map[string]uint64, len(s.counters))
 	for key, value := range s.counters {
 		values[key] = value
 	}
 	durations := make(map[string]Duration, len(s.durations))
 	for key, samples := range s.durations {
-		if len(samples) == 0 {
-			continue
-		}
-		ordered := append([]float64(nil), samples...)
-		sort.Float64s(ordered)
-		index := int(float64(len(ordered)-1) * 0.95)
 		total := s.durationTotals[key]
-		total.P95Milliseconds = ordered[index]
+		var recent []float64
+		for _, sample := range samples {
+			if now.Sub(sample.at) <= latencyWindow {
+				recent = append(recent, sample.milliseconds)
+			}
+		}
+		if len(recent) > 0 {
+			sort.Float64s(recent)
+			total.P95Milliseconds = recent[int(float64(len(recent)-1)*0.95)]
+			total.recent = true
+		}
 		durations[key] = total
 	}
-	return Snapshot{GeneratedAt: s.now(), Counters: values, Durations: durations}
+	return Snapshot{GeneratedAt: now, Counters: values, Durations: durations}
 }
 
 // Prometheus returns a stable, privacy-safe text exposition for internal
@@ -121,7 +139,7 @@ func (s *Store) Prometheus() string {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		name := "kredit_" + strings.ReplaceAll(key, ".", "_")
+		name := "kredit_" + key
 		builder.WriteString("# TYPE " + name + " counter\n")
 		fmt.Fprintf(&builder, "%s %d\n", name, snapshot.Counters[key])
 	}
@@ -131,12 +149,15 @@ func (s *Store) Prometheus() string {
 	}
 	sort.Strings(durationKeys)
 	for _, key := range durationKeys {
-		name := "kredit_" + strings.ReplaceAll(key, ".", "_")
+		name := "kredit_" + key
 		value := snapshot.Durations[key]
 		builder.WriteString("# TYPE " + name + "_milliseconds summary\n")
 		fmt.Fprintf(&builder, "%s_milliseconds_count %d\n", name, value.Count)
 		fmt.Fprintf(&builder, "%s_milliseconds_sum %g\n", name, value.SumMilliseconds)
-		fmt.Fprintf(&builder, "%s_milliseconds{quantile=\"0.95\"} %g\n", name, value.P95Milliseconds)
+		// No recent sample means no percentile, not a fast or an old one.
+		if value.recent {
+			fmt.Fprintf(&builder, "%s_milliseconds{quantile=\"0.95\"} %g\n", name, value.P95Milliseconds)
+		}
 	}
 	return builder.String()
 }

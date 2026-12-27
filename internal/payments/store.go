@@ -76,8 +76,8 @@ type RecordInput struct {
 	PaidAt            time.Time
 	RecordedBy        string
 	IdempotencyKey    string
-	// ConfirmDuplicateReference records a payment although this debt already has
-	// one with the same transfer reference.
+	// ConfirmDuplicateReference records a payment although the supplier already
+	// has one with the same transfer reference.
 	ConfirmDuplicateReference bool
 }
 type SnapshotFunc func(string) (ObligationSnapshot, error)
@@ -122,8 +122,8 @@ type Store struct {
 	newID           func() string
 	allocate        AllocationFunc
 	reallocate      ReverseAllocationFunc
-	markCollected   func(string, ledger.Money) error
-	unmarkCollected func(string, ledger.Money) error
+	markCollected   func([]AllocationTarget) error
+	unmarkCollected func([]AllocationTarget) error
 }
 
 func NewStore(ledgerStore ledger.Service, lookup SnapshotFunc, apply ApplyFunc) *Store {
@@ -134,12 +134,13 @@ func NewStoreWithAllocator(ledgerStore ledger.Service, lookup SnapshotFunc, appl
 	return &Store{ledger: ledgerStore, lookup: lookup, apply: apply, allocate: allocate, reallocate: reallocate, payments: map[string]*Payment{}, allocations: map[string][]*Allocation{}, byKey: map[string]string{}, recording: map[string]*memoryOperation{}, blocked: map[string]*memoryOperation{}, now: func() time.Time { return time.Now().UTC() }, newID: newIdentifier}
 }
 
-func (s *Store) SetCollectedMarker(marker func(string, ledger.Money) error) {
+// SetCollectedMarker receives the exact schedule items a bank collection paid.
+func (s *Store) SetCollectedMarker(marker func([]AllocationTarget) error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.markCollected = marker
 }
-func (s *Store) SetCollectedReversalMarker(marker func(string, ledger.Money) error) {
+func (s *Store) SetCollectedReversalMarker(marker func([]AllocationTarget) error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.unmarkCollected = marker
@@ -186,16 +187,17 @@ func (s *Store) Record(input RecordInput) (recorded Payment, allocated Allocatio
 	if s.ledger == nil || s.lookup == nil || s.apply == nil {
 		return Payment{}, Allocation{}, errors.New("payment dependencies unavailable")
 	}
-	if reference := NormalizeReference(input.ProviderReference); reference != "" && input.SourceType != SourceCollected && !input.ConfirmDuplicateReference {
-		for _, other := range s.payments {
-			if other.ObligationID == input.ObligationID && other.State == StateRecognized && NormalizeReference(other.ProviderReference) == reference {
-				return Payment{}, Allocation{}, ErrReferenceUsed
-			}
-		}
-	}
 	snapshot, err := s.lookup(input.ObligationID)
 	if err != nil {
 		return Payment{}, Allocation{}, err
+	}
+	if reference := NormalizeReference(input.ProviderReference); reference != "" && input.SourceType != SourceCollected && !input.ConfirmDuplicateReference {
+		for _, other := range s.payments {
+			sameScope := other.ObligationID == input.ObligationID || referenceSpansSales(input) && other.SupplierOrganizationID == snapshot.SupplierOrganizationID
+			if sameScope && other.State == StateRecognized && NormalizeReference(other.ProviderReference) == reference {
+				return Payment{}, Allocation{}, ErrReferenceUsed
+			}
+		}
 	}
 	if defaultCurrency(input.Currency, snapshot.Currency) != snapshot.Currency {
 		return Payment{}, Allocation{}, errors.New("payment currency must match the obligation")
@@ -249,7 +251,7 @@ func (s *Store) Record(input RecordInput) (recorded Payment, allocated Allocatio
 	}
 	if payment.SourceType == SourceCollected && !paidAt.Before(snapshot.CollectionAt) && s.markCollected != nil {
 		operation.stage = "collected allocation marker"
-		if err := s.markCollected(input.ObligationID, payment.AmountKobo); err != nil {
+		if err := s.markCollected(targets); err != nil {
 			return Payment{}, Allocation{}, err
 		}
 		payment.collectedMarked = true
@@ -328,8 +330,14 @@ func samePaymentIntent(existing Payment, requested RecordInput) bool {
 	return requested.PaidAt.IsZero() || requested.PaidAt.Equal(existing.PaidAt)
 }
 
-// ErrReferenceUsed stops one bank transfer from reducing a debt twice.
-var ErrReferenceUsed = errors.New("this debt already has a payment with the same transfer reference; check the payment history before recording it again")
+// referenceSpansSales reports whether a reference is checked against all of the
+// supplier's sales. A buyer's report names the sale it paid and the supplier
+// checks each one against the bank record, so one transfer that covers several
+// sales is reported once for each.
+func referenceSpansSales(input RecordInput) bool { return input.SourceType != SourceBuyerClaim }
+
+// ErrReferenceUsed stops one bank transfer from being counted twice.
+var ErrReferenceUsed = errors.New("a payment with the same transfer reference is already recorded; check the payment history before recording it again")
 
 // NormalizeReference compares transfer references as people type them.
 func NormalizeReference(reference string) string {
@@ -420,7 +428,7 @@ func (s *Store) Reverse(paymentID, actor, reason string) (reversed Payment, retE
 	// Preserve collected <= allocated while removing the original allocation.
 	if p.SourceType == SourceCollected && p.collectedMarked && s.unmarkCollected != nil {
 		operation.stage = "collected allocation reversal"
-		if err := s.unmarkCollected(p.ObligationID, p.AmountKobo); err != nil {
+		if err := s.unmarkCollected(targets); err != nil {
 			return Payment{}, err
 		}
 	}

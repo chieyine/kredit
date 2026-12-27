@@ -74,7 +74,7 @@ func TestClaimHoldsCannotOverflowAndReturnedReviewsCannotChangeHistory(t *testin
 		t.Fatalf("external mutation changed review: %+v %v", loaded, err)
 	}
 	*loaded.ReviewedAt = time.Time{}
-	again := store.ListForObligation(ctx, "debt")
+	again, _ := store.ReadForObligation(ctx, "debt")
 	for _, item := range again {
 		if item.ID == claim.ID && !item.ReviewedAt.Equal(original) {
 			t.Fatal("read exposed mutable review")

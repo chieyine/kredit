@@ -63,18 +63,6 @@ func (s *PostgresStore) loadViewForTenant(requestID, userID, organizationID stri
 	return view, tx.Commit(ctx)
 }
 
-func (s *PostgresStore) hydrateByObligation(obligationID string) error {
-	s.mu.RLock()
-	for _, obligation := range s.obligations {
-		if obligation.ID == obligationID {
-			s.mu.RUnlock()
-			return nil
-		}
-	}
-	s.mu.RUnlock()
-	return errors.New("credit tenant context is required before loading an obligation")
-}
-
 func (s *PostgresStore) hydrateByObligationForTenant(obligationID, userID, organizationID string) error {
 	if s == nil || s.pool == nil {
 		return errors.New("credit database is not configured")

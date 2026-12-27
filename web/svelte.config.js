@@ -19,7 +19,11 @@ const config = {
 				'style-src': ['self', 'unsafe-inline'],
 				'img-src': ['self', 'data:'],
 				'font-src': ['self', 'data:'],
-				'connect-src': ['self', ...(process.env.NODE_ENV === 'production' ? [] : ['ws:', 'wss:'])],
+				// Only the Vite dev server, which sets this itself, needs websockets.
+				'connect-src': ['self', ...(process.env.NODE_ENV === 'development' ? ['ws:', 'wss:'] : [])],
+				'object-src': ['none'],
+				'frame-src': ['none'],
+				'worker-src': ['self'],
 				'frame-ancestors': ['none'],
 				'base-uri': ['self'],
 				'form-action': ['self']

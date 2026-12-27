@@ -114,6 +114,7 @@ func TestOneBankPermissionCannotBePromisedTwice(t *testing.T) {
 	ctx, tx := boundaryTx(t)
 	buyer, org := boundaryUser(t, ctx, tx), boundaryOrganization(t, ctx, tx)
 	business, mandate := uuid.NewString(), uuid.NewString()
+	must(t, ctx, tx, `INSERT INTO app.businesses(id,owner_user_id,legal_name,business_type,business_address,industry) VALUES($1::uuid,$2::uuid,'Fixture buyer','limited_company','Lagos','retail')`, business, buyer)
 	must(t, ctx, tx, `INSERT INTO app.payment_mandates(id,buyer_subject_type,buyer_subject_id,provider,provider_mandate_id,mandate_type,amount_ceiling_kobo,state,accepted_disclosure_version) VALUES($1::uuid,'business',$2::uuid,'boundary',$1,'variable',10000,'active','v1')`, mandate, business)
 	request := `INSERT INTO app.credit_requests(supplier_organization_id,buyer_user_id,buyer_business_id,principal_kobo,goods_description,due_date,collection_at,state,created_by,mandate_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,'goods',current_date+7,now()+interval '7 days','DRAFT',$2::uuid,$5::uuid)`
 	must(t, ctx, tx, request, org, buyer, business, 6000, mandate)

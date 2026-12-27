@@ -321,6 +321,12 @@ resource "kubernetes_deployment_v1" "web" {
             name  = "APP_ENV"
             value = var.environment
           }
+          # Without this every visitor is signed with the ingress address and
+          # shares one rate limit.
+          env {
+            name  = "ADDRESS_HEADER"
+            value = var.visitor_address_header
+          }
           env {
             name = "FRONTEND_PROXY_SIGNING_KEY"
             value_from {

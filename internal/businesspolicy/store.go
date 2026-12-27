@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"kredit/internal/access"
+	"kredit/internal/audit"
 	"kredit/internal/config"
 
 	"github.com/google/uuid"
@@ -163,6 +165,14 @@ func (s *Store) History(ctx context.Context) ([]Change, []Event, error) {
 	}
 	return changes, events, tx.Commit(ctx)
 }
+
+// InvalidError means the request itself must be corrected: sending it again
+// later cannot succeed.
+type InvalidError struct{ Cause error }
+
+func (e InvalidError) Error() string { return e.Cause.Error() }
+func (e InvalidError) Unwrap() error { return e.Cause }
+
 func admin(ctx context.Context, tx pgx.Tx, actor string) error {
 	var allowed bool
 	err := tx.QueryRow(ctx, `SELECT app.is_active_policy_admin($1::uuid)`, actor).Scan(&allowed)
@@ -170,7 +180,7 @@ func admin(ctx context.Context, tx pgx.Tx, actor string) error {
 		return err
 	}
 	if !allowed {
-		return errors.New("an active platform administrator is required")
+		return fmt.Errorf("an active platform administrator is required: %w", access.ErrOperatorAuthority)
 	}
 	return nil
 }
@@ -198,13 +208,13 @@ func (s *Store) Propose(ctx context.Context, actor string, in Proposal) (string,
 	// Match the timestamp PostgreSQL persists so exact retries remain identical.
 	in.EffectiveAt = in.EffectiveAt.Truncate(time.Microsecond)
 	if _, err := uuid.Parse(in.ID); err != nil {
-		return "", errors.New("a unique change identifier is required")
+		return "", InvalidError{Cause: errors.New("a unique change identifier is required")}
 	}
 	if !reasonOK(in.Reason) {
-		return "", errors.New("provide a reason between 8 and 2000 characters")
+		return "", InvalidError{Cause: errors.New("provide a reason between 8 and 2000 characters")}
 	}
 	if err := in.Values.ValidateDeployment(s.deployment); err != nil {
-		return "", err
+		return "", InvalidError{Cause: err}
 	}
 	tx, err := s.lock(ctx)
 	if err != nil {
@@ -239,7 +249,7 @@ func (s *Store) Propose(ctx context.Context, actor string, in Proposal) (string,
 		return "", errors.New("settings changed; refresh before proposing")
 	}
 	if !Changed(current.Values, in.Values) {
-		return "", errors.New("the proposal does not change any settings")
+		return "", InvalidError{Cause: errors.New("the proposal does not change any settings")}
 	}
 	var busy bool
 	var now time.Time
@@ -251,7 +261,7 @@ func (s *Store) Propose(ctx context.Context, actor string, in Proposal) (string,
 		return "", errors.New("resolve or cancel the pending or scheduled change first")
 	}
 	if !in.EffectiveAt.After(now) || in.EffectiveAt.After(now.AddDate(1, 0, 0)) {
-		return "", errors.New("choose a future effective date within one year")
+		return "", InvalidError{Cause: errors.New("choose a future effective date within one year")}
 	}
 	b, _ := json.Marshal(in.Values)
 	_, err = tx.Exec(ctx, `INSERT INTO app.business_policy_changes(id,base_revision,values,proposed_by,reason,effective_at) VALUES($1::uuid,$2,$3::jsonb,$4::uuid,$5,$6)`, in.ID, in.BaseRevision, b, actor, strings.TrimSpace(in.Reason), in.EffectiveAt)
@@ -265,10 +275,10 @@ func (s *Store) Propose(ctx context.Context, actor string, in Proposal) (string,
 }
 func (s *Store) Decide(ctx context.Context, id, actor, action, reason string) error {
 	if !reasonOK(reason) {
-		return errors.New("provide a reason between 8 and 2000 characters")
+		return InvalidError{Cause: errors.New("provide a reason between 8 and 2000 characters")}
 	}
 	if action != "approve" && action != "reject" && action != "cancel" {
-		return errors.New("unsupported decision")
+		return InvalidError{Cause: errors.New("unsupported decision")}
 	}
 	tx, err := s.lock(ctx)
 	if err != nil {
@@ -284,7 +294,7 @@ func (s *Store) Decide(ctx context.Context, id, actor, action, reason string) er
 		return err
 	}
 	if !allowed {
-		return errors.New("this role cannot approve policy changes")
+		return fmt.Errorf("this role cannot approve policy changes: %w", access.ErrOperatorAuthority)
 	}
 
 	var author, state string
@@ -333,6 +343,9 @@ func (s *Store) Decide(ctx context.Context, id, actor, action, reason string) er
 		return err
 	}
 	if err = record(ctx, tx, id, actor, action, reason); err != nil {
+		return err
+	}
+	if err = audit.RecordAttached(ctx, tx, nil); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

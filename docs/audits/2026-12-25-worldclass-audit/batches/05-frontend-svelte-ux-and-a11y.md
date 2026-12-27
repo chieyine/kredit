@@ -47,7 +47,7 @@
 
 ### 5. [MEDIUM] Retry clearing on nothingChanged/executed:false can report an already-committed first attempt as unchanged
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/api/mutation.ts keeps the saved request when a retry is refused for sign-in, permission, lock or rate limit, and says the first attempt is still unconfirmed)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/api/mutation.ts` (lines `173-205`)
 - **Category**: `Financial & Ledger Correctness / Reliability & Concurrency`
@@ -57,7 +57,7 @@
 
 ### 6. [MEDIUM] Clearing claim selector in ConsumerPurchase retains stale claim amount, reference, and timestamp
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/ConsumerPurchase.svelte clears the amount, reference and time when the customer report is deselected)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/ConsumerPurchase.svelte` (lines `107-115,348-355`)
 - **Category**: `Financial & Ledger Correctness / Frontend UX`
@@ -67,7 +67,7 @@
 
 ### 7. [MEDIUM] ConsumerPurchase parses payment/claim/refund timestamps in browser local timezone instead of Africa/Lagos
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/ConsumerPurchase.svelte reads payment times as Lagos time, whatever the device timezone)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/ConsumerPurchase.svelte` (lines `133-136,369`)
 - **Category**: `Financial & Ledger Correctness`
@@ -77,7 +77,7 @@
 
 ### 8. [MEDIUM] Missing request cancellation and org-match guards in ConsumerSales allow cross-org admin form overwrites
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/ConsumerSales.svelte ignores late replies and will not save settings loaded for another organization)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/ConsumerSales.svelte` (lines `68-81,108-162`)
 - **Category**: `Tenant Isolation & RLS / Reliability & Concurrency`
@@ -87,7 +87,7 @@
 
 ### 9. [MEDIUM] PlatformGovernance reports committed ownership transfers as failed when post-commit refresh errors
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/PlatformGovernance.svelte reports a saved ownership change as saved even when the refresh after it fails)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/PlatformGovernance.svelte` (lines `10,45-54,85-93,110-130`)
 - **Category**: `Reliability & Concurrency / Frontend UX`
@@ -97,7 +97,7 @@
 
 ### 10. [MEDIUM] RetainedAccounts allows unconfirmed removal of live reconciliation accounts and re-parses JSON every keystroke
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/RetainedAccounts.svelte asks for confirmation before removing an account and keeps stable rows instead of re-reading JSON on each key press)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/RetainedAccounts.svelte` (lines `19-38,61-119`)
 - **Category**: `Financial & Ledger Correctness / Frontend UX`
@@ -107,7 +107,7 @@
 
 ### 11. [MEDIUM] SellerSettlements load() lacks stale-response guarding and prop-change reloading
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/SellerSettlements.svelte ignores late replies and reloads when the organization changes)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/components/SellerSettlements.svelte` (lines `41-77, 140`)
 - **Category**: `Reliability & Concurrency`
@@ -117,7 +117,7 @@
 
 ### 12. [MEDIUM] Unconfirmed seller settlement intent traps admin in a blank form with Cancel disabled
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/components/SellerSettlements.svelte lets the admin leave an unconfirmed settlement form and return to it)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/components/SellerSettlements.svelte` (lines `78-92, 176-178, 205`)
 - **Category**: `Reliability & Concurrency / UX`
@@ -127,7 +127,7 @@
 
 ### 13. [MEDIUM] purchase() decoder skips validation of deposit_kobo and key contractual term fields
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/consumer.ts purchase() now checks the deposit and the main sale terms)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/consumer.ts` (lines `124-163`)
 - **Category**: `Financial & Data Integrity`
@@ -137,7 +137,7 @@
 
 ### 14. [MEDIUM] Consumer Mutation class tracks pending state only in memory with a single global slot
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/consumer.ts Mutation tracks unconfirmed actions per address and exposes hasUnresolved and recoveryReference, which ConsumerPurchase shows after a reload)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/consumer.ts` (lines `232-259`)
 - **Category**: `Reliability & Financial Safety`
@@ -147,7 +147,7 @@
 
 ### 15. [MEDIUM] InvoiceUpload collides on renamed identical files and reads invoice bytes twice
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/sale-options.ts reads an invoice once and includes its name and type in the retry identity)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/sale-options.ts` (lines `53-96`)
 - **Category**: `Reliability & Error Handling`
@@ -157,7 +157,7 @@
 
 ### 16. [MEDIUM] saleNextStep() lacks several valid sale lifecycle states and uses unguarded object lookup
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/sale-progress.ts covers the missing sale states and looks them up safely)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/sale-progress.ts` (lines `4-91`)
 - **Category**: `UX / Workflow Correctness`
@@ -167,7 +167,7 @@
 
 ### 17. [MEDIUM] One malformed guide publication drops all published guides back to static defaults
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/server/guides.ts skips only the malformed guide and keeps the other published guides)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/server/guides.ts` (lines `16-55`)
 - **Category**: `Reliability & Content Availability`
@@ -177,7 +177,7 @@
 
 ### 18. [MEDIUM] Default FAQ claims role-based staff access, contradicting Terms of Service solo-owner model
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/website-defaults.json FAQ now says one owner uses the account, as the Terms do)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/website-defaults.json` (lines `29, 69`)
 - **Category**: `Compliance / Product Contradiction`
@@ -187,7 +187,7 @@
 
 ### 19. [MEDIUM] Client-side validation errors in admin/billing are masked as unconfirmed mutations by publicError()
 
-- [ ] **Status**: pending fix
+- [x] **Status**: no change needed (web/src/lib/financial-input.ts throws UserFacingError, and publicError in web/src/lib/api/reliable.ts already returns that message, so billing validation errors are not masked)
 - **Shard**: `18_web_routes_public_auth_admin`
 - **File**: `web/src/routes/admin/billing/+page.svelte` (lines `96-139`)
 - **Category**: `Frontend / UX / Financial Operations`
@@ -197,7 +197,7 @@
 
 ### 20. [MEDIUM] Single shared MutationIntent key in admin/controls locks out unrelated targets after an unconfirmed command
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/admin/controls/+page.svelte keeps a retry key per command and target, so one unconfirmed command no longer blocks other targets)
 - **Shard**: `18_web_routes_public_auth_admin`
 - **File**: `web/src/routes/admin/controls/+page.svelte` (lines `4-92`)
 - **Category**: `Reliability & Concurrency`
@@ -207,7 +207,7 @@
 
 ### 21. [MEDIUM] Strict text(r.trading_name) decoding silently drops existingBusinesses when trading_name is null or omitted
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/buyer-invitations/[token]/+page.svelte accepts a missing trading name and keeps the existing businesses)
 - **Shard**: `18_web_routes_public_auth_admin`
 - **File**: `web/src/routes/buyer-invitations/[token]/+page.svelte` (lines `26-40`)
 - **Category**: `Frontend / UX / Data Integrity`
@@ -217,7 +217,7 @@
 
 ### 22. [MEDIUM] Refreshing customers overwrites edited form fields from URL parameters; invite intent lacks user scope
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/give/+page.svelte fills from the link once only and scopes the invitation retry key to user and organization)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/give/+page.svelte` (lines `135-148, 154-161`)
 - **Category**: `Bug / Data Loss & Idempotency`
@@ -227,7 +227,7 @@
 
 ### 23. [MEDIUM] Weak origin/protocol validation on returned `invitation_url` before sharing
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/lib/api/reliable.ts customerInvitationURL accepts only secure invitation links on this site; the give and new-customer pages use it)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/give/+page.svelte` (lines `174-177`)
 - **Category**: `Security / Validation`
@@ -237,7 +237,7 @@
 
 ### 24. [MEDIUM] Missing deposit/depositDate validation and silent disabled submit in consumer credit form
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/give/+page.svelte checks the deposit and its date and says what is missing beside the disabled button)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/give/+page.svelte` (lines `80-89, 480-492`)
 - **Category**: `Bug / Validation & Financial UX`
@@ -247,7 +247,7 @@
 
 ### 25. [MEDIUM] Retry button after invalid workspace error falsely shows empty-business state
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/help/+page.svelte retry repeats the business check instead of showing the empty state)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/help/+page.svelte` (lines `74-75, 172`)
 - **Category**: `Bug / UX & Validation`
@@ -257,7 +257,7 @@
 
 ### 26. [MEDIUM] Raw error leakage, hidden "Open sale" link, and broken link role in payment review table
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/money/received/+page.svelte hides raw errors, always shows the sale link and keeps correct table roles)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/money/received/+page.svelte` (lines `183-186, 293-299, 346-360`)
 - **Category**: `Bug / Accessibility & Error Handling`
@@ -267,7 +267,7 @@
 
 ### 27. [MEDIUM] Onboarding intent blocks contact change, empty versions show Agreed, and dead MFA link
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/onboarding/+page.svelte lets a person change contact after a timeout, never shows empty versions as agreed, and links to security when a second step is needed)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/onboarding/+page.svelte` (lines `136-139, 280-281, 322, 356`)
 - **Category**: `Bug / Idempotency & Accessibility`
@@ -277,7 +277,7 @@
 
 ### 28. [MEDIUM] Duplicate key crash and silent record hiding when multiple buyer users share a `buyer_business_id`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/partners/customers and today/+page.svelte group by business and buyer, so people sharing a business no longer crash the list or hide records)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/partners/customers/+page.svelte` (lines `43-49`)
 - **Category**: `Bug / Financial Correctness`
@@ -287,7 +287,7 @@
 
 ### 29. [MEDIUM] Unnormalized phone invitation target and missing org/user scoping on invite page
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/partners/customers/new/+page.svelte sends phone numbers in +234 form, scopes the retry key to the user and keeps the organization in back links)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/partners/customers/new/+page.svelte` (lines `57-65, 93, 115`)
 - **Category**: `Bug / Validation Consistency`
@@ -297,7 +297,7 @@
 
 ### 30. [MEDIUM] Expired/pending requests break buyer total owed; `<IdentityChecks />` is not scoped to selected business
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/purchases/+page.svelte counts expired and pending requests as owing nothing and limits identity checks to the chosen business, its representative and the signed-in person)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/purchases/+page.svelte` (lines `54-71, 269`)
 - **Category**: `Bug / Financial Accuracy`
@@ -307,7 +307,7 @@
 
 ### 31. [MEDIUM] Payment date amendment consent screen hides supplier/goods and allows acting on expired requests
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/purchases/amendments/+page.svelte shows supplier and goods before consent, blocks expired requests and scopes the retry key to the user)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/purchases/amendments/+page.svelte` (lines `64, 85, 110-124`)
 - **Category**: `UX / Financial Consent & Correctness`
@@ -317,7 +317,7 @@
 
 ### 32. [MEDIUM] Post-creation confirmation notice (?created=1) is immediately cleared on mount by $effect
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/sales/[id]/+page.svelte keeps the sale-saved notice on first load)
 - **Shard**: `20_web_routes_workspace_2`
 - **File**: `web/src/routes/workspace/sales/[id]/+page.svelte` (lines `148-152, 510-523`)
 - **Category**: `Frontend / UX / Svelte 5 Reactivity`
@@ -327,7 +327,7 @@
 
 ### 33. [MEDIUM] Settings save errors are rendered as status notices (role="status") instead of error alerts (role="alert")
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (web/src/routes/workspace/settings billing, credit-policy and settlement pages announce save errors as alerts)
 - **Shard**: `20_web_routes_workspace_2`
 - **File**: `web/src/routes/workspace/settings/billing/+page.svelte` (lines `48-51, 60`)
 - **Category**: `Frontend / Accessibility / UX`

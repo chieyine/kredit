@@ -45,6 +45,19 @@ export function rows<T>(key: string, decode: Decoder<T>): Decoder<T[]> {
 		return list.map(decode);
 	};
 }
+/** One page of a list, and the mark to send as `before` for the page after it. */
+export function pageOf<T>(key: string, decode: Decoder<T>): Decoder<{ items: T[]; next: string }> {
+	return (value) => ({ items: rows(key, decode)(value), next: optionalText(record(value).next_before) });
+}
+/** Adds a page below the rows on screen. A row that moved between pages is shown once. */
+export function joinPages<T extends { id: string }>(shown: T[], more: T[]): T[] {
+	const known = new Set(shown.map((item) => item.id));
+	return [...shown, ...more.filter((item) => !known.has(item.id))];
+}
+/** The query that asks for the page after `before`; nothing for the first page. */
+export function pageQuery(before: string, joiner = '?'): string {
+	return before ? `${joiner}before=${encodeURIComponent(before)}` : '';
+}
 /**
  * The sentence to show for a caught error. Errors thrown by our own code carry
  * text written for the person. Browser failures do not: a dropped connection,
@@ -253,6 +266,36 @@ export function safeNext(value: string | null, origin: string): string {
 	} catch {
 		return '/start';
 	}
+}
+const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d+){3}|\[::1\])$/;
+/**
+ * A customer invitation link that is safe to share as a Kredit link. The API
+ * builds it from its public address, which may be the same site with or without
+ * "www", or another local port in development. Any other site is refused.
+ */
+export function customerInvitationURL(value: unknown, here = location.origin): string {
+	const page = new URL(here);
+	let link: URL;
+	try {
+		link = new URL(text(value), page);
+	} catch {
+		throw new UserFacingError('The customer link could not be checked. Contact Kredit support.');
+	}
+	const site = (host: string) => host.replace(/^www\./, '');
+	const sameSite =
+		link.origin === page.origin ||
+		(link.protocol === 'https:' && !link.port && !page.port && site(link.hostname) === site(page.hostname)) ||
+		(LOOPBACK_HOST.test(link.hostname) && LOOPBACK_HOST.test(page.hostname));
+	if (
+		!sameSite ||
+		!['https:', 'http:'].includes(link.protocol) ||
+		(page.protocol === 'https:' && link.protocol !== 'https:') ||
+		link.username ||
+		link.password ||
+		!/^\/buyer-invitations\/[^/]+$/.test(link.pathname)
+	)
+		throw new UserFacingError('The customer link could not be checked. Contact Kredit support.');
+	return link.href;
 }
 export function normalizeNigerianPhone(value: string): string {
 	const compact = value.trim().replace(/[\s()-]/g, '');

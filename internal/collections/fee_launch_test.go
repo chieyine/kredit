@@ -40,9 +40,6 @@ func feeApp(t *testing.T, f collectionFixture) *pgxpool.Pool {
 	if _, err := f.pool.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_owner',$1::uuid,'Synthetic fee review');`, f.user); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.pool.Exec(ctx, `INSERT INTO app.memberships(organization_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'owner','active')`, f.organization, f.user); err != nil {
-		t.Fatal(err)
-	}
 	cfg, err := pgxpool.ParseConfig(f.pool.Config().ConnString())
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +85,7 @@ func TestSplitFeeAllocationReplayAndReversal(t *testing.T) {
 	if err = f.pool.QueryRow(ctx, `SELECT sum(amount_kobo) FROM app.split_fee_allocations WHERE supplier_organization_id=$1::uuid`, f.organization).Scan(&allocated); err != nil || allocated != 250100 {
 		t.Fatal("allocation replay", allocated, err)
 	}
-	payouts, err := settlement.NewReceiptStore(app).List(ctx, f.user, f.organization)
+	payouts, _, err := settlement.NewReceiptStore(app).List(ctx, f.user, f.organization, "")
 	if err != nil || len(payouts) != 1 || payouts[0].Outstanding != 49749900 {
 		t.Fatal("net seller payout", payouts, err)
 	}
@@ -205,6 +202,14 @@ func TestAuthorizedFeesOriginalAccountAndMoneyGuards(t *testing.T) {
 	if err != nil || bills[0].Outstanding != 0 || bills[0].ProviderReceived != 30000 || bills[0].Received != 0 {
 		t.Fatal("provider debit incorrectly recognized", bills, err)
 	}
+	feeState := func(want string) {
+		t.Helper()
+		var state string
+		if err := f.pool.QueryRow(ctx, `SELECT state FROM app.fees WHERE obligation_id=$1::uuid`, f.id).Scan(&state); err != nil || state != want {
+			t.Fatalf("fee state=%s want %s: %v", state, want, err)
+		}
+	}
+	feeState("paid")
 	if err = svc.BankReceipt(ctx, f.organization, "", p.Name(), receipt); err == nil {
 		t.Fatal("anonymous bank reconciliation")
 	}
@@ -230,6 +235,10 @@ func TestAuthorizedFeesOriginalAccountAndMoneyGuards(t *testing.T) {
 	}
 	if err = svc.ReviewDebit(ctx, f.organization, f.user, debits[0].ID, "reversed", "Verified synthetic completed bank fee reversal"); err != nil {
 		t.Fatal(err)
+	}
+	feeState("accrued")
+	if err = svc.ReviewDebit(ctx, f.organization, f.user, debits[0].ID, "reversed", "Verified synthetic completed bank fee reversal"); err != nil {
+		t.Fatal("repeated reversal", err)
 	}
 	bills, err = store.List(ctx, f.organization, f.user)
 	if err != nil || bills[0].Outstanding != 30000 {

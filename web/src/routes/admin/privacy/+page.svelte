@@ -1,7 +1,16 @@
 <script lang="ts">
 	import { readableDate } from '$lib/datetime';
 	import VerifyIdentity from '$lib/components/VerifyIdentity.svelte';
-	import { checkedJSON, optionalText, publicError, record, rows, text } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		optionalText,
+		joinPages,
+		pageOf,
+		pageQuery,
+		publicError,
+		record,
+		text
+	} from '$lib/api/reliable';
 	let error = $state('');
 	import { productLabel } from '$lib/product-language';
 	import { onMount } from 'svelte';
@@ -23,7 +32,9 @@
 		decision = $state(''),
 		message = $state(''),
 		dialogOpen = $state(false),
-		loading = $state(true);
+		loading = $state(true),
+		loadingMore = $state(false),
+		next = $state('');
 	function privacyRecord(value: unknown): PrivacyRequest {
 		const item = record(value);
 		const due = text(item.due_at);
@@ -39,15 +50,21 @@
 			version: Number(item.version)
 		};
 	}
-	async function load() {
-		loading = true;
+	async function load(before = '') {
+		if (before) loadingMore = true;
+		else loading = true;
 		error = '';
 		try {
-			items = await checkedJSON('/api/v1/ops/privacy-requests', rows('requests', privacyRecord));
+			const page = await checkedJSON(
+				`/api/v1/ops/privacy-requests${pageQuery(before)}`,
+				pageOf('requests', privacyRecord)
+			);
+			items = before ? joinPages(items, page.items) : page.items;
+			next = page.next;
 		} catch (cause) {
 			error = publicError(cause, 'privacy requests');
 		} finally {
-			loading = false;
+			loading = loadingMore = false;
 		}
 	}
 	function begin(item: PrivacyRequest, nextDecision: string) {
@@ -87,7 +104,7 @@
 		await load();
 		return true;
 	}
-	onMount(load);
+	onMount(() => void load());
 </script>
 
 <svelte:head><title>Privacy review — Kredit</title></svelte:head>
@@ -100,7 +117,7 @@
 	</p>
 	<VerifyIdentity />{#if message}<p class="notice" role="status">{message}</p>{/if}{#if error}<section role="alert">
 			<p class="error">{error}</p>
-			<button type="button" onclick={load}>Try again</button>
+			<button type="button" onclick={() => load()}>Try again</button>
 		</section>{:else if loading}<p role="status">
 			Loading privacy requests…
 		</p>{:else}{#each items as item (item.id)}<article>
@@ -120,7 +137,9 @@
 			</article>{:else}<section class="empty-state">
 				<h2>No privacy requests</h2>
 				<p>New information requests will appear here.</p>
-			</section>{/each}{/if}
+			</section>{/each}{#if next}<button type="button" disabled={loadingMore} onclick={() => load(next)}
+				>{loadingMore ? 'Loading…' : 'Show older requests'}</button
+			>{/if}{/if}
 </main>
 {#if selected}<ProtectedActionDialog
 		bind:open={dialogOpen}

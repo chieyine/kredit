@@ -47,6 +47,9 @@ func (r *Runtime) EnqueueCollectionWork(ctx context.Context, cfg config.Config) 
 	if r.PlatformOps != nil {
 		step("financial reviews", r.PlatformOps.RefreshFinancialReviews(ctx))
 	}
+	if _, ok := r.Mandates.(mandates.ChangeStore); ok {
+		step("bank permission changes", r.enqueueMandateChanges(ctx))
+	}
 	step("collection rechecks", r.enqueueCollectionRechecks(ctx))
 	policy := businesspolicy.Defaults(cfg)
 	policyKnown := true
@@ -255,6 +258,9 @@ func (r *Runtime) HandleCollectionJob(ctx context.Context, cfg config.Config, ar
 		}
 		return r.applyVerifiedMandate(ctx, mandate, "mandate-reconciliation:"+id)
 	}
+	if operation == opFinishMandateChange {
+		return r.finishQueuedMandateChange(ctx, id)
+	}
 	if operation == opRecheckCollection {
 		return r.recheckCollection(ctx, id)
 	}
@@ -360,7 +366,7 @@ func nextAutomaticCollection(attempts []collections.Attempt, automaticRetry bool
 		if attempts[i].SettlementState == collections.ProviderReversed {
 			return automaticCollection{stop: true}
 		}
-		if latest < 0 || attempts[i].RequestedAt.After(attempts[latest].RequestedAt) {
+		if latest < 0 || attempts[i].RequestedAfter(attempts[latest]) {
 			latest = i
 		}
 	}

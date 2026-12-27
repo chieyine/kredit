@@ -39,7 +39,10 @@ test.beforeEach(async ({ page, context, baseURL }) => {
 	await page.route('**/api/v1/buyer/me**', (route) =>
 		route.fulfill({
 			json: {
-				portal: { person: { full_name: 'Amina Bello' }, business: { id: 'business-1', legal_name: 'Amina Stores' } },
+				portal: {
+					person: { id: 'buyer', full_name: 'Amina Bello' },
+					business: { id: 'business-1', legal_name: 'Amina Stores' }
+				},
 				verification_current: true
 			}
 		})

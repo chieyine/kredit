@@ -11,6 +11,7 @@
 		profile: Record<string, unknown> = {},
 		permissions: Record<string, unknown> = {},
 		message = '',
+		saveError = '',
 		loadError = '',
 		bankError = '',
 		busy = false,
@@ -57,6 +58,7 @@
 		if (busy || loading || loadError || !orgID || !intent || !reviewed) return;
 		busy = true;
 		message = '';
+		saveError = '';
 		try {
 			profile = await intent.run(
 				{ expected_version: profile.version, bank_code: bankCode, account_number: accountNumber },
@@ -67,7 +69,7 @@
 			reviewed = false;
 			message = 'Bank account saved. We need to confirm who owns it before you can receive payments.';
 		} catch (cause) {
-			message = publicError(
+			saveError = publicError(
 				cause,
 				'The registration is unconfirmed. Check your saved account or contact support before trying again.'
 			);
@@ -86,6 +88,7 @@
 		Choose your bank and enter the account number where you want to receive payments. If your business has no CAC
 		registration, use an account in the verified owner’s full name.
 	</p>
+	{#if saveError}<p class="error" role="alert">{saveError}</p>{/if}
 	{#if message}<p class="notice" role="status">{message}</p>{/if}
 	{#if loading}<p role="status">Loading your settings…</p>{:else if loadError}<p role="alert">{loadError}</p>
 		<button onclick={load}>Try again</button>{:else}

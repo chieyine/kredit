@@ -133,6 +133,15 @@ func (s *Store) Add(ctx context.Context, organizationID, actorID, purpose, fileN
 	if body == nil || s.objects == nil {
 		return Document{}, errors.New("document body and object store are required")
 	}
+	start := make([]byte, signatureBytes)
+	read, err := io.ReadFull(body, start)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		return Document{}, fmt.Errorf("read document: %w", err)
+	}
+	if !matchesType(contentType, start[:read]) {
+		return Document{}, ErrContentMismatch
+	}
+	body = io.MultiReader(bytes.NewReader(start[:read]), body)
 	now := s.now()
 	keyOwner := organizationID
 	if keyOwner == "" {
@@ -327,7 +336,8 @@ func (s *Store) completeUpload(ctx context.Context, id, actorID, organizationID 
 		return Document{}, fmt.Errorf("read uploaded document: %w", err)
 	}
 	digest := sha256.New()
-	n, readErr := io.Copy(digest, io.LimitReader(body, doc.SizeBytes+1))
+	start := &prefixWriter{}
+	n, readErr := io.Copy(io.MultiWriter(digest, start), io.LimitReader(body, doc.SizeBytes+1))
 	closeErr := body.Close()
 	if readErr != nil {
 		return Document{}, fmt.Errorf("hash uploaded document: %w", readErr)
@@ -337,6 +347,9 @@ func (s *Store) completeUpload(ctx context.Context, id, actorID, organizationID 
 	}
 	if n != doc.SizeBytes {
 		return Document{}, errors.New("uploaded document content does not match declared size")
+	}
+	if !matchesType(doc.ContentType, start.data) {
+		return Document{}, ErrContentMismatch
 	}
 	doc.SHA256 = hex.EncodeToString(digest.Sum(nil))
 	doc.UploadCompletedAt = s.now()
@@ -515,6 +528,33 @@ func allowedType(contentType string) bool {
 	default:
 		return false
 	}
+}
+
+// ErrContentMismatch means the file is not the PDF or image it claims to be.
+var ErrContentMismatch = errors.New("this file is not a valid PDF, JPEG or PNG")
+
+const signatureBytes = 8
+
+func matchesType(contentType string, start []byte) bool {
+	switch strings.ToLower(strings.TrimSpace(contentType)) {
+	case "application/pdf":
+		return bytes.HasPrefix(start, []byte("%PDF-"))
+	case "image/jpeg":
+		return bytes.HasPrefix(start, []byte{0xff, 0xd8, 0xff})
+	case "image/png":
+		return bytes.HasPrefix(start, []byte("\x89PNG\r\n\x1a\n"))
+	}
+	return false
+}
+
+// prefixWriter keeps the first bytes of a stream and discards the rest.
+type prefixWriter struct{ data []byte }
+
+func (w *prefixWriter) Write(p []byte) (int, error) {
+	if missing := signatureBytes - len(w.data); missing > 0 {
+		w.data = append(w.data, p[:min(missing, len(p))]...)
+	}
+	return len(p), nil
 }
 
 func newID() string {

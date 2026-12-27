@@ -39,7 +39,7 @@ async function account(page: any, context: any, baseURL: string) {
 	});
 }
 
-test('public network reads clearly on mobile and the consumer demo completes', async ({ page }) => {
+test('public network reads clearly on mobile and the consumer demo completes', async ({ page }, testInfo) => {
 	test.setTimeout(120000);
 	await page.setViewportSize({ width: 390, height: 844 });
 	for (const path of ['/', '/manufacturers', '/distributors', '/retailers', '/consumers', '/how-it-works']) {
@@ -47,9 +47,9 @@ test('public network reads clearly on mobile and the consumer demo completes', a
 		await expect(page.locator('h1')).toBeVisible();
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBeTruthy();
 		if (path === '/') {
-			await page.screenshot({ path: '../.tmp/redesign-flow/home-mobile.png', fullPage: true });
+			await page.screenshot({ path: testInfo.outputPath('home-mobile.png'), fullPage: true });
 			await page.setViewportSize({ width: 1440, height: 1000 });
-			await page.screenshot({ path: '../.tmp/redesign-flow/home-desktop.png', fullPage: true });
+			await page.screenshot({ path: testInfo.outputPath('home-desktop.png'), fullPage: true });
 			await page.setViewportSize({ width: 390, height: 844 });
 		}
 	}
@@ -66,7 +66,7 @@ test('public network reads clearly on mobile and the consumer demo completes', a
 		(document.activeElement as HTMLElement)?.blur();
 		window.scrollTo(0, 0);
 	});
-	await page.screenshot({ path: '../.tmp/redesign-flow/consumer-mobile.png', fullPage: true });
+	await page.screenshot({ path: testInfo.outputPath('consumer-mobile.png'), fullPage: true });
 });
 test('one account opens personal purchases without business registration', async ({ page, context, baseURL }) => {
 	await account(page, context, baseURL!);
@@ -83,7 +83,7 @@ test('workspace navigation keeps the selected business across both sides of trad
 	page,
 	context,
 	baseURL
-}) => {
+}, testInfo) => {
 	await account(page, context, baseURL!);
 	await page.goto('/workspace/today?organization=org-b');
 	await expect(page.getByRole('heading', { name: 'Who owes me', exact: true })).toBeVisible();
@@ -91,10 +91,10 @@ test('workspace navigation keeps the selected business across both sides of trad
 	await page.getByRole('link', { name: 'Customers', exact: true }).first().click();
 	await expect(page).toHaveURL(/\/workspace\/partners\/customers\?organization=org-b$/);
 	await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible();
-	await page.screenshot({ path: '../.tmp/redesign-flow/partners-desktop.png', fullPage: true });
+	await page.screenshot({ path: testInfo.outputPath('partners-desktop.png'), fullPage: true });
 	await page.setViewportSize({ width: 390, height: 844 });
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-	await page.screenshot({ path: '../.tmp/redesign-flow/partners-mobile.png', fullPage: true });
+	await page.screenshot({ path: testInfo.outputPath('partners-mobile.png'), fullPage: true });
 });
 test('a foreign purchasing business fails closed instead of showing another business', async ({
 	page,

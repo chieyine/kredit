@@ -6,7 +6,12 @@ const pages = new Set(['home', 'faq', 'pricing', 'contact', 'terms', 'privacy', 
 
 /** A deliberately read-only, stateless public API contract for isolated browser tests. */
 export function publicReply(method, path, headers = {}) {
-  const url = new URL(path, 'http://127.0.0.1:5174');
+  let url;
+  try {
+    url = new URL(path ?? '/', 'http://127.0.0.1:5174');
+  } catch {
+    return [400, { error: 'Malformed request URL.' }];
+  }
   if (method !== 'GET') return [405, { error: 'The fixture never accepts writes.' }];
   if (url.pathname === '/healthz') return [200, { fixture: 'kredit-public-api' }];
   if (headers.cookie || headers.authorization) return [400, { error: 'Public reads must omit credentials.' }];

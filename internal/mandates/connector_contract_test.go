@@ -98,3 +98,38 @@ func TestCollectionConnectorRejectsMismatchedLookup(t *testing.T) {
 		t.Fatal("cancellation accepted a different collection")
 	}
 }
+
+func TestMandateConnectorChecksLimitReferenceAndNewIdentity(t *testing.T) {
+	for _, test := range []struct {
+		name, body string
+		restore    bool
+		wantError  bool
+	}{
+		{"created", `{"provider_id":"new","status":"pending","amount_ceiling_kobo":100,"reference":"ours"}`, false, false},
+		{"reference omitted", `{"provider_id":"new","status":"pending","amount_ceiling_kobo":100}`, false, false},
+		{"no limit", `{"provider_id":"new","status":"pending","reference":"ours"}`, false, true},
+		{"negative limit", `{"provider_id":"new","status":"pending","amount_ceiling_kobo":-1}`, false, true},
+		{"larger limit", `{"provider_id":"new","status":"pending","amount_ceiling_kobo":101}`, false, true},
+		{"another request", `{"provider_id":"new","status":"pending","amount_ceiling_kobo":100,"reference":"other"}`, false, true},
+		{"restored", `{"provider_id":"new","status":"active","amount_ceiling_kobo":100}`, true, false},
+		{"restored old identity", `{"provider_id":"old","status":"active","amount_ceiling_kobo":100}`, true, true},
+		{"restored without limit", `{"provider_id":"new","status":"active"}`, true, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(test.body)) }))
+			defer server.Close()
+			provider, err := mandates.NewWebhookProvider("connector", server.URL, "test-token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if test.restore {
+				_, err = provider.RestoreAuthorization(t.Context(), "old")
+			} else {
+				_, err = provider.CreateAuthorizationSession(t.Context(), mandates.AuthorizationInput{AmountCeiling: 100, Reference: "ours"})
+			}
+			if (err != nil) != test.wantError {
+				t.Fatalf("error = %v, want error = %v", err, test.wantError)
+			}
+		})
+	}
+}

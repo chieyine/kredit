@@ -81,9 +81,71 @@ type Item struct {
 	DisputedKobo          ledger.Money `json:"disputed_kobo"`
 	CollectionBlockReason string       `json:"collection_block_reason,omitempty"`
 }
+
+// AllocationTarget is the part of an amount applied to one schedule item. An
+// empty ScheduleItemID means the debt has no schedule: Allocate returns one
+// such target for the whole amount, and ReverseAllocations has nothing to undo
+// for it.
 type AllocationTarget struct {
 	ScheduleItemID string
 	AmountKobo     ledger.Money
+}
+
+var errCapacity = errors.New("schedule total is too large")
+
+// combineTargets adds up repeated items and returns them in the one order every
+// reversal locks them in. Targets of debts without a schedule are dropped.
+func combineTargets(targets []AllocationTarget) ([]AllocationTarget, error) {
+	totals := map[string]ledger.Money{}
+	for _, target := range targets {
+		if target.AmountKobo <= 0 {
+			return nil, errors.New("reversal amount must be positive")
+		}
+		if target.ScheduleItemID == "" {
+			continue
+		}
+		total, err := ledger.CheckedAdd(totals[target.ScheduleItemID], target.AmountKobo)
+		if err != nil {
+			return nil, errCapacity
+		}
+		totals[target.ScheduleItemID] = total
+	}
+	combined := make([]AllocationTarget, 0, len(totals))
+	for id, amount := range totals {
+		combined = append(combined, AllocationTarget{ScheduleItemID: id, AmountKobo: amount})
+	}
+	sort.Slice(combined, func(i, j int) bool { return combined[i].ScheduleItemID < combined[j].ScheduleItemID })
+	return combined, nil
+}
+
+// reversedState checks that an allocation can be taken back and returns what is
+// left of it with the item's new state.
+func reversedState(item Item, amount ledger.Money, now time.Time) (ledger.Money, string, error) {
+	if item.State == ItemCancelled {
+		return 0, "", errors.New("a cancelled schedule item cannot be changed")
+	}
+	if amount > item.AllocatedKobo {
+		return 0, "", errors.New("schedule allocation reversal exceeds allocated amount")
+	}
+	allocated := item.AllocatedKobo - amount
+	if allocated < item.CollectedKobo {
+		return 0, "", errors.New("reverse the collected amount before its schedule allocation")
+	}
+	if allocated > 0 {
+		return allocated, ItemPartiallyPaid, nil
+	}
+	return 0, unpaidState(item, now), nil
+}
+
+func unpaidState(item Item, now time.Time) string {
+	switch {
+	case now.Before(item.DueAt):
+		return ItemOpen
+	case now.Before(item.CollectionAt):
+		return ItemInGrace
+	default:
+		return ItemOverdue
+	}
 }
 
 type Store struct {
@@ -283,6 +345,44 @@ func (s *Store) GetForObligationAt(obligationID string, now time.Time) (Schedule
 	return schedule, items, nil
 }
 
+// ItemsForObligations returns the items of several obligations by obligation. A
+// missing schedule is an error, as it is for one obligation.
+func (s *Store) ItemsForObligations(obligationIDs []string) (map[string][]Item, error) {
+	found := make(map[string][]Item, len(obligationIDs))
+	if s.pool == nil {
+		for _, id := range obligationIDs {
+			_, items, err := s.GetForObligation(id)
+			if err != nil {
+				return nil, err
+			}
+			found[id] = items
+		}
+		return found, nil
+	}
+	rows, err := s.pool.Query(s.ctx, `SELECT s.obligation_id::text,i.id::text,i.schedule_id::text,i.sequence,i.principal_due_kobo,i.due_at,i.grace_hours,i.collection_at,i.allocated_kobo,i.collected_kobo,i.state,i.disputed_kobo,COALESCE(i.collection_block_reason,'') FROM app.repayment_schedules s JOIN app.schedule_items i ON i.schedule_id=s.id WHERE s.obligation_id=ANY($1::uuid[]) ORDER BY i.sequence`, obligationIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var obligationID string
+		var item Item
+		if err := rows.Scan(&obligationID, &item.ID, &item.ScheduleID, &item.Sequence, &item.PrincipalDueKobo, &item.DueAt, &item.GraceHours, &item.CollectionAt, &item.AllocatedKobo, &item.CollectedKobo, &item.State, &item.DisputedKobo, &item.CollectionBlockReason); err != nil {
+			return nil, err
+		}
+		found[obligationID] = append(found[obligationID], item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, id := range obligationIDs {
+		if found[id] == nil {
+			return nil, errors.New("schedule not found")
+		}
+	}
+	return found, nil
+}
+
 func (s *Store) ListForObligation(obligationID string) []Item {
 	_, items, err := s.GetForObligation(obligationID)
 	if err != nil {
@@ -312,7 +412,10 @@ func (s *Store) Allocate(obligationID string, amount ledger.Money) ([]Allocation
 		}
 		remainingForItem := item.PrincipalDueKobo - item.AllocatedKobo
 		if remainingForItem > 0 {
-			capacity += remainingForItem
+			var err error
+			if capacity, err = ledger.CheckedAdd(capacity, remainingForItem); err != nil {
+				return nil, errCapacity
+			}
 		}
 	}
 	if amount > capacity {
@@ -354,45 +457,86 @@ func (s *Store) ReverseAllocations(targets []AllocationTarget) error {
 	if s.pool != nil {
 		return s.reverseAllocationsPostgres(targets)
 	}
+	combined, err := combineTargets(targets)
+	if err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	changes := map[*Item]ledger.Money{}
-	for _, target := range targets {
-		if target.AmountKobo <= 0 {
-			return errors.New("reversal amount must be positive")
-		}
-		var found *Item
-		for _, items := range s.items {
-			for _, item := range items {
-				if item.ID == target.ScheduleItemID {
-					found = item
-				}
-			}
-		}
+	now := s.now()
+	type change struct {
+		item      *Item
+		allocated ledger.Money
+		state     string
+	}
+	changes := []change{}
+	for _, target := range combined {
+		found := s.findItem(target.ScheduleItemID)
 		if found == nil {
 			return errors.New("schedule item not found")
 		}
-		allocated, ok := changes[found]
-		if !ok {
-			allocated = found.AllocatedKobo
+		allocated, state, err := reversedState(*found, target.AmountKobo, now)
+		if err != nil {
+			return err
 		}
-		if target.AmountKobo > allocated {
-			return errors.New("schedule allocation reversal exceeds allocated amount")
-		}
-		changes[found] = allocated - target.AmountKobo
+		changes = append(changes, change{found, allocated, state})
 	}
-	for item, allocated := range changes {
-		item.AllocatedKobo = allocated
-		if allocated == 0 {
-			item.State = ItemOpen
-		} else {
-			item.State = ItemPartiallyPaid
-		}
+	for _, c := range changes {
+		c.item.AllocatedKobo, c.item.State = c.allocated, c.state
 	}
-
 	return nil
 }
-func (s *Store) Evaluate(now time.Time) []Item {
+
+func (s *Store) findItem(id string) *Item {
+	for _, items := range s.items {
+		for _, item := range items {
+			if item.ID == id {
+				return item
+			}
+		}
+	}
+	return nil
+}
+
+// SetCollectedTargets marks, or unmarks, the exact items one bank collection
+// paid. It serves the in-memory payments store; the PostgreSQL payments store
+// updates these amounts in its own transaction.
+func (s *Store) SetCollectedTargets(targets []AllocationTarget, reverse bool) error {
+	if s.pool != nil {
+		return errors.New("collected amounts are recorded by the payments store")
+	}
+	combined, err := combineTargets(targets)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, target := range combined {
+		item := s.findItem(target.ScheduleItemID)
+		if item == nil {
+			return errors.New("schedule item not found")
+		}
+		if reverse && target.AmountKobo > item.CollectedKobo {
+			return errors.New("collection reversal exceeds collected amount")
+		}
+		if !reverse && target.AmountKobo > item.AllocatedKobo-item.CollectedKobo {
+			return errors.New("collected amount exceeds allocated schedule amount")
+		}
+	}
+	for _, target := range combined {
+		item := s.findItem(target.ScheduleItemID)
+		if reverse {
+			item.CollectedKobo -= target.AmountKobo
+		} else {
+			item.CollectedKobo += target.AmountKobo
+		}
+	}
+	return nil
+}
+
+// Evaluate brings unpaid items' states up to date for the given time and
+// returns them.
+func (s *Store) Evaluate(now time.Time) ([]Item, error) {
 	if s.pool != nil {
 		return s.evaluatePostgres(now)
 	}
@@ -407,17 +551,11 @@ func (s *Store) Evaluate(now time.Time) []Item {
 			if item.AllocatedKobo > 0 {
 				continue
 			}
-			if now.Before(item.DueAt) {
-				item.State = ItemOpen
-			} else if now.Before(item.CollectionAt) {
-				item.State = ItemInGrace
-			} else {
-				item.State = ItemOverdue
-			}
+			item.State = unpaidState(*item, now)
 			out = append(out, *item)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s *Store) CollectionTarget(obligationID string, now time.Time) (ledger.Money, error) {
@@ -443,7 +581,10 @@ func (s *Store) CollectionTarget(obligationID string, now time.Time) (ledger.Mon
 			if !now.Before(item.CollectionAt) {
 				remaining := item.PrincipalDueKobo - item.AllocatedKobo
 				if remaining > 0 {
-					total += remaining
+					var err error
+					if total, err = ledger.CheckedAdd(total, remaining); err != nil {
+						return 0, errCapacity
+					}
 				}
 			}
 		}
@@ -465,7 +606,10 @@ func (s *Store) MarkCollected(obligationID string, amount ledger.Money) error {
 	}
 	var capacity ledger.Money
 	for _, item := range s.items[id] {
-		capacity += item.AllocatedKobo - item.CollectedKobo
+		var err error
+		if capacity, err = ledger.CheckedAdd(capacity, item.AllocatedKobo-item.CollectedKobo); err != nil {
+			return errCapacity
+		}
 	}
 	if amount > capacity {
 		return errors.New("amount exceeds schedule capacity")
@@ -506,7 +650,10 @@ func (s *Store) ReverseCollected(obligationID string, amount ledger.Money) error
 	}
 	var capacity ledger.Money
 	for _, item := range s.items[id] {
-		capacity += item.CollectedKobo
+		var err error
+		if capacity, err = ledger.CheckedAdd(capacity, item.CollectedKobo); err != nil {
+			return errCapacity
+		}
 	}
 	if amount > capacity {
 		return errors.New("amount exceeds schedule capacity")
@@ -727,7 +874,9 @@ func (s *Store) allocatePostgres(obligationID string, amount ledger.Money) ([]Al
 	var capacity ledger.Money
 	for _, item := range items {
 		if remaining := item.due - item.allocated; remaining > 0 {
-			capacity += remaining
+			if capacity, err = ledger.CheckedAdd(capacity, remaining); err != nil {
+				return nil, errCapacity
+			}
 		}
 	}
 	if amount > capacity {
@@ -765,58 +914,54 @@ func (s *Store) allocatePostgres(obligationID string, amount ledger.Money) ([]Al
 }
 
 func (s *Store) reverseAllocationsPostgres(targets []AllocationTarget) error {
+	combined, err := combineTargets(targets)
+	if err != nil || len(combined) == 0 {
+		return err
+	}
 	ctx := s.ctx
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	for _, target := range targets {
-		var allocated, due int64
-		if err := tx.QueryRow(ctx, `SELECT allocated_kobo, principal_due_kobo FROM app.schedule_items WHERE id = $1::uuid FOR UPDATE`, target.ScheduleItemID).Scan(&allocated, &due); errors.Is(err, pgx.ErrNoRows) {
+	for _, target := range combined {
+		var item Item
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT allocated_kobo,collected_kobo,state,due_at,collection_at,now() FROM app.schedule_items WHERE id = $1::uuid FOR UPDATE`, target.ScheduleItemID).Scan(&item.AllocatedKobo, &item.CollectedKobo, &item.State, &item.DueAt, &item.CollectionAt, &now); errors.Is(err, pgx.ErrNoRows) {
 			return errors.New("schedule item not found")
 		} else if err != nil {
 			return err
 		}
-		if target.AmountKobo <= 0 || int64(target.AmountKobo) > allocated {
-			return errors.New("schedule allocation reversal exceeds allocated amount")
+		allocated, state, err := reversedState(item, target.AmountKobo, now)
+		if err != nil {
+			return err
 		}
-		newAllocated := allocated - int64(target.AmountKobo)
-		var state string
-		switch newAllocated {
-		case 0:
-			state = ItemOpen
-		case due:
-			state = ItemPaid
-		default:
-			state = ItemPartiallyPaid
-		}
-		if _, err := tx.Exec(ctx, `UPDATE app.schedule_items SET allocated_kobo = $2, state = $3 WHERE id = $1::uuid`, target.ScheduleItemID, newAllocated, state); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE app.schedule_items SET allocated_kobo = $2, state = $3 WHERE id = $1::uuid`, target.ScheduleItemID, int64(allocated), state); err != nil {
 			return err
 		}
 	}
 	return tx.Commit(ctx)
 }
 
-func (s *Store) evaluatePostgres(now time.Time) []Item {
+func (s *Store) evaluatePostgres(now time.Time) ([]Item, error) {
 	ctx := s.ctx
-	_, _ = s.pool.Exec(ctx, `UPDATE app.schedule_items SET state = CASE WHEN now() < due_at THEN 'OPEN' WHEN now() < collection_at THEN 'IN_GRACE' ELSE 'OVERDUE' END WHERE state NOT IN ('PAID','CANCELLED') AND allocated_kobo = 0 AND due_at <= $1`, now)
+	if _, err := s.pool.Exec(ctx, `UPDATE app.schedule_items SET state = CASE WHEN $1 < due_at THEN 'OPEN' WHEN $1 < collection_at THEN 'IN_GRACE' ELSE 'OVERDUE' END WHERE state NOT IN ('PAID','CANCELLED') AND allocated_kobo = 0 AND due_at <= $1`, now); err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT id::text, schedule_id::text, sequence, principal_due_kobo, due_at, grace_hours, collection_at, allocated_kobo, collected_kobo, state, disputed_kobo, COALESCE(collection_block_reason,'') FROM app.schedule_items WHERE state NOT IN ('PAID','CANCELLED') AND allocated_kobo = 0 ORDER BY collection_at, sequence`)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer rows.Close()
 	result := make([]Item, 0)
 	for rows.Next() {
 		var item Item
-		if rows.Scan(&item.ID, &item.ScheduleID, &item.Sequence, &item.PrincipalDueKobo, &item.DueAt, &item.GraceHours, &item.CollectionAt, &item.AllocatedKobo, &item.CollectedKobo, &item.State, &item.DisputedKobo, &item.CollectionBlockReason) == nil {
-			result = append(result, item)
+		if err := rows.Scan(&item.ID, &item.ScheduleID, &item.Sequence, &item.PrincipalDueKobo, &item.DueAt, &item.GraceHours, &item.CollectionAt, &item.AllocatedKobo, &item.CollectedKobo, &item.State, &item.DisputedKobo, &item.CollectionBlockReason); err != nil {
+			return nil, err
 		}
+		result = append(result, item)
 	}
-	if rows.Err() != nil {
-		return nil
-	}
-	return result
+	return result, rows.Err()
 }
 
 func (s *Store) collectionTargetPostgres(obligationID string, now time.Time) (ledger.Money, error) {

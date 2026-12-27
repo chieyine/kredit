@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"kredit/internal/settlement"
 	"os"
@@ -79,6 +80,17 @@ func TestConsumerPostgresPermissionsMoneyAndReplay(t *testing.T) {
 	sale, e := s.Create(ctx, owner, org, Input{TargetType: "email", Target: email, Terms: terms})
 	if e != nil {
 		t.Fatal(e)
+	}
+	var audited int
+	if e = root.QueryRow(ctx, `SELECT count(*) FROM app.audit_events WHERE action='consumer.sale.offered' AND resource_id=$1 AND actor_user_id=$2::uuid AND organization_id=$3::uuid`, sale.ID, owner, org).Scan(&audited); e != nil || audited != 1 {
+		t.Fatal("offer was not audited", audited, e)
+	}
+	var ownEmail string
+	if e = root.QueryRow(ctx, `SELECT normalized_email FROM app.users WHERE id=$1::uuid`, owner).Scan(&ownEmail); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.Create(ctx, owner, org, Input{TargetType: "email", Target: strings.ToUpper(ownEmail), Terms: terms}); !errors.Is(e, errSelfSale) {
+		t.Fatal("business sold to its own owner", e)
 	}
 	if _, e = root.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_owner',$1::uuid,'Consumer synthetic fixture')`, owner); e != nil {
 		t.Fatal(e)
@@ -209,14 +221,17 @@ func TestConsumerPostgresPermissionsMoneyAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.List(ctx, buyer, "", false, ""); err != nil {
-		t.Fatal("buyer list", err)
+	if listed, err := s.List(ctx, buyer, "", false, ""); err != nil || len(listed) == 0 || listed[0].Role != "buyer" {
+		t.Fatal("buyer list", listed, err)
+	}
+	if listed, err := s.List(ctx, owner, org, false, ""); err != nil || len(listed) == 0 || listed[0].Role != "seller" {
+		t.Fatal("seller list", listed, err)
 	}
 	if _, err = s.List(ctx, owner, org, false, active.ID); err != nil {
 		t.Fatal("seller pagination", err)
 	}
-	if _, err = s.List(ctx, owner, "", true, ""); err != nil {
-		t.Fatal("owner list", err)
+	if listed, err := s.List(ctx, owner, "", true, ""); err != nil || len(listed) == 0 || listed[0].Role != "admin" {
+		t.Fatal("owner list", listed, err)
 	}
 	if _, err = s.Act(ctx, buyer, "", active.ID, false, Action{Action: "accept", Version: active.Version, Hash: active.Hash, Name: "Changed Buyer", Address: "Different delivery address", Consent: true}); err == nil {
 		t.Fatal("accepted identity was replaceable")
@@ -241,6 +256,14 @@ func TestConsumerPostgresPermissionsMoneyAndReplay(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer worker.Close()
+	first, e := (&Store{Pool: worker}).reminderWork(ctx, "")
+	if e != nil || len(first) == 0 {
+		t.Fatal("first reminder page", first, e)
+	}
+	rest, e := (&Store{Pool: worker}).reminderWork(ctx, first[0].id)
+	if e != nil || len(rest) != len(first)-1 {
+		t.Fatal("next reminder page repeated or skipped a purchase", len(first), len(rest), e)
+	}
 	if e = (&Store{Pool: worker}).EnqueueReminders(ctx); e != nil {
 		t.Fatal("worker reminder permissions", e)
 	}

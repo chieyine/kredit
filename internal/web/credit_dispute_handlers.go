@@ -1,6 +1,8 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"kredit/internal/access"
 	"kredit/internal/disputes"
 	"kredit/internal/ledger"
@@ -112,6 +114,10 @@ func (s *Server) addBuyerDisputeEvidence(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	evidence, err := s.runtime.ScopedDisputes(r.Context()).AddEvidence(disputeID, user.ID, in.DocumentID, in.Statement)
+	if errors.Is(err, disputes.ErrClosed) {
+		writeProblem(w, 409, "dispute_closed", "This dispute is closed.")
+		return
+	}
 	if err != nil {
 		writeProblem(w, 422, "evidence_invalid", err.Error())
 		return
@@ -172,6 +178,10 @@ func (s *Server) addDisputeEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	evidence, err := s.runtime.ScopedDisputes(r.Context()).AddEvidence(disputeID, user.ID, in.DocumentID, in.Statement)
+	if errors.Is(err, disputes.ErrClosed) {
+		writeProblem(w, 409, "dispute_closed", "This dispute is closed.")
+		return
+	}
 	if err != nil {
 		writeProblem(w, 422, "evidence_invalid", err.Error())
 		return
@@ -222,10 +232,17 @@ func (s *Server) writeOffObligation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var action operations.Action
-	if keyed, ok := s.runtime.Operations.(operations.IdempotentService); ok {
+	service := s.runtime.Operations
+	if scoped, ok := service.(interface {
+		ForContext(context.Context) operations.Service
+	}); ok {
+		// A cancelled request stops waiting for, and lets go of, the sale's locks.
+		service = scoped.ForContext(r.Context())
+	}
+	if keyed, ok := service.(operations.IdempotentService); ok {
 		action, err = keyed.WriteOffWithKey(user.ID, orgID, v.Obligation.ID, ledger.Money(in.AmountKobo), in.Reason, in.ApprovedBy, r.Header.Get("Idempotency-Key"))
 	} else {
-		action, err = s.runtime.Operations.WriteOff(user.ID, orgID, v.Obligation.ID, ledger.Money(in.AmountKobo), in.Reason, in.ApprovedBy)
+		action, err = service.WriteOff(user.ID, orgID, v.Obligation.ID, ledger.Money(in.AmountKobo), in.Reason, in.ApprovedBy)
 	}
 	if err != nil {
 		writeRefusal(w, "write_off_failed", err, "")

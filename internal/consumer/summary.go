@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"kredit/internal/access"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// Summary contains only what a seller needs for balances and next actions.
+// Summary contains only what a seller needs for balances and next actions. The
+// contact is included because the seller's pages group purchases by customer.
 // Bank details, agreement text and event evidence stay on the purchase record.
 type Summary struct {
 	ID             string       `json:"id"`
@@ -42,12 +44,15 @@ func (s *Store) Summaries(ctx context.Context, actor, org string) ([]Summary, er
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var authorized bool
-	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.memberships m JOIN app.users u ON u.id=m.user_id JOIN app.organizations o ON o.id=m.organization_id WHERE m.organization_id=$1::uuid AND m.user_id=$2::uuid AND m.role='owner' AND m.status='active' AND u.status='active' AND o.status NOT IN ('suspended','closed'))`, org, actor).Scan(&authorized)
+	var role access.Role
+	err = tx.QueryRow(ctx, `SELECT m.role FROM app.memberships m JOIN app.users u ON u.id=m.user_id JOIN app.organizations o ON o.id=m.organization_id WHERE m.organization_id=$1::uuid AND m.user_id=$2::uuid AND m.status='active' AND u.status='active' AND o.status NOT IN ('suspended','closed')`, org, actor).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrUnavailable
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !authorized {
+	if !access.Can(role, access.PermissionReadConsumerSales) {
 		return nil, ErrUnavailable
 	}
 	rows, err := tx.Query(ctx, `WITH totals AS (

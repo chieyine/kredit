@@ -79,11 +79,28 @@ test('buyer reviews dates and must explicitly consent before accepting', async (
 		obligation_id: 'debt',
 		state: 'awaiting_buyer',
 		reason: 'Requested payment extension',
-		expires_at: '2027-01-01T10:00:00Z',
+		expires_at: new Date(Date.now() + 86400000).toISOString(),
 		items: [{ id: 'item', principal_due_kobo: 2000000, allocated_kobo: 0, due_at: '2026-12-01T10:00:00Z' }],
 		dates: [{ item_id: 'item', due_at: '2026-12-15T10:00:00Z' }]
 	};
 	await page.route('**/api/v1/buyer/amendments?*', (r) => r.fulfill({ json: { changes: [proposal] } }));
+	await page.route('**/api/v1/buyer/obligations/debt', (r) =>
+		r.fulfill({
+			json: {
+				view: {
+					request: {
+						id: 'sale',
+						state: 'ACTIVE',
+						buyer_legal_name: 'Buyer',
+						supplier_legal_name: 'Factory Limited',
+						goods_description: 'Twenty cartons',
+						principal_kobo: 2000000,
+						due_date: '2026-12-01'
+					}
+				}
+			}
+		})
+	);
 	await page.route('**/api/v1/buyer/amendments/change/decision', async (r) => {
 		expect(r.request().postDataJSON().action).toBe('accept');
 		proposal.state = 'applied';
@@ -97,7 +114,7 @@ test('buyer reviews dates and must explicitly consent before accepting', async (
 	await expect(page.getByRole('status')).toContainText(
 		'Your acceptance was confirmed. The new payment days now apply.'
 	);
-	await expect(page.getByRole('heading', { name: 'applied', exact: true })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Applied', exact: true })).toBeVisible();
 });
 test('inbox records ownership and history exposes previous and proposed values', async ({ page, context, baseURL }) => {
 	await auth(page, context, baseURL);
