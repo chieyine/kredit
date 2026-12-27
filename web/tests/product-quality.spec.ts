@@ -21,23 +21,23 @@ test('public navigation is clear, complete and closes after a mobile choice', as
 	const menu = page.locator('.site-menu-disclosure');
 	await menu.locator('summary').click();
 	await expect(menu).toHaveAttribute('open', '');
-	await menu.getByRole('link', { name: 'Selling to individuals' }).click();
-	await expect(page).toHaveURL(/\/consumers$/);
+	await menu.getByRole('link', { name: 'How it works' }).click();
+	await expect(page).toHaveURL(/\/how-it-works$/);
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	await expect(page.locator('.site-menu-disclosure')).not.toHaveAttribute('open', '');
 	const footer = page.locator('footer.site-footer');
-	await expect(footer.getByRole('link', { name: 'Consumers' })).toBeVisible();
+	await expect(footer.getByRole('link', { name: 'Manufacturers' })).toBeVisible();
 	await expect(footer.getByRole('link', { name: 'Account safety' })).toBeVisible();
 });
 
-test('homepage shows a whole sale on credit and the full business-to-consumer network', async ({ page }) => {
+test('homepage shows a whole sale on credit and the business trade network', async ({ page }) => {
 	await page.goto('/');
 	const record = page.getByRole('figure', { name: 'An example sale record' });
 	await expect(record).toContainText('Example sale');
 	await expect(record).toContainText('Terms accepted by both sides');
 	await expect(record).toContainText('Settled');
-	await expect(page.getByLabel('From manufacturer to consumer')).toContainText('Manufacturers');
-	await expect(page.getByLabel('From manufacturer to consumer')).toContainText('Consumers');
+	await expect(page.getByLabel('From manufacturer to shop')).toContainText('Manufacturers');
+	await expect(page.getByLabel('From manufacturer to shop')).toContainText('Retailers');
 	await expect(page.getByRole('heading', { name: 'Your customers stay yours.' })).toBeVisible();
 });
 

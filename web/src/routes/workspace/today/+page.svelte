@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { chooseWorkspace, requestedWorkspace } from '$lib/workspace-context';
 	import { getContext, onMount } from 'svelte';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
 	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
 	import { LatestRequest, publicError, readResource, record, rows, type Resource, errorText } from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
@@ -315,9 +316,8 @@
 			<h2>Tell us about your business</h2>
 			<p>This takes a minute. Next, you add the bank account your money will go to.</p>
 			<p class="small">
-				Did a supplier send you a link? Open that link instead. Buying for yourself? <a href="/personal/purchases"
-					>See what you owe</a
-				>.
+				Did a supplier send you a link? Open that link instead.{#if isPersonalSalesEnabled()}
+					Buying for yourself? <a href="/personal/purchases">See what you owe</a>.{/if}
 			</p>
 			<form
 				class="form-grid"

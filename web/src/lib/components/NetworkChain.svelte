@@ -1,14 +1,16 @@
 <script lang="ts">
 	import { network, type NetworkRole } from '$lib/network-content';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
 	let { compact = false, current }: { compact?: boolean; current?: NetworkRole } = $props();
+	const stages = $derived(isPersonalSalesEnabled() ? network : network.filter((stage) => stage.key !== 'consumers'));
 </script>
 
-<!-- One line runs through the four stages, because it is one chain of trade:
+<!-- One line runs through the stages, because it is one chain of trade:
      goods move right, money comes back left. The line draws itself in when the
      chain scrolls into view; without script or with reduced motion it is simply
      there. -->
-<ol class:compact class="network-chain" aria-label="From manufacturer to consumer" data-reveal>
-	{#each network as stage, index (stage.key)}
+<ol class:compact class="network-chain" aria-label="From manufacturer to shop" data-reveal>
+	{#each stages as stage, index (stage.key)}
 		<li class:current={stage.key === current} style={`--i: ${index}`}>
 			<span class="node" aria-hidden="true"></span>
 			<a href={`/${stage.key}`} aria-current={stage.key === current ? 'page' : undefined}>

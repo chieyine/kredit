@@ -70,6 +70,13 @@ test('public network reads clearly on mobile and the consumer demo completes', a
 });
 test('one account opens personal purchases without business registration', async ({ page, context, baseURL }) => {
 	await account(page, context, baseURL!);
+	await page.route('**/api/v1/platform/capabilities', (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: 'application/json',
+			body: JSON.stringify({ features: { personal_sales: true } })
+		})
+	);
 	await page.goto('/start');
 	await expect(page.getByRole('heading', { name: 'Where would you like to go?' })).toBeVisible();
 	await page.getByRole('link', { name: /Individual consumers/ }).click();

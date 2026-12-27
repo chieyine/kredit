@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
 
-	const links = [
+	const links = $derived([
 		['How it works', '/how-it-works'],
-		['Selling to individuals', '/consumers'],
+		...(isPersonalSalesEnabled() ? [['Selling to individuals', '/consumers']] : []),
 		['Pricing', '/pricing'],
 		['Questions', '/faq'],
 		['Contact', '/contact']
-	];
+	] as const);
 	let menu: HTMLDetailsElement;
 	let scrolled = $state(false);
 	function closeMobileMenu() {

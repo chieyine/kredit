@@ -31,6 +31,7 @@ func (s *Server) platformCapabilities(w http.ResponseWriter, r *http.Request) {
 		"trade_lines": false, "drawdowns": false, "repayment_extensions": false,
 		"disputes": true, "early_settlement_discounts": false,
 		"notifications_whatsapp": false, "mono_direct_debit": false,
+		"personal_sales": false,
 	}
 	if s.runtime.PlatformSettings != nil {
 		for key := range features {

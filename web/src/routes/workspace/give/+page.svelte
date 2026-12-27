@@ -25,6 +25,7 @@
 	import { Mutation, purchase, type Purchase } from '$lib/consumer';
 	import PersonalSaleOptions from '$lib/components/PersonalSaleOptions.svelte';
 	import { defaultPersonalOptions } from '$lib/personal-sale-options';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
 	import SaleOptions from '$lib/components/SaleOptions.svelte';
 	import { defaultSaleOptions, scheduleTerms, InvoiceUpload } from '$lib/sale-options';
 	import Money from '$lib/components/Money.svelte';
@@ -351,21 +352,23 @@
 		</section>
 	{:else if organizationID}
 		<form class="card" onsubmit={give} aria-busy={busy}>
-			<fieldset class="who" disabled={busy}>
-				<legend>Who is taking the goods?</legend>
-				<div class="choice">
-					<label class:on={kind === 'business'}
-						><input type="radio" bind:group={kind} value="business" /><strong>A business</strong><small
-							>Shop, supermarket, distributor</small
-						></label
-					>
-					<label class:on={kind === 'person'}
-						><input type="radio" bind:group={kind} value="person" /><strong>A person</strong><small
-							>Buying for themselves or their home</small
-						></label
-					>
-				</div>
-			</fieldset>
+			{#if isPersonalSalesEnabled()}
+				<fieldset class="who" disabled={busy}>
+					<legend>Who is taking the goods?</legend>
+					<div class="choice">
+						<label class:on={kind === 'business'}
+							><input type="radio" bind:group={kind} value="business" /><strong>A business</strong><small
+								>Shop, supermarket, distributor</small
+							></label
+						>
+						<label class:on={kind === 'person'}
+							><input type="radio" bind:group={kind} value="person" /><strong>A person</strong><small
+								>Buying for themselves or their home</small
+							></label
+						>
+					</div>
+				</fieldset>
+			{/if}
 
 			{#if kind === 'business'}
 				<ResourceNotice resource={customers} label="Your customers" retry={load} />

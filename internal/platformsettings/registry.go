@@ -98,6 +98,12 @@ var KnownSettings = map[string]SettingMeta{
 		Description: "Let a customer report a problem with a sale",
 		Validate:    validateBool,
 	},
+	// web public & workspace personal/consumer entry points
+	"features.personal_sales": {
+		Category:    CategoryFeatures,
+		Description: "Show personal/individual sales and consumer purchase options across the website and workspace",
+		Validate:    validateBool,
+	},
 }
 
 func validateBool(raw json.RawMessage) error {

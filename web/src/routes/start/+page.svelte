@@ -1,6 +1,7 @@
 <script lang="ts">
 	import AuthGate from '$lib/components/AuthGate.svelte';
 	import { signOut } from '$lib/api/client';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
 	let leaving = $state(false),
 		error = $state('');
 	async function leave() {
@@ -25,9 +26,13 @@
 			>
 		</header>
 		<section>
-			<p class="eyebrow">One account. Your choice.</p>
+			<p class="eyebrow">Your Kredit account</p>
 			<h1>Where would you like to go?</h1>
-			<p>Your business workspace for trade, or the purchases you made for yourself.</p>
+			<p>
+				{isPersonalSalesEnabled()
+					? 'Your business workspace for trade, or the purchases you made for yourself.'
+					: 'Open your business workspace to track sales on credit and supplier balances.'}
+			</p>
 			<div class="entry-options">
 				<a href="/workspace/today"
 					><span class="eyebrow">Manufacturers · Distributors · Retailers</span>
@@ -37,15 +42,15 @@
 						Add your business first.
 					</p>
 					<strong>Open workspace →</strong></a
-				><a href="/personal/purchases"
-					><span class="eyebrow">Individual consumers</span>
-					<h2>Personal purchases</h2>
-					<p>
-						Read what a retailer sold you, follow the payments and the delivery, or report a problem. No business setup
-						needed.
-					</p>
-					<strong>View purchases →</strong></a
-				>
+				>{#if isPersonalSalesEnabled()}<a href="/personal/purchases"
+						><span class="eyebrow">Individual consumers</span>
+						<h2>Personal purchases</h2>
+						<p>
+							Read what a retailer sold you, follow the payments and the delivery, or report a problem. No business
+							setup needed.
+						</p>
+						<strong>View purchases →</strong></a
+					>{/if}
 			</div>
 			<p class="entry-note">
 				Been sent an invitation? Open the private link from your supplier or retailer. It takes you straight to that

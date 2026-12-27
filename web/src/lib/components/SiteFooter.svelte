@@ -1,3 +1,7 @@
+<script lang="ts">
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
+</script>
+
 <footer class="site-footer">
 	<div class="shell footer-grid">
 		<div>
@@ -7,7 +11,7 @@
 		<div>
 			<strong>Who it is for</strong><a href="/manufacturers">Manufacturers</a><a href="/distributors">Distributors</a><a
 				href="/retailers">Retailers</a
-			><a href="/consumers">Consumers</a>
+			>{#if isPersonalSalesEnabled()}<a href="/consumers">Consumers</a>{/if}
 		</div>
 		<div>
 			<strong>Kredit</strong><a href="/how-it-works">How it works</a><a href="/demo">Try the demo</a><a href="/pricing"
