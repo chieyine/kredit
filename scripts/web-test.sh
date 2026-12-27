@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -d web/node_modules ]]; then
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root_dir"
+
+if [[ -d web/node_modules ]] && pnpm --dir web exec playwright --version >/dev/null 2>&1; then
   pnpm --dir web test
 else
 	printf '%s\n' 'Frontend dependencies are not installed.' >&2

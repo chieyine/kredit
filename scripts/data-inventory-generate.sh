@@ -46,5 +46,6 @@ trap 'rm -f "$temporary"' EXIT
     WHERE t.table_type='BASE TABLE' AND c.table_schema IN ('app','ledger','river','jobs')
     ORDER BY c.table_schema,c.table_name,c.ordinal_position;"
 } > "$temporary"
+chmod 644 "$temporary"
 mv "$temporary" "$output"
 printf 'Generated review proposal %s with %s field rows. Inferred controls are unverified; the explicit inventory was not replaced.\n' "$output" "$(( $(wc -l < "$output") - 1 ))"

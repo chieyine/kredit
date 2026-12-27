@@ -1017,7 +1017,7 @@
 
 ### 102. [LOW] Assorted script hygiene gaps: silent missing `go`/`SSH_KEY`, CWD sensitivity, `0600` generated TSV, missing tool checks, and root/hardcoded-IP defaults
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/generate.sh` fails loudly if `go` is missing; `scripts/lint.sh`, `scripts/test-e2e.sh`, and `scripts/web-test.sh` `cd "$root_dir"` and verify Playwright; `scripts/data-inventory-generate.sh` sets mode `0644` before `mv`)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/generate.sh; scripts/check-tools.sh; scripts/lint.sh; scripts/test-e2e.sh; scripts/web-test.sh; scripts/data-inventory-generate.sh; scripts/deploy-production.sh` (lines `generate.sh:15; check-tools.sh:5-18; lint.sh:7; test-e2e.sh:4; web-test.sh:4; data-inventory-generate.sh:11,48; deploy-production.sh:14-15,57`)
 - **Category**: `Script Hygiene, Portability & Least Privilege`

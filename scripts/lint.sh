@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export GOCACHE="${GOCACHE:-$PWD/.tmp/go-cache}"
+root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root_dir"
+
+export GOCACHE="${GOCACHE:-$root_dir/.tmp/go-cache}"
 mkdir -p "$GOCACHE"
 
 format_output="$(gofmt -l .)"

@@ -127,7 +127,7 @@
 
 ### 13. [LOW] Stale root-level audit/prompt markdown files and local filesystem paths in committed lint JSON
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (stripped `/Users/macbookpro/Documents/Kredit.com/` local paths from `docs/audits/2026-09-26-source-audit/frontend-lint.json`; root historical markdowns retained to avoid breaking doc links)
 - **Shard**: `26_docs_historical_audits`
 - **File**: `Kredit_Local_Launch_Master_Prompt_v2_2026-09-07.md` (lines `1-60`)
 - **Category**: `Repo Hygiene & Privacy`

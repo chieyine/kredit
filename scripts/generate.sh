@@ -12,6 +12,8 @@ set -euo pipefail
 # every dev server, build, check and test run to provide no type safety at all.
 # Pages now declare the shape they read.
 
-if command -v go >/dev/null 2>&1; then
-  go generate ./...
+if ! command -v go >/dev/null 2>&1; then
+  printf '%s\n' 'go is required to run scripts/generate.sh' >&2
+  exit 1
 fi
+go generate ./...
