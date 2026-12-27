@@ -16,7 +16,7 @@ let listing = spawnSync('rg', ['--files', '--hidden', ...excluded.flatMap((patte
 	encoding: 'utf8'
 });
 if (listing.status !== 0) {
-	listing = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
+	listing = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', '.', ':!.git', ':!node_modules', ':!web/node_modules', ':!web/build', ':!web/.svelte-kit', ':!web/test-results', ':!web/playwright-report', ':!.pnpm-store', ':!.tmp'], {
 		cwd: root,
 		encoding: 'utf8'
 	});
@@ -43,7 +43,8 @@ function fail(file, message) {
 
 function checkMarkdownLinks(file, text) {
 	const directory = dirname(resolve(root, file));
-	for (const match of text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+	const scrubbed = text.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '');
+	for (const match of scrubbed.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
 		let target = match[1].trim().replace(/^<|>$/g, '').split(/\s+["']/)[0];
 		if (!target || /^(?:[a-z]+:|#|\/)/i.test(target)) continue;
 		try { target = decodeURIComponent(target.split('#')[0]); }
@@ -53,8 +54,9 @@ function checkMarkdownLinks(file, text) {
 }
 
 function checkStaticRouteLinks(file, text) {
-	for (const match of text.matchAll(/href="(\/[^"{]*)"/g)) {
-		const target = match[1].split(/[?#]/)[0].replace(/\/$/, '') || '/';
+	for (const match of text.matchAll(/href=(?:"(\/[^"{]*)"|'(\/[^'{]*)')/g)) {
+		const raw = match[1] ?? match[2];
+		const target = raw.split(/[?#]/)[0].replace(/\/$/, '') || '/';
 		if (target.startsWith('/api/') || target.startsWith('/_app/')) continue;
 		if (routes.has(target) || existsSync(resolve(root, 'web/static', target.slice(1)))) continue;
 		fail(file, `static link has no matching route or asset: ${target}`);

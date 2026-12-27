@@ -457,7 +457,7 @@
 
 ### 46. [LOW] `phase5_load.py` disables keep-alive and misses `HTTPException`; `load-smoke.sh` lacks a production-target guard
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/load-smoke.sh` now refuses non-local `BASE_URL` unless `ALLOW_REMOTE_LOAD=1`; `phase5_load.py` keep-alive refactor deferred)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/phase5_load.py; scripts/load-smoke.sh` (lines `phase5_load.py:116, 121, 160; load-smoke.sh:4-6`)
 - **Category**: `Load Testing Safety & Accuracy`
@@ -487,7 +487,7 @@
 
 ### 49. [LOW] Repository audit diverges between `rg` and `git ls-files`, scans Markdown code blocks for links, and misses single-quoted `href`s
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/repository-audit.mjs` aligns `git ls-files` exclusions with `rg`, strips fenced/inline code blocks before Markdown link checking, and matches both single- and double-quoted `href` attributes)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/repository-audit.mjs` (lines `14-28, 44-62`)
 - **Category**: `Repository Hygiene / Static Check Consistency`
