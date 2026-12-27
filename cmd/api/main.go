@@ -31,8 +31,10 @@ func main() {
 
 // run owns resources so every return unwinds cleanup before main can exit.
 func run() (result error) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, requestRestart := context.WithCancel(sigCtx)
+	defer requestRestart()
 	cfg, err := config.LoadBootstrap()
 	if err != nil {
 		return fmt.Errorf("load startup configuration: %w", err)
@@ -86,7 +88,7 @@ func run() (result error) {
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
-		config.WatchConnections(watchCtx, cfg, settings, database.Raw(), "api", stop)
+		config.WatchConnections(watchCtx, cfg, settings, database.Raw(), "api", requestRestart)
 	}()
 	defer func() {
 		cancelWatch()

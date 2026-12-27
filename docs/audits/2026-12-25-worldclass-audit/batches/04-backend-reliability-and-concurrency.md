@@ -887,7 +887,7 @@
 
 ### 89. [LOW] WatchConnections calls signal stop() directly, restoring hard-exit signal behavior before shutdown drain
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`cmd/api/main.go` and `cmd/worker/main.go` now pass child `requestRestart` cancel func to `config.WatchConnections`, keeping `signal.NotifyContext` `defer stop()` active until exit)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/api/main.go` (lines `35, 84-93`)
 - **Category**: `Reliability / Graceful Shutdown`
@@ -907,7 +907,7 @@
 
 ### 91. [LOW] Worker shutdown timeout uses cancelJobs + second Stop instead of StopAndCancel, and notification loop double-logs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (added `jobs.Client.StopAndCancel` delegating to River and replaced post-timeout `cancelJobs()` + second `Stop` in `cmd/worker/main.go`; `enqueueDueNotifications` double-log check remains low priority)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/worker/main.go` (lines `155-166, 244-261`)
 - **Category**: `Reliability / Concurrency & Logging`
@@ -1157,7 +1157,7 @@
 
 ### 116. [LOW] Unreachable external-command branches remain in ExecuteCommand
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (removed unreachable `resolve_unknown_submission`, `retry_collection`, and `cancel_collection` switch cases from `ExecuteCommand` in `internal/platformops/controls.go`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/controls.go` (lines `305-399`)
 - **Category**: `maintainability`

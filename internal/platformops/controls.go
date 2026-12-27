@@ -448,20 +448,6 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 		var id string
 		err = tx.QueryRow(ctx, `INSERT INTO app.reconciliation_cases(provider,operation,target_type,target_id,reason,requested_by) VALUES($1,$2,$3,$4,$5,$6::uuid) RETURNING id::text`, in.TargetType, "provider_reconciliation", in.TargetType, in.TargetID, in.Reason, actorID).Scan(&id)
 		result["case_id"] = id
-	case "resolve_unknown_submission":
-		if len(in.ExternalResult) == 0 {
-			err = errors.New("verified provider reconciliation result is required")
-		} else {
-			result = in.ExternalResult
-		}
-	case "retry_collection", "cancel_collection":
-		// Provider interaction is deliberately performed by the collection service
-		// before this immutable command is committed; its result is captured here.
-		if len(in.ExternalResult) == 0 {
-			err = errors.New("verified provider result is required")
-		} else {
-			result = in.ExternalResult
-		}
 	}
 	if err != nil {
 		return Command{}, err

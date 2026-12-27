@@ -615,6 +615,13 @@ func (c *Client) Stop(ctx context.Context) error {
 	return c.inner.Stop(ctx)
 }
 
+func (c *Client) StopAndCancel(ctx context.Context) error {
+	if c == nil || c.inner == nil {
+		return nil
+	}
+	return c.inner.StopAndCancel(ctx)
+}
+
 func (c *Client) EnqueueMaintenance(ctx context.Context, args MaintenanceArgs) error {
 	return c.insert(ctx, args, nil)
 }

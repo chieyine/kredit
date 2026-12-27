@@ -72,8 +72,10 @@ func main() {
 }
 
 func run() (result error) {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	ctx, requestRestart := context.WithCancel(sigCtx)
+	defer requestRestart()
 	cfg, err := config.LoadBootstrap()
 	if err != nil {
 		return fmt.Errorf("load worker startup configuration: %w", err)
@@ -172,10 +174,9 @@ func run() (result error) {
 		err := jobClient.Stop(shutdownCtx)
 		cancel()
 		if err != nil {
-			cancelJobs()
 			cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cleanupCancel()
-			result = errors.Join(result, fmt.Errorf("drain worker: %w", err), jobClient.Stop(cleanupCtx))
+			result = errors.Join(result, fmt.Errorf("drain worker: %w", err), jobClient.StopAndCancel(cleanupCtx))
 		}
 	}()
 
@@ -222,7 +223,7 @@ func run() (result error) {
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
-		config.WatchConnections(watchCtx, cfg, settings, database.Raw(), "worker", stop)
+		config.WatchConnections(watchCtx, cfg, settings, database.Raw(), "worker", requestRestart)
 	}()
 	defer func() { cancelWatch(); <-watchDone }()
 
