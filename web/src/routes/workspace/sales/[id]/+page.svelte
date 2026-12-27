@@ -587,7 +587,8 @@
 			><ShareActions
 				compact
 				title="Kredit payment reminder"
-				text={`Hello ${view.request.buyer_legal_name}, this is a reminder that ${formatKobo(view.obligation?.outstanding_kobo ?? view.request.principal_kobo)} is left for ${view.request.goods_description}. Payment day: ${nextDueItem?.due_at ? readableDate(nextDueItem.due_at) : view.obligation ? 'check your current payment schedule' : readableDate(view.request.due_date)}.`}
+				text={`Hello ${view.request.buyer_legal_name}, reminder that ${formatKobo(view.obligation?.outstanding_kobo ?? view.request.principal_kobo)} is left for ${view.request.goods_description}. Payment day: ${nextDueItem?.due_at ? readableDate(nextDueItem.due_at) : view.obligation ? 'check your schedule' : readableDate(view.request.due_date)}. Pay on time with ₦0 extra fee (overdue bank debit adds 1% + bank charges):`}
+				url={`https://kredit.ng/workspace/purchases/orders/${view.request.id}`}
 			/>
 		</div>
 		<SaleOverview {view} {organizationID} disabled={busy || loading} />

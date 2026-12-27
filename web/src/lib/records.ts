@@ -27,6 +27,9 @@ export interface Customer {
 	trading_name: string;
 	state: string;
 	overdue: boolean;
+	settled_count: number;
+	overdue_count: number;
+	open_dispute_count: number;
 }
 export function customer(value: unknown): Customer {
 	const row = record(value);
@@ -36,7 +39,10 @@ export function customer(value: unknown): Customer {
 		legal_name: text(row.legal_name),
 		trading_name: optionalText(row.trading_name),
 		state: optionalText(row.state ?? row.status),
-		overdue: kobo(row.overdue_kobo) !== 0 && kobo(row.overdue_kobo) !== '0'
+		overdue: kobo(row.overdue_kobo) !== 0 && kobo(row.overdue_kobo) !== '0',
+		settled_count: Number(row.settled_count ?? 0),
+		overdue_count: Number(row.overdue_count ?? 0),
+		open_dispute_count: Number(row.open_dispute_count ?? 0)
 	};
 }
 export interface SaleRequest {

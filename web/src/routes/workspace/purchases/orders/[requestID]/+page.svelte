@@ -205,6 +205,7 @@
 	}
 	async function acceptSale() {
 		if (!view || !mayAccept || !understood) return;
+		let nextMandate = false;
 		await perform(
 			'accept',
 			{
@@ -216,8 +217,17 @@
 			(result) => {
 				message = acceptanceMessage(result.request.state);
 				confirming = '';
+				nextMandate = result.request.state === 'BUYER_ACCEPTED' && result.mandate?.status !== 'ACTIVE';
 			}
 		);
+		if (nextMandate && !actionError) {
+			await perform('mandate', undefined, saleView, (result) => {
+				message =
+					result.request.state === 'READY_TO_RELEASE' && result.mandate?.status === 'ACTIVE'
+						? 'Sale accepted and bank permission is ready. The seller can arrange the goods.'
+						: 'Sale accepted. Complete your bank link below so the seller can release the goods.';
+			});
+		}
 	}
 	async function authorizeBank() {
 		if (!accepted) return;

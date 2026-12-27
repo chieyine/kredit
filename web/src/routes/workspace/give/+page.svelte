@@ -381,8 +381,17 @@
 									>{/each}</select
 							></label
 						>
-						{#if buyer?.overdue}<p class="warn">
-								This customer has overdue payments. Review them before giving more credit.
+						{#if buyer}
+							<p class="track-record">
+								Kredit track record: <strong>{buyer.settled_count}</strong> settled ·
+								<strong>{buyer.overdue_count}</strong> overdue ·
+								<strong>{buyer.open_dispute_count}</strong> open disputes
+							</p>
+						{/if}
+						{#if buyer?.overdue || (buyer && buyer.overdue_count > 0) || (buyer && buyer.open_dispute_count > 0)}<p
+								class="warn"
+							>
+								This customer has overdue payments or open disputes on Kredit. Review before giving more credit.
 							</p>{/if}
 						<button
 							type="button"
