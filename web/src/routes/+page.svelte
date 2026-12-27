@@ -17,22 +17,22 @@
 				<a class="primary" href="/signin?next=%2Fstart">Get started <span aria-hidden="true">→</span></a>
 				<a href="/demo">Try the demo</a>
 			</div>
-			<p class="network-caption">It runs in your phone’s browser. There is nothing to install.</p>
+			<p class="network-caption">Opens in your phone browser. Nothing to download.</p>
 		</div>
 		<TradeRecord />
 	</section>
 
 	<section class="network-section" aria-labelledby="network-heading">
-		<h2 id="network-heading">Built for everyone between the factory and the customer.</h2>
+		<h2 id="network-heading">From the factory to the shop.</h2>
 		<p class="network-lede">
-			A manufacturer invites its distributors. A distributor can then give credit to the shops it supplies, and a shop
-			can do the same for the people who buy from it. Each business sees its own trades and nobody else’s.
+			A factory invites its distributors. A distributor invites its shops. Everyone keeps their own credit book clean,
+			and nobody sees another person’s customers.
 		</p>
 		<NetworkChain />
 	</section>
 
 	<section class="network-section" aria-labelledby="simple-heading">
-		<h2 id="simple-heading">How a sale on credit works.</h2>
+		<h2 id="simple-heading">How it works.</h2>
 		<ol class="steps">
 			{#each tradeSteps as [title, body], i (i)}
 				<li>
@@ -47,20 +47,17 @@
 	</section>
 
 	<section class="network-note">
-		<h2>Your customers stay yours.</h2>
-		<p>
-			Joining your supplier on Kredit does not let them see who you sell to. Each sale has its own agreement and its own
-			balance, and only the two businesses on it can open it.
-		</p>
+		<h2>Your customers stay private.</h2>
+		<p>Your supplier never sees who you sell to or how much you make. Only you and your buyer can open your sale.</p>
 		<div class="network-actions">
-			<a href="/security">How we protect your account</a><a href="/pricing">What it costs</a>
+			<a href="/security">Account safety</a><a href="/pricing">Pricing</a>
 		</div>
 	</section>
 
 	<section class="network-cta">
 		<div>
 			<h2>Start with one customer.</h2>
-			<p>Set up your business, or open the invitation a supplier sent you.</p>
+			<p>Open your business account in minutes, or accept a supplier link.</p>
 		</div>
 		<a class="primary" href="/signin?next=%2Fstart">Get started <span aria-hidden="true">→</span></a>
 	</section>

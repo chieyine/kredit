@@ -123,17 +123,8 @@ export const network = [
 export type NetworkRole = (typeof network)[number]['key'];
 
 export const tradeSteps = [
-	['Connect', 'Invite a customer you already trade with. They open their own account and confirm their business once.'],
-	[
-		'Agree',
-		'Write down the goods, price, and due dates. Your customer accepts and gives bank permission before stock moves.'
-	],
-	[
-		'Deliver',
-		'Log what was sent and what arrived. Attach the waybill or photo, and hold only disputed cartons if anything is short.'
-	],
-	[
-		'Get paid',
-		'Watch due dates, confirm bank transfers as they land, and collect overdue balances without endless phone calls.'
-	]
+	['1. Add buyer', 'Invite a customer you trade with and set their credit limit.'],
+	['2. Agree terms', 'Write the goods, price, and dates. Your buyer accepts and links their bank before loading.'],
+	['3. Confirm delivery', 'Log what left and what arrived. Only disputed cartons are held back.'],
+	['4. Get paid', 'Track transfers as they land, and collect overdue money cleanly.']
 ] as const;

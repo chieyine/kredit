@@ -7,8 +7,7 @@
 	<header class="network-hero">
 		<h1><span class="line">From the factory</span> <span class="line">to the last shop.</span></h1>
 		<p class="network-lede">
-			Start with one customer. Write down the terms, record what was delivered, then track the payments. It works the
-			same way whether you supply one distributor or forty.
+			Start with one customer. Agree on the price and dates, record delivery, and follow every payment until it clears.
 		</p>
 		<div class="network-actions">
 			<a class="primary" href="/demo">Try the demo <span aria-hidden="true">→</span></a><a href="/signin?next=%2Fstart"
@@ -31,28 +30,19 @@
 		</ol>
 	</section>
 	<section class="network-section">
-		<h2>Today’s customer can be tomorrow’s supplier.</h2>
+		<h2>One account to buy and sell.</h2>
 		<div class="network-cards">
 			<article>
-				<h3>The manufacturer starts</h3>
-				<p>
-					Bring in the distributors you already work with, or invite one and see how it goes. Each distributor gets
-					their own limit and their own terms.
-				</p>
+				<h3>Manufacturers</h3>
+				<p>Invite your distributors and set each one’s credit limit and payment days.</p>
 			</article>
 			<article>
-				<h3>The distributor sells on</h3>
-				<p>
-					The same account handles what they buy from the manufacturer and what they sell to retailers. After a few
-					checks, they can give credit to their own customers.
-				</p>
+				<h3>Distributors</h3>
+				<p>Track what you owe the factory and what shops owe you in one place.</p>
 			</article>
 			<article>
-				<h3>The retailer serves the street</h3>
-				<p>
-					Retailers track their own stock purchases, sell to other businesses, and send a private purchase link to
-					anyone buying for themselves. That person gets a simpler personal account.
-				</p>
+				<h3>Retailers</h3>
+				<p>Track stock you took on credit and send a simple payment link to regular buyers.</p>
 			</article>
 		</div>
 	</section>
