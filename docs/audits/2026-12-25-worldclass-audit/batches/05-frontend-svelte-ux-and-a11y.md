@@ -407,7 +407,7 @@
 
 ### 41. [LOW] Targeted minor defects across PublishedLegalDocument, attention, dialogs, admin-client, and list keys
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/PublishedLegalDocument.svelte` strips trailing punctuation from auto-linked URLs)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/PublishedLegalDocument.svelte` (lines `8-16`)
 - **Category**: `Frontend UX / Accessibility / Reliability & Concurrency`

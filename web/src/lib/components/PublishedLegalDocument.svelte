@@ -6,13 +6,20 @@
 		publication.copy.sections.map((section, index) => ({ id: `section-${index + 1}`, title: section.heading }))
 	);
 	function pieces(text: string) {
-		return text
-			.split(/(https?:\/\/[^\s)]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi)
-			.filter(Boolean)
-			.map((value) => ({
-				text: value,
-				href: /^https?:\/\//i.test(value) ? value : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? `mailto:${value}` : null
-			}));
+		const out: { text: string; href: string | null }[] = [];
+		for (const value of text.split(/(https?:\/\/[^\s)]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/gi).filter(Boolean)) {
+			if (/^https?:\/\//i.test(value)) {
+				const clean = value.replace(/[.,;:!?]+$/, '');
+				const trail = value.slice(clean.length);
+				out.push({ text: clean, href: clean });
+				if (trail) out.push({ text: trail, href: null });
+			} else if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+				out.push({ text: value, href: `mailto:${value}` });
+			} else {
+				out.push({ text: value, href: null });
+			}
+		}
+		return out;
 	}
 </script>
 

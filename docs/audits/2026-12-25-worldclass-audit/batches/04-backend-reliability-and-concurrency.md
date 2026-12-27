@@ -977,7 +977,7 @@
 
 ### 98. [LOW] cloneAttempt shallow-copies SettlementRoute.BaseFees slice
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/collections/engine.go` deep-copies `SettlementRoute.BaseFees` via `slices.Clone` in `cloneAttempt`)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `835-841`)
 - **Category**: `Concurrency & Data Integrity`

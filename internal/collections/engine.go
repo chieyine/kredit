@@ -930,6 +930,9 @@ func retryClass(retryable bool, _ string) string {
 func cloneAttempt(v Attempt) Attempt {
 	if v.SettlementRoute != nil {
 		route := *v.SettlementRoute
+		if route.BaseFees != nil {
+			route.BaseFees = slices.Clone(route.BaseFees)
+		}
 		v.SettlementRoute = &route
 	}
 	return v
