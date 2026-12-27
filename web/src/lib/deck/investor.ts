@@ -114,18 +114,18 @@ export const investorDeck: Slide[] = [
 	{
 		kind: 'split',
 		eyebrow: 'Where we are',
-		title: 'The build risk is retired. Open it yourself.',
-		lede: 'The whole system is written and running: sealed agreements, bank permission through four Nigerian providers, a kobo-accurate double-entry ledger, disputes that hold only the contested cartons, settlement, reconciliation, and audit history.',
+		title: 'The product is already built. Test it yourself.',
+		lede: 'Everything is live and working: written agreements, bank permission across four Nigerian providers, kobo-exact balances, disputes that hold only missing or spoilt cartons, and full audit history.',
 		points: [
 			[
-				'Built in Go and PostgreSQL',
-				'243 database migrations, row-level tenant isolation, buyer track record, and early/partial bank payments.'
+				'Built for real Nigerian trade',
+				'Kobo-exact ledger, private customer lists per seller, shared buyer track record, and early or part payments.'
 			],
 			[
 				'Four Nigerian payment rails',
-				'Integrated Mono, Paystack, Flutterwave, and Monnify with webhook deduplication and recovery.'
+				'Connected to Mono, Paystack, Flutterwave, and Monnify with automatic recovery if a bank network drops.'
 			],
-			['What is not here yet', 'Live transaction volume. We are pre-revenue and starting rollout now.']
+			['What is left', 'Live transaction volume. We are pre-revenue and onboarding our first wholesalers now.']
 		],
 		note: 'Live at kredit.ng. The demo runs without signing in.'
 	},
@@ -198,7 +198,7 @@ export const investorDeck: Slide[] = [
 		points: [
 			[
 				'Bank debits must succeed often enough',
-				'A debit can fail, and we do not guarantee repayment. Four providers and automatic recovery reduce single-rail failures.'
+				'A debit can fail, and we do not guarantee repayment. Connecting four providers with automatic recovery keeps collections moving when one bank rail is down.'
 			],
 			[
 				'Manufacturers move slowly',
