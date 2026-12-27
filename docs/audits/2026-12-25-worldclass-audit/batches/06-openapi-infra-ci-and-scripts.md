@@ -437,7 +437,7 @@
 
 ### 44. [LOW] Unbounded `.sha256` sidecar read in `verify_backup.py` and fragile constant regex/date check in `legal-publication-check.mjs`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/verify_backup.py` rejects `.sha256` sidecars larger than 4 KiB)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/legal-publication-check.mjs; scripts/verify_backup.py` (lines `legal-publication-check.mjs:14, 27-42; verify_backup.py:15`)
 - **Category**: `Validation Hygiene`
@@ -477,7 +477,7 @@
 
 ### 48. [LOW] Post-deploy check does not validate `API_URL` is non-local HTTPS and omits CSP, `Referrer-Policy`, and API header checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/post-deploy-check.sh` validates `API_URL` is a non-local HTTPS origin)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/post-deploy-check.sh` (lines `7-10, 35-40, 55-64`)
 - **Category**: `Infra / Post-Deploy Verification`

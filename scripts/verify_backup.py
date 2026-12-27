@@ -12,6 +12,8 @@ def verify(path: Path) -> None:
         raise ValueError('backup file is required')
     if not sidecar.is_file():
         raise ValueError('backup checksum file is required')
+    if sidecar.stat().st_size > 4096:
+        raise ValueError('backup checksum file is unexpectedly large')
     lines = [line for line in sidecar.read_text(encoding='utf-8').splitlines() if line.strip()]
     if len(lines) != 1:
         raise ValueError('exactly one backup checksum is required')

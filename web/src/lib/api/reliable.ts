@@ -227,10 +227,11 @@ export function randomKey(): string {
 }
 export function csrfHeader(): Record<string, string> {
 	if (typeof document === 'undefined') return {};
-	const token = document.cookie
-		.split('; ')
-		.find((cookie) => cookie.startsWith('kredit_csrf='))
-		?.split('=')[1];
+	const raw = document.cookie
+		.split(';')
+		.map((cookie) => cookie.trim())
+		.find((cookie) => cookie.startsWith('kredit_csrf='));
+	const token = raw ? raw.slice('kredit_csrf='.length) : '';
 	return token ? { 'X-CSRF-Token': token } : {};
 }
 export function clearPrivateBrowserData(): void {
@@ -260,7 +261,7 @@ export function safeNext(value: string | null, origin: string): string {
 	if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\x00-\x1f]/.test(value)) return '/start';
 	try {
 		const parsed = new URL(value, origin);
-		return parsed.origin === origin && parsed.pathname !== '/signin'
+		return parsed.origin === origin && parsed.pathname !== '/signin' && !parsed.pathname.startsWith('/signin/')
 			? parsed.pathname + parsed.search + parsed.hash
 			: '/start';
 	} catch {

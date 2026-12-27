@@ -1027,7 +1027,7 @@
 
 ### 103. [LOW] Brittle CSRF cookie split and incomplete /signin redirect exclusion in reliable.ts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/api/reliable.ts` slices CSRF cookie value after `kredit_csrf=` and excludes `/signin/` prefixes in `safeNext`)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/api/reliable.ts` (lines `216-255`)
 - **Category**: `Security & Auth / Reliability & Concurrency`
@@ -1037,7 +1037,7 @@
 
 ### 104. [LOW] Weak prefix check in AdminAttention and fragment-unsafe query append in BusinessNextSteps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/AdminAttention.svelte` checks `/admin`, `/admin/`, or `/admin?` instead of bare prefix)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/AdminAttention.svelte` (lines `8-15`)
 - **Category**: `Security & Auth / Reliability & Concurrency`

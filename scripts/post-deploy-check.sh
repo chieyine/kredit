@@ -54,6 +54,10 @@ grep -qF 'Sitemap:' "$check_dir/robots.body"
 grep -qF '<urlset' "$check_dir/sitemap.body"
 
 if [[ -n "${API_URL:-}" ]]; then
+	if [[ ! "$API_URL" =~ ^https:// ]] || [[ "$API_URL" =~ (localhost|127\.0\.0\.1|\[::1\]) ]]; then
+		printf 'API_URL must be a non-local HTTPS origin.\n' >&2
+		exit 1
+	fi
 	# healthz answers whenever the process runs. readyz also proves the database
 	# and every configured provider.
 	api_status="$(curl --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}' "$API_URL/api/v1/readyz" || true)"
