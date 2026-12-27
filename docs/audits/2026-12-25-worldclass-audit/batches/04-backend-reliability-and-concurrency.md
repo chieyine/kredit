@@ -1057,7 +1057,7 @@
 
 ### 106. [LOW] Rejected native identity checks receive 1-year expires_at, GetVerification masks non-verified states as expired, and minor cleanup gaps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/identity/native_actions.go` now sets `expires_at` only when `state='verified'`, leaving rejected checks with `NULL` expiry)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/identity/native_actions.go` (lines `304-312`)
 - **Category**: `State Machine & HTTP Client Hygiene`
@@ -1117,7 +1117,7 @@
 
 ### 112. [LOW] RebuildContext does not cross-check app.payments against ledger payment postings
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/credit/reads.go` now fails clearly when `credit_aggregate_snapshots` returns empty/NULL instead of surfacing an opaque JSON decode error; `balanceFromHistory` left intact)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/postgres.go` (lines `507-522`)
 - **Category**: `Reconciliation Completeness`

@@ -61,6 +61,10 @@ func (s *PostgresStore) readViews(ctx context.Context, field, id string) ([]View
 			rows.Close()
 			return nil, err
 		}
+		if len(encoded) == 0 {
+			rows.Close()
+			return nil, fmt.Errorf("credit aggregate snapshot is missing for %s", requestID)
+		}
 		if err = json.Unmarshal(encoded, &v); err != nil {
 			rows.Close()
 			return nil, err

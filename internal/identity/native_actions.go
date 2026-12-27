@@ -370,7 +370,7 @@ func (p *NativeLookup) review(ctx context.Context, id string, in NativeAction) e
 	if in.Action == "reject" {
 		decision = "failed"
 	}
-	_, err = tx.Exec(ctx, `UPDATE app.native_identity_sessions SET state=$2,reviewed_by=$3::uuid,review_evidence=$4,expires_at=now()+interval '1 year',version=version+1,updated_at=now() WHERE id=$1::uuid`, id, decision, actor, strings.TrimSpace(in.Evidence))
+	_, err = tx.Exec(ctx, `UPDATE app.native_identity_sessions SET state=$2,reviewed_by=$3::uuid,review_evidence=$4,expires_at=CASE WHEN $2='verified' THEN now()+interval '1 year' ELSE NULL END,version=version+1,updated_at=now() WHERE id=$1::uuid`, id, decision, actor, strings.TrimSpace(in.Evidence))
 	if err != nil {
 		return err
 	}

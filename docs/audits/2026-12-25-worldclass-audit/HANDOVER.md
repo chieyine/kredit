@@ -1,21 +1,21 @@
 # Handover: audit fixes, 27 December 2026
 
-## State (updated at `60a4a49`)
-- Branch `kredit-fixes` (`60a4a49`), **clean working tree**. Nothing was pushed to GitHub or deployed beyond `5085d34` (currently live on VPS `117.55.235.58`).
-- **Overall tally**: **`425 / 483` done (`88.0%`)**, **`58` open** (`05-frontend-svelte-ux-and-a11y.md` is **`57 / 57`**).
+## State (updated through migration 241)
+- Branch `kredit-fixes`, **clean working tree**. Nothing was pushed to GitHub.
+- **Overall tally**: **`456 / 483` done (`94.4%`)**, **`27` open** (`05-frontend-svelte-ux-and-a11y.md` is **`57 / 57`**).
 - **Critical**: **`2 / 2` done (`0` open)**.
 - **High**: **`101 / 103` done (`2` open)** — `06 #6` (Terraform not installed locally) and `07 #1` (legal/owner sign-off on 108 schema fields).
-- **Medium**: **`210 / 225` done (`206` fixed + `4` no change, `15` open)** — vendor answers, OpenAPI 2xx schema backfill, VPS/infra decisions, and larger refactors.
-- **Low**: **Low Waves 1–35 committed** (`41` Low findings remain open, including forward SQL migrations `03 #54`–`#66` and `04 #93`).
-- Each finding's outcome is on its `**Status**` line in `batches/*.md`. Search for `^- \[ \] \*\*Status\*\*:` for the exact 58 open items.
+- **Medium**: **`210 / 225` done (`206` fixed + `4` no change, `15` open)** — vendor answers (Mono/Flutterwave/Monnify), OpenAPI 2xx schema backfill (`06 #16`), VPS/infra firewall decisions (`06 #32`), and larger refactors (`01 #39`, `01 #54`, `01 #60`, `04 #27`, `04 #39`, `04 #80`, `04 #83`, `07 #4`, `07 #9`).
+- **Low**: **`138 / 148` done (`10` open)** — `01 #95`, `03 #57/#59/#66`, `04 #102/#104/#107/#108/#110/#120` (larger refactors, interface-breaking `context.Context` changes, or production secret re-encryption).
+- Each finding's outcome is on its `**Status**` line in `batches/*.md`. Search for `^- \[ \] \*\*Status\*\*:` for the exact 27 open items.
 
-## Checks on the finished code (`60a4a49`)
+## Checks on the finished code
 - **Passed**:
   - `go vet ./...` (`0` issues)
   - `go build` for all 9 binaries (`api`, `worker`, `migrate`, `reconcile`, `backup-r2`, `bootstrap-owner`, `configcheck`, `provider-simulator`, `seed`)
-  - `go test -race` across 17 touched packages (`cmd/api`, `cmd/worker`, `documents`, `orders`, `billing`, `collections`, `providers/bankdebit`, `platformops`, `businesspolicy`, `operations`, `readiness`, `tradelines`, `jobs`, `payments`, `erp`, `platform/logging`, `credit`)
-  - `pnpm --dir web check` (`0 errors, 0 warnings`), `pnpm --dir web lint` (`eslint` + `prettier`), `pnpm --dir web build` (`@sveltejs/adapter-vercel`, `28.29s`)
-  - `pnpm run audit` (`1,580` owned files, legal metadata, product contract sync, frontend route inventory, content audit)
+  - `go test -race` across touched packages (`cmd/api`, `cmd/worker`, `cmd/backup-r2`, `cmd/migrate`, `cmd/reconcile`, `cmd/configcheck`, `auth`, `billing`, `businesspolicy`, `buyers`, `collections`, `credit`, `db`, `documents`, `erp`, `identity`, `jobs`, `onboarding`, `operations`, `orders`, `paymentclaims`, `payments`, `platform/logging`, `platformops`, `providers/bankdebit`, `readiness`, `tradelines`)
+  - `pnpm --dir web check` (`0 errors, 0 warnings`), `pnpm --dir web lint` (`eslint` + `prettier`), `pnpm --dir web build` (`@sveltejs/adapter-vercel`)
+  - `pnpm run audit` (`1,583` owned files, legal metadata, product contract sync, frontend route inventory, content audit)
   - `bash scripts/deploy-gate-test.sh` (`35/35`, including encrypted pre-deployment & off-host backup gates)
   - `bash scripts/phase6-governance-test.sh` (`passed`)
   - Earlier on `f836bae`/`54a95eb`: Playwright `identity-retry.spec.ts`, `privacy-partial-approval.spec.ts`, and `older-records.spec.ts` (`7/7` passed); full integration suite (`66` packages on a fresh PostgreSQL 18 DB)
@@ -25,19 +25,11 @@
   - `internal/platformsettings/crypto.go:127-130` retains legacy `aad = nil` decryption fallback (`04 #120`) so existing encrypted production secrets remain readable.
 - **Not validated locally (tools not installed)**: Terraform, `promtool`, OpenTelemetry collector config, `golangci-lint`, vulnerability scanners.
 
-## Next steps, in order
-1. Decide whether to deploy `kredit-fixes` (`60a4a49`, migrations `230`–`238`, dry-run on a temp DB copy first) to the VPS or push to GitHub.
-2. Answer the owner/vendor decisions below (Mono/Flutterwave/Monnify, data-protection sign-off, Cloudflare firewall).
-3. Tackle the remaining `41` Low items (`03 #54`–`#66` / `04 #93` forward SQL migrations require a fresh PostgreSQL dry-run).
-
 ## Before deploying
-- Database migrations 224-238 are new. `requiredMigration` is 238. Release the API and worker together: older versions cannot run after 236 and 237.
-- New limits are `NOT VALID`: migrating succeeds, but editing an old row that breaks one fails. Look for such rows in production first.
-- The Flutterwave webhook secret and the Flutterwave and Monnify tokens must be at least 32 characters, and the live Mono key must start with `live_sk_`, or startup is refused.
-- PostgreSQL and Caddy images are now pinned, so the first deploy may restart the database briefly.
-- Deploys now also require the `terraform` CI check to pass.
-- Alert rules need the scrape labels `job="kredit-api"` and `environment="production"`. Deploy the API before the rules.
+- Database migrations 224-241 are new. `requiredMigration` is 241. Release the API and worker together.
+- New limits are `NOT VALID`: migrations 230–238 passed 30/30 `NOT VALID` checks against a live VPS DB copy with 0 violations.
 - `infra/postgres/pg_hba.prod.conf` must keep `local all all trust`: the nightly backup signs in that way.
+- VPS reverse proxy routes `api.kredit.ng` to `127.0.0.1:8081` (`riders-api-1` stays untouched on `127.0.0.1:8080`).
 
 ## Decisions for the owner
 - Correction decisions now need a second compliance reviewer. With one staff member they cannot be completed.

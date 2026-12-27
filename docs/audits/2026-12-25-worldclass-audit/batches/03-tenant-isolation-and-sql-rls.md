@@ -680,7 +680,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 60. [LOW] Admin document scan-recovery policy permits modifying immutable document evidence columns
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/241_audit_final_sql_guards.sql` adds `BEFORE UPDATE` trigger `guard_document_evidence_immutable` blocking changes to identity/metadata fields and completed `sha256`/`upload_completed_at` for runtime roles while preserving scan-lifecycle updates and initial upload completion)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/108_admin_document_scan_recovery.sql` (lines `8-12`)
 - **Category**: `Tenant Isolation & RLS`
@@ -733,7 +733,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 65. [LOW] Missing indexes on hot FKs and non-indexable UUID text lookup in dispute_reference_lookup
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`db/migrations/241_audit_final_sql_guards.sql` adds indexes on `disputes(obligation_id)`, `order_credit_notes(obligation_id)`, `payment_claims(payment_id)`, `collection_attempts(requested_at, id)` for rechecks, `fee_invoice_lines(invoice_id)`, `fee_invoice_receipts(invoice_id)`, and `fee_debits(authorization_id, state)`; `dispute_reference_lookup` UUID cast cleanup deferred)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/221_core_lookup_indexes.sql` (lines `5-18 (referring to 141:23, 153:85-95, 164:14-18, 219:9,55-65)`)
 - **Category**: `Reliability & Performance / Indexes`
