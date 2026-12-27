@@ -38,8 +38,8 @@ func startWorkerSchedule(ctx context.Context, logger *slog.Logger, tasks []*peri
 		group.Add(1)
 		go func(task *periodicTask) {
 			defer group.Done()
-			ticker := time.NewTicker(task.interval)
-			defer ticker.Stop()
+			timer := time.NewTimer(task.interval)
+			defer timer.Stop()
 			for {
 				if ctx.Err() != nil {
 					return
@@ -62,10 +62,17 @@ func startWorkerSchedule(ctx context.Context, logger *slog.Logger, tasks []*peri
 				if err != nil && ctx.Err() == nil {
 					logger.Error("worker scheduled activity failed", "activity", task.name, "error", err)
 				}
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				timer.Reset(task.interval)
 				select {
 				case <-ctx.Done():
 					return
-				case <-ticker.C:
+				case <-timer.C:
 				}
 			}
 		}(task)

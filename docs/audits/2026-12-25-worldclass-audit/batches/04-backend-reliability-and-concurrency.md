@@ -917,7 +917,7 @@
 
 ### 92. [LOW] Scheduler ticker causes zero-backoff retries after slow failures; critical collections task couples unrelated jobs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`cmd/worker/scheduler.go` now uses a reset-after-run `time.NewTimer(task.interval)` instead of a fixed `time.NewTicker`, guaranteeing full interval spacing after slow failing runs)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/worker/scheduler.go` (lines `42-70, 95-113`)
 - **Category**: `Reliability / Availability`
