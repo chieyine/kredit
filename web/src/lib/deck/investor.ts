@@ -24,7 +24,7 @@ export const investorDeck: Slide[] = [
 		points: [
 			[
 				'Bank loans are out of reach',
-				'Borrowing from Nigerian banks is expensive, interest is crushing, and collateral rules lock small traders out.'
+				'Borrowing from Nigerian banks is expensive, interest is too high, and collateral rules lock small traders out.'
 			],
 			[
 				'Goods credit keeps trade alive',
@@ -119,7 +119,7 @@ export const investorDeck: Slide[] = [
 		points: [
 			[
 				'Built in Go and PostgreSQL',
-				'221 database migrations, row-level tenant isolation, and background collection workers.'
+				'243 database migrations, row-level tenant isolation, buyer track record, and early/partial bank payments.'
 			],
 			[
 				'Four Nigerian payment rails',
@@ -147,12 +147,15 @@ export const investorDeck: Slide[] = [
 		points: [
 			['₦0 monthly fee, ₦0 joining fee', 'Writing a sale down costs nothing before the first live trade.'],
 			[
-				'Base fee when a sale goes active',
-				'A small percentage on the principal once accepted, capped at the sale value.'
+				'0.25% seller fee only on settled sales',
+				'Sellers pay ₦0 upfront and ₦0 on defaults—only 0.25% once money actually lands.'
 			],
-			['Collection fee only on recovered cash', 'A failed debit earns nothing, so revenue follows real cash recovery.']
+			[
+				'1% + bank fee on overdue collections',
+				'On-time buyers pay ₦0 extra; if Kredit has to debit an overdue buyer, the buyer pays 1% plus the bank fee.'
+			]
 		],
-		note: 'Rates are published at kredit.ng/pricing. The seller pays; it is never added to what the buyer owes.'
+		note: 'Rates are published at kredit.ng/pricing. Our 0.25% and 1% stay net margin across Mono, Paystack, and Monnify.'
 	},
 	{
 		kind: 'steps',
