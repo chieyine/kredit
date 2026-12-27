@@ -1087,7 +1087,7 @@
 
 ### 109. [LOW] Onboarding inputs lack maximum string length and credit-limit upper bounds
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/onboarding/store.go` now enforces 200-character max bounds on representative, settlement, and billing string inputs; `CreditLimitKobo` ceiling deferred to avoid conflicting with tenant pilot limits)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/onboarding/store.go` (lines `209-342`)
 - **Category**: `Validation / Abuse Prevention`

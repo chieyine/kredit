@@ -218,6 +218,9 @@ func (s *Store) UpdateRepresentative(org, actor string, in RepresentativeInput) 
 		if p.AuthorizedRepresentativeName == "" || p.AuthorizedRepresentativeTitle == "" {
 			return errors.New("representative name and title are required")
 		}
+		if len(p.AuthorizedRepresentativeName) > 200 || len(p.AuthorizedRepresentativeTitle) > 200 {
+			return errors.New("representative name and title must be at most 200 characters")
+		}
 		return nil
 	})
 }
@@ -280,6 +283,9 @@ func (s *Store) UpdateSettlement(org, actor string, in SettlementInput) (Profile
 		if strings.TrimSpace(in.Provider) == "" || strings.TrimSpace(in.ProviderReference) == "" || len(strings.TrimSpace(in.AccountLast4)) != 4 {
 			return errors.New("provider reference and four masked account digits are required")
 		}
+		if len(strings.TrimSpace(in.Provider)) > 200 || len(strings.TrimSpace(in.ProviderReference)) > 200 || len(strings.TrimSpace(in.BankName)) > 200 || len(strings.TrimSpace(in.AccountName)) > 200 {
+			return errors.New("settlement details must be at most 200 characters")
+		}
 		for _, r := range in.AccountLast4 {
 			if r < '0' || r > '9' {
 				return errors.New("account last4 must contain digits only")
@@ -337,6 +343,9 @@ func (s *Store) UpdateBilling(org, actor string, in BillingInput) (Profile, Summ
 		}
 		if strings.TrimSpace(in.ProviderReference) == "" {
 			return errors.New("billing provider reference is required")
+		}
+		if len(strings.TrimSpace(in.ProviderReference)) > 200 {
+			return errors.New("billing provider reference must be at most 200 characters")
 		}
 		if in.Cycle != "per_settlement" && in.Cycle != "weekly" && in.Cycle != "monthly" {
 			return errors.New("choose a supported billing cycle")
