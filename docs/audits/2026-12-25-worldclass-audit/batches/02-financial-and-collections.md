@@ -407,7 +407,7 @@
 
 ### 41. [LOW] agreementdocs money template helper does not handle negative kobo values
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/agreementdocs/document.go` formats negative kobo values cleanly)
 - **Shard**: `13_internal_comms_docs_misc`
 - **File**: `internal/agreementdocs/document.go` (lines `102-113`)
 - **Category**: `Financial Formatting`
@@ -427,7 +427,7 @@
 
 ### 43. [LOW] Consumer model retains DeliveryDue on cancelled sales and unadjusted Schedule progress after reductions
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/consumer/model.go` clears `DeliveryDue` on cancelled sales)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/model.go` (lines `150-212`)
 - **Category**: `Financial & Ledger Correctness / UX`
@@ -467,7 +467,7 @@
 
 ### 47. [LOW] FeeTerms.Base ignores negative MinFeeKobo and applies floor even when BaseBPS is zero
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/ledger/fee_terms.go` skips `MinFeeKobo` floor when `BaseBPS == 0`)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/ledger/fee_terms.go` (lines `41-56`)
 - **Category**: `Financial & Fee Metadata`
@@ -487,7 +487,7 @@
 
 ### 49. [LOW] In-memory operations store uses timestamp idempotency keys and leaves orphan ledger entries on callback failure
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/operations/store.go` uses `s.newID()` instead of `time.Now().UnixNano()` for ledger idempotency keys)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/operations/store.go` (lines `88-105`)
 - **Category**: `financial_correctness`
@@ -497,7 +497,7 @@
 
 ### 50. [LOW] PaymentClaims idempotency key trimming, global collision scope, and clock skew on hold_expires_at
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/paymentclaims/postgres.go` trims `IdempotencyKey` and rejects empty)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/paymentclaims/postgres.go` (lines `32-65, 105-108`)
 - **Category**: `financial_integrity`
@@ -517,7 +517,7 @@
 
 ### 52. [LOW] bankdebit.Naira emits malformed decimals for negative kobo inputs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/providers/bankdebit/money.go` formats negative kobo values cleanly in `Naira`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/money.go` (lines `11`)
 - **Category**: `Financial & Ledger Correctness`

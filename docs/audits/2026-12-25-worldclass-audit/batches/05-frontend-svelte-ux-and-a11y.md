@@ -347,7 +347,7 @@
 
 ### 35. [LOW] ConnectivityBanner z-index collides with sticky PortalNav; minor PortalNav a11y/CSS issues
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/ConnectivityBanner.svelte` raises z-index to 60)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/ConnectivityBanner.svelte` (lines `12-17,41-52`)
 - **Category**: `Frontend UX / Accessibility`
@@ -387,7 +387,7 @@
 
 ### 39. [LOW] Money.svelte abbreviated mode truncates BigInt division and drops sign on sub-naira negative values
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/Money.svelte` fixes sign placement on abbreviated negative amounts)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/Money.svelte` (lines `8-16`)
 - **Category**: `Financial & Ledger Correctness`
@@ -397,7 +397,7 @@
 
 ### 40. [LOW] NotificationHistory omits Africa/Lagos timezone, hides active filter state, and uses index keys
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/NotificationHistory.svelte` formats dates in `Africa/Lagos` timezone)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/NotificationHistory.svelte` (lines `91-96,162-164,245-262`)
 - **Category**: `Frontend UX / Accessibility / Reliability & Concurrency`
@@ -427,7 +427,7 @@
 
 ### 43. [LOW] SaleOverview openInvoice resets opening state without checking request.current()
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/components/SaleOverview.svelte` checks `request.current()` before resetting `opening`)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/components/SaleOverview.svelte` (lines `39-44`)
 - **Category**: `Reliability & Concurrency`
@@ -447,7 +447,7 @@
 
 ### 45. [LOW] VerifyIdentity renders raw String(e) error messages to users
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/components/VerifyIdentity.svelte` uses `publicError(...)` instead of raw `String(e)`)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/components/VerifyIdentity.svelte` (lines `21-22`)
 - **Category**: `Security & Error Handling / UX`

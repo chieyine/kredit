@@ -367,7 +367,7 @@
 
 ### 37. [LOW] docs/api/README.md describes docs/api/openapi.yaml as an index pointer rather than a symlink
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`docs/api/README.md` clarifies `docs/api/openapi.yaml` is a mirrored copy)
 - **Shard**: `22_api_openapi`
 - **File**: `docs/api/README.md` (lines `1-6`)
 - **Category**: `Documentation Accuracy`
@@ -407,7 +407,7 @@
 
 ### 41. [LOW] Content audit accepts rolled-over dates (`2026-02-31`), exits early before legal/unfinished checks, and misses shared components
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/content-audit.mjs` round-trip validates calendar dates to reject rolled-over dates)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/content-audit.mjs` (lines `18, 98, 101-156`)
 - **Category**: `Content & Compliance Audit Correctness`

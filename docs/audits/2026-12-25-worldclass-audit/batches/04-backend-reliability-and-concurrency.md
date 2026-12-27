@@ -957,7 +957,7 @@
 
 ### 96. [LOW] Import invitation fingerprint hashes raw untrimmed/case-sensitive input
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/buyers/import_replay.go` trims/normalizes fields before hashing `invitationFingerprint`)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/import_replay.go` (lines `14-41`)
 - **Category**: `Reliability / Idempotency`
@@ -997,7 +997,7 @@
 
 ### 100. [LOW] WatchConnections shares timeout between config reload and heartbeat and overrides APP_REVISION
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/config/watch_connections.go` uses a separate 5s context for heartbeat writes)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/config/watch_connections.go` (lines `40-94`)
 - **Category**: `reliability_concurrency`
@@ -1007,7 +1007,7 @@
 
 ### 101. [LOW] Corrections Open stores JSON null evidence, Get has torn reads, and list queries are unbounded
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/corrections/postgres.go` serializes nil evidence as `[]` instead of JSON `null`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/corrections/postgres.go` (lines `28-41, 104-135`)
 - **Category**: `reliability`

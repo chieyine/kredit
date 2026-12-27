@@ -767,7 +767,7 @@
 
 ### 77. [LOW] provider-simulator lacks production refusal, context-aware timeout sleep, and strict scenario/ID hygiene
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`cmd/provider-simulator/main.go` refuses APP_ENV=production or staging)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/provider-simulator/main.go` (lines `35-39, 83-84, 120, 183, 200, 361, 395-398`)
 - **Category**: `Security & Reliability / Dev Tooling`
@@ -797,7 +797,7 @@
 
 ### 80. [LOW] In-memory buyers Store uses weak randomID fallback and diverges from PostgresStore semantics
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/buyers/store.go` panics on crypto/rand failure in `randomID()` instead of timestamp fallback)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/store.go` (lines `225-242, 353-364, 507, 576-577, 625-631`)
 - **Category**: `Security & Auth / Test Fidelity`
@@ -857,7 +857,7 @@
 
 ### 86. [LOW] GrantRole overwrites active role provenance and RevokeRole counts inactive admin users
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/platformops/store.go` filters expired assignments in `RevokeRole`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/store.go` (lines `506-560`)
 - **Category**: `security_auditability`
@@ -877,7 +877,7 @@
 
 ### 88. [LOW] bankdebit enrollment validation, ignored json.Marshal errors, AAD delimiter, and error-path return hygiene
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/bankdebit/enrollment.go` trims Name/Address/Email and propagates `json.Marshal` errors in `Create`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/enrollment.go` (lines `55-61, 114, 122, 162, 191, 196, 219`)
 - **Category**: `Security & Data Hygiene`
@@ -927,7 +927,7 @@
 
 ### 93. [LOW] Mono ParseWebhook skips validReference check on event_id and drops outer event_id when unwrapping root.Data
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/mono/webhook.go` validates explicit `event_id` with `validReference`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/webhook.go` (lines `46-48, 62-67`)
 - **Category**: `Security & Input Validation`
@@ -957,7 +957,7 @@
 
 ### 96. [LOW] nativeBankWebhook does not return 413 on oversize body; buyerBankEnrollment checks CSRF only for POST
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/web/bank_authorization_handlers.go` returns 413 on oversize >1 MiB webhook body)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/bank_authorization_handlers.go` (lines `23,93-102`)
 - **Category**: `Security & Auth`
@@ -967,7 +967,7 @@
 
 ### 97. [LOW] collectionWebhook leaks full Attempt object and retryCollection omits requireSupplierReady
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/credit_collection_handlers.go` returns only `attempt_id`, `state`, `reconciliation_required` from `collectionWebhook`)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/credit_collection_handlers.go` (lines `90-152`)
 - **Category**: `Security & Auth / Reliability`

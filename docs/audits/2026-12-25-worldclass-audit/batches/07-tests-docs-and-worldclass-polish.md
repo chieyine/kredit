@@ -197,7 +197,7 @@
 
 ### 20. [LOW] Uncaught `new URL()` exception on malformed `req.url` can crash the public-API test fixture server
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/test-support/public-api.mjs` guards `new URL()` against malformed `req.url`)
 - **Shard**: `21_web_tests_and_support`
 - **File**: `web/test-support/public-api.mjs` (lines `8-37`)
 - **Category**: `Test Support Reliability`
@@ -217,7 +217,7 @@
 
 ### 22. [LOW] Unvalidated `EDITORIAL_FIXTURE_PORT` can silently bind ephemeral port `0`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/tests/publication-rendering.spec.ts` validates `EDITORIAL_FIXTURE_PORT` is in 1..65535)
 - **Shard**: `21_web_tests_and_support`
 - **File**: `web/tests/publication-rendering.spec.ts` (lines `17-37`)
 - **Category**: `Test Harness Robustness`
