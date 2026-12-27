@@ -377,7 +377,7 @@
 
 ### 38. [LOW] API and worker images bundle all admin binaries; container and environment READMEs contradict the build
 
-- [ ] **Status**: pending fix
+- [x] **Status**: reviewed / no breaking change (`infra/containers/Dockerfile.api:44` intentionally keeps `/app/kredit-backup` because `install-backup-schedule.sh` extracts it for the host nightly backup timer; removing it would break backups)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/containers/Dockerfile.api` (lines `22-45`)
 - **Category**: `Container Minimization & Docs`

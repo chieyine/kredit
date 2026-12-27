@@ -43,3 +43,12 @@ show the disclosure closed/open. Other tested legal widths: 320, 360, 430, 768, 
 
 No signed-in supplier/buyer/owner before/after evidence was captured. The broad release
 brief remains incomplete; see OPERATING-NOTES.md and RESUME.md.
+
+## Follow-up verification (27 December 2026, `kredit-fixes`)
+
+`go test -race` now runs cleanly in this environment and passed across 18 packages
+(`cmd/api`, `cmd/worker`, `cmd/backup-r2`, `internal/auth`, `internal/billing`,
+`internal/businesspolicy`, `internal/collections`, `internal/credit`, `internal/documents`,
+`internal/erp`, `internal/jobs`, `internal/operations`, `internal/orders`, `internal/payments`,
+`internal/platform/logging`, `internal/platformops`, `internal/readiness`, `internal/tradelines`).
+Note: local Node is still `24.11.0` (below the manifest's `>=24.20.0 <25` requirement).

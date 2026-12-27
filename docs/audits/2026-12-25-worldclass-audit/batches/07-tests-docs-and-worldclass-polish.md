@@ -147,7 +147,7 @@
 
 ### 15. [LOW] Launch-readiness evidence checkpoint ran on unsupported Node 24.11.0 with broken Go race instrumentation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (updated `docs/launch-readiness/TEST-RESULTS.md` with the 27 December 2026 passing 18-package `go test -race` verification; Node `24.11.0` upgrade remains local-environment work)
 - **Shard**: `25_docs_active`
 - **File**: `docs/launch-readiness/TEST-RESULTS.md` (lines `3-25`)
 - **Category**: `CI / Verification Hygiene`
