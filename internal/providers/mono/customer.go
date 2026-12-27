@@ -25,6 +25,9 @@ type CustomerInput struct {
 	ConsentVersion string `json:"consent_version"`
 }
 
+func (CustomerInput) String() string   { return "mono.CustomerInput{redacted}" }
+func (CustomerInput) GoString() string { return "mono.CustomerInput{redacted}" }
+
 func (c *Client) CreateCustomer(ctx context.Context, in CustomerInput) (string, error) {
 	if c.initiationDisabled {
 		return "", errors.New("new Mono customers are disabled")

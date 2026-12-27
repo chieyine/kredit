@@ -477,7 +477,7 @@
 
 ### 48. [LOW] saleView() does not validate integer bounds for grace_hours and schedule_count
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/records.ts` validates integer `grace_hours` within `0..720`)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/records.ts` (lines `123-125`)
 - **Category**: `Data Validation & Schema Strictness`

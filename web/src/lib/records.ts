@@ -120,7 +120,13 @@ export function saleView(value: unknown): SaleView {
 			goods_description: optionalText(row.goods_description),
 			due_date: text(row.due_date),
 			collection_at: optionalText(row.collection_at),
-			grace_hours: typeof row.grace_hours === 'number' ? row.grace_hours : 0,
+			grace_hours:
+				typeof row.grace_hours === 'number' &&
+				Number.isInteger(row.grace_hours) &&
+				row.grace_hours >= 0 &&
+				row.grace_hours <= 720
+					? row.grace_hours
+					: 0,
 			schedule_type: optionalText(row.schedule_type),
 			schedule_count: typeof row.schedule_count === 'number' ? row.schedule_count : 1,
 			schedule_cadence: optionalText(row.schedule_cadence),

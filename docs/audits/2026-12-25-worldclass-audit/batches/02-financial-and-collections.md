@@ -547,7 +547,7 @@
 
 ### 55. [LOW] dueNow lacks OutstandingKobo cap; listOrganizationCustomers omits PermissionReadFinancial check in DB mode
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/dashboard_handlers.go` caps `dueNow` at `view.Obligation.OutstandingKobo`)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/dashboard_handlers.go` (lines `112-137,188`)
 - **Category**: `Financial & Ledger Correctness / Defense in Depth`

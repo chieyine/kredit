@@ -101,6 +101,9 @@ func (s *Server) listOrganizationOverdue(w http.ResponseWriter, r *http.Request)
 		if financialReadError(w, err) {
 			return
 		}
+		if overdue > view.Obligation.OutstandingKobo {
+			overdue = view.Obligation.OutstandingKobo
+		}
 		if overdue > 0 {
 			items = append(items, map[string]any{"id": view.Request.ID, "buyer_legal_name": view.Request.BuyerLegalName, "description": view.Request.GoodsDescription, "state": "OVERDUE", "amount_kobo": overdue, "due_date": view.Request.DueDate})
 		}
@@ -179,6 +182,9 @@ func (s *Server) listOrganizationCustomers(w http.ResponseWriter, r *http.Reques
 				due, err := dueNow(scheduleItems, time.Now())
 				if financialReadError(w, err) {
 					return
+				}
+				if due > view.Obligation.OutstandingKobo {
+					due = view.Obligation.OutstandingKobo
 				}
 				if customer.overdue, err = ledger.CheckedAdd(customer.overdue, due); financialReadError(w, err) {
 					return

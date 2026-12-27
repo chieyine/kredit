@@ -827,7 +827,7 @@
 
 ### 83. [LOW] NewWebhookProvider permits plaintext HTTP endpoints and VerifyWebhook lacks empty-secret guard
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/collections/webhook_provider.go` rejects plaintext HTTP endpoints outside loopback)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/webhook_provider.go` (lines `29-37, 108-110`)
 - **Category**: `Security & Transport Hardening`
@@ -917,7 +917,7 @@
 
 ### 92. [LOW] Missing log/format redaction on sensitive CustomerInput (BVN) and masked-BVN fallback gap
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/mono/customer.go` adds `String()`/`GoString()` redaction on `CustomerInput`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/customer.go` (lines `15-23, 77-80`)
 - **Category**: `Security & Privacy`

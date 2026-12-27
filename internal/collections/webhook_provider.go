@@ -31,6 +31,10 @@ func NewWebhookProvider(name, endpoint, token, secret string) (*WebhookProvider,
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, errors.New("valid collection connector endpoint is required")
 	}
+	host := strings.ToLower(parsed.Hostname())
+	if parsed.Scheme == "http" && host != "localhost" && host != "127.0.0.1" && host != "::1" {
+		return nil, errors.New("collection connector endpoint must use HTTPS outside loopback")
+	}
 	if name == "" || strings.Contains(strings.ToLower(name), "mock") || token == "" || secret == "" {
 		return nil, errors.New("certified collection provider, token, and webhook secret are required")
 	}
