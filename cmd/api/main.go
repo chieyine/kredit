@@ -17,11 +17,17 @@ import (
 	"kredit/internal/web"
 )
 
-const selfHealthcheckURL = "http://127.0.0.1:8080/api/v1/healthz"
+const (
+	selfHealthcheckURL = "http://127.0.0.1:8080/api/v1/healthz"
+	selfReadycheckURL  = "http://127.0.0.1:8080/api/v1/readyz"
+)
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
 		os.Exit(runSelfHealthcheck())
+	}
+	if len(os.Args) > 1 && os.Args[1] == "-readycheck" {
+		os.Exit(runSelfProbeURL(selfReadycheckURL, &http.Client{Timeout: 3 * time.Second}))
 	}
 	if err := run(); err != nil {
 		logging.New().Error("api stopped", "error", err)
@@ -128,12 +134,16 @@ func runSelfHealthcheck() int {
 // to replace only the HTTP transport. Tests therefore do not need to make the
 // production healthcheck URL configurable.
 func runSelfHealthcheckWithClient(client *http.Client) int {
+	return runSelfProbeURL(selfHealthcheckURL, client)
+}
+
+func runSelfProbeURL(targetURL string, client *http.Client) int {
 	if client == nil {
 		return 1
 	}
 	probe := *client
 	probe.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := probe.Get(selfHealthcheckURL)
+	response, err := probe.Get(targetURL)
 	if err != nil {
 		return 1
 	}

@@ -877,7 +877,7 @@
 
 ### 88. [LOW] API self-healthcheck hardcodes port 8080 with no readiness mode; minor bootstrap-owner CLI hygiene gaps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`cmd/api/main.go` now supports `-readycheck` probing fixed loopback `selfReadycheckURL` alongside `-healthcheck`)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/api/main.go` (lines `21, 117-143`)
 - **Category**: `Operational Hygiene / Consistency`
