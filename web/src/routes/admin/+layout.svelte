@@ -72,22 +72,22 @@
 </script>
 
 <svelte:head><title>Kredit admin</title></svelte:head>
-{#key page.url.pathname}<AuthGate area="admin account"
-		><div class="admin-shell">
-			<ConnectivityBanner /><PortalNav
-				label="Admin account"
-				homeHref="/admin"
-				{links}
-				{mobilePrimary}
-				{mobileMore}
-				dark
-				onsearch={() => (paletteOpen = true)}
-				onsignout={signOut}
-			/>
-			<div class="admin-content">{@render children()}</div>
-		</div>
-		<CommandPalette {links} bind:open={paletteOpen} /></AuthGate
-	>{/key}
+<AuthGate area="admin account"
+	><div class="admin-shell">
+		<ConnectivityBanner /><PortalNav
+			label="Admin account"
+			homeHref="/admin"
+			{links}
+			{mobilePrimary}
+			{mobileMore}
+			dark
+			onsearch={() => (paletteOpen = true)}
+			onsignout={signOut}
+		/>
+		{#key page.url.pathname}<div class="admin-content">{@render children()}</div>{/key}
+	</div>
+	<CommandPalette {links} bind:open={paletteOpen} /></AuthGate
+>
 
 <style>
 	.admin-shell {

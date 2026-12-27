@@ -1047,7 +1047,7 @@
 
 ### 105. [LOW] Full-shell AuthGate and PortalNav remount on every route change in private layouts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/routes/admin/+layout.svelte` now keys only the inner `admin-content` slot on `page.url.pathname` so `AuthGate`, `PortalNav`, and `CommandPalette` stay mounted across route transitions)
 - **Shard**: `18_web_routes_public_auth_admin`
 - **File**: `web/src/routes/admin/+layout.svelte` (lines `76-90`)
 - **Category**: `Frontend / UX / Perf`
