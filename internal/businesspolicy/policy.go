@@ -74,7 +74,7 @@ func Defaults(c config.Config) Values {
 	if retries < 1 {
 		retries = 3
 	}
-	return Values{CollectionsEnabled: true, AutomaticCollection: c.AutomaticCollectionEnabled, AutomaticRetry: c.AutomaticRetryEnabled, PaymentClaims: c.OffPlatformPaymentClaims, NoticeHours: h, MaxRetries: retries, MaxSuppliers: c.PilotMaxSupplierOrganizations, MaxBuyers: c.PilotMaxBuyerBusinesses, MaxPrincipal: c.PilotMaxPrincipalKobo, MaxExposure: c.PilotMaxActiveExposureKobo, MaxDrawdowns: c.PilotMaxDrawdownsPerLineDay, EnhancedReview: c.PilotEnhancedReviewKobo, CorrectionThreshold: 1000000, BaseFeeBPS: 50, CollectionFeeBPS: 50, AllowedIndustries: c.PilotAllowedIndustries, UpcomingNoticeDays: 3, MandateNoticeDays: 7}
+	return Values{CollectionsEnabled: true, AutomaticCollection: c.AutomaticCollectionEnabled, AutomaticRetry: c.AutomaticRetryEnabled, PaymentClaims: c.OffPlatformPaymentClaims, NoticeHours: h, MaxRetries: retries, MaxSuppliers: c.PilotMaxSupplierOrganizations, MaxBuyers: c.PilotMaxBuyerBusinesses, MaxPrincipal: c.PilotMaxPrincipalKobo, MaxExposure: c.PilotMaxActiveExposureKobo, MaxDrawdowns: c.PilotMaxDrawdownsPerLineDay, EnhancedReview: c.PilotEnhancedReviewKobo, CorrectionThreshold: 1000000, BaseFeeBPS: 25, CollectionFeeBPS: 100, AllowedIndustries: c.PilotAllowedIndustries, UpcomingNoticeDays: 3, MandateNoticeDays: 7}
 }
 
 // numericValues maps each numeric catalog key to its value. Comparing int64

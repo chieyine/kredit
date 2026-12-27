@@ -6,9 +6,9 @@
 		"sections": []
 	},
 	"pricing": {
-		"title": "No monthly fee.",
-		"accent": "You only pay when a sale goes through.",
-		"introduction": "Opening an account and writing down a sale are free. You only pay a small fee after your buyer accepts and receives the goods. If we later collect overdue money straight from their bank, we take a small cut of what actually enters.",
+		"title": "Pay only when money lands.",
+		"accent": "₦0 upfront.",
+		"introduction": "Opening an account, recording a sale, and tracking deliveries are free. Once a sale is paid and settled, the seller pays 0.25%. If a buyer delays past the due date and Kredit collects from their bank, 1% plus the bank processor fee applies.",
 		"sections": []
 	},
 	"faq": {

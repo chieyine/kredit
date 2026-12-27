@@ -19,7 +19,7 @@ func TestPublicPricingOnlyExposesRates(t *testing.T) {
 		t.Fatalf("unsafe pricing response: %d %s", w.Code, w.Body.String())
 	}
 	var body map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body) != 3 || body["base_bps"] != float64(50) {
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || len(body) != 3 || body["base_bps"] != float64(25) {
 		t.Fatal("unexpected public pricing contract", err, body)
 	}
 	for _, role := range []access.PlatformRole{access.PlatformSupportAgent, access.PlatformComplianceReviewer, access.PlatformDisputeReviewer} {

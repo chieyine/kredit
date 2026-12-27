@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { checkedJSON, record } from '$lib/api/reliable';
-	import { baseFeeForKobo, feeForKobo, validFeeTerms, type FeeTerms } from '$lib/fee-terms';
+	import {
+		baseFeeForKobo,
+		feeForKobo,
+		processorFeeForKobo,
+		validFeeTerms,
+		type FeeTerms,
+		type PaymentProcessor
+	} from '$lib/fee-terms';
 	import { parseNaira } from '$lib/money';
 	import { collectionBoundary, creditBoundary } from '$lib/financial-copy';
 	import Money from '$lib/components/Money.svelte';
@@ -12,13 +19,17 @@
 		loading = $state(false);
 	let principalNaira = $state('500000'),
 		collectedNaira = $state('0'),
-		collectEverything = $state(false);
+		collectEverything = $state(false),
+		processor = $state<PaymentProcessor>('mono');
 	const principal = $derived(parseNaira(principalNaira));
 	const collected = $derived(collectEverything ? principal : parseNaira(collectedNaira));
 	const validExample = $derived(principal > 0 && collected >= 0 && collected <= principal);
 	const baseFee = $derived(rates && validExample ? baseFeeForKobo(principal, rates) : null);
 	const collectionFee = $derived(rates && validExample ? feeForKobo(collected, rates.collection_bps) : null);
-	const total = $derived(baseFee !== null && collectionFee !== null ? baseFee + collectionFee : null);
+	const processorFee = $derived(validExample ? processorFeeForKobo(processor, collected) : null);
+	const total = $derived(
+		baseFee !== null && collectionFee !== null && processorFee !== null ? baseFee + collectionFee + processorFee : null
+	);
 	async function loadRates(signal: AbortSignal | undefined = undefined) {
 		loading = true;
 		pricingError = '';
@@ -61,19 +72,19 @@
 				<button type="button" onclick={() => loadRates()}>Try again</button>
 			</div>{:else if rates}<div class="rates">
 				<article>
-					<p>When a sale becomes active</p>
+					<p>Once a sale is paid and settled</p>
 					<strong>{rates.base_bps / 100}%</strong>
-					<h2>Base fee</h2>
-					<p>Paid by the seller, on the value of the sale, once it goes live.</p>
+					<h2>Seller fee</h2>
+					<p>Paid by the seller only after money lands. ₦0 upfront, and ₦0 if a buyer never pays.</p>
 					{#if rates.min_fee_kobo}<p>
 							Minimum: <Money amountKobo={rates.min_fee_kobo} />, capped at the sale amount.
 						</p>{/if}
 				</article>
 				<article>
-					<p>On successful bank collections</p>
-					<strong>{rates.collection_bps / 100}%</strong>
-					<h2>Collection fee</h2>
-					<p>Charged only on money that actually enters. If the bank debit fails, you pay nothing.</p>
+					<p>When Kredit collects overdue money</p>
+					<strong>{rates.collection_bps / 100}% + bank fee</strong>
+					<h2>Overdue collection fee</h2>
+					<p>Added only when overdue bank debit runs. Processor fees depend on the bank rail used.</p>
 				</article>
 			</div>{/if}
 	</section>
@@ -113,13 +124,22 @@
 					><input type="checkbox" bind:checked={collectEverything} />Example: Kredit collects the full sale amount</label
 				>
 				{#if !collectEverything}<label
-						>Amount Kredit successfully collects (₦)<input
+						>Amount Kredit collects overdue (₦)<input
 							inputmode="decimal"
 							bind:value={collectedNaira}
 							maxlength="40"
 						/></label
 					>
-					<p>Leave it at 0 if your customer pays you everything directly.</p>{/if}
+					<p>Leave it at 0 if your customer pays you on time directly.</p>{/if}
+				<label
+					>Bank / collection rail
+					<select bind:value={processor}>
+						<option value="mono">Mono Direct Debit (1% capped at ₦1,000 + VAT)</option>
+						<option value="paystack">Paystack (1.5% + ₦100, capped at ₦2,000)</option>
+						<option value="monnify">Monnify (1.5% capped at ₦2,000 + VAT)</option>
+						<option value="flutterwave">Flutterwave (2.0% + VAT, standard tier)</option>
+					</select>
+				</label>
 				{#if !validExample}<p class="validation" role="alert">
 						Enter a positive sale amount. The amount collected must be between 0 and the sale amount.
 					</p>{/if}
@@ -129,15 +149,19 @@
 						<dd><Money amountKobo={principal > 0 ? principal : null} /></dd>
 					</div>
 					<div>
-						<dt>Base fee</dt>
+						<dt>Seller fee (on settlement)</dt>
 						<dd><Money amountKobo={baseFee} /></dd>
 					</div>
 					<div>
-						<dt>Collection fee</dt>
+						<dt>Overdue collection fee</dt>
 						<dd><Money amountKobo={collectionFee} /></dd>
 					</div>
+					<div>
+						<dt>Bank / processor charge</dt>
+						<dd><Money amountKobo={processorFee} /></dd>
+					</div>
 					<div class="total">
-						<dt>Kredit fee in this example</dt>
+						<dt>Total fees in this example</dt>
 						<dd><Money amountKobo={total} /></dd>
 					</div>
 				</dl>

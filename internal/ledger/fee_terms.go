@@ -60,9 +60,9 @@ func (f *FeeTerms) Collection(amount Money) (Money, error) {
 }
 func (f *FeeTerms) Disclosure() string {
 	a, b := f.Rates()
-	disclosure := fmt.Sprintf("%d.%02d%% supplier base service fee on activated principal; an additional %d.%02d%% only on amounts Kredit successfully collects at or after the permitted collection time", a/100, a%100, b/100, b%100)
+	disclosure := fmt.Sprintf("%d.%02d%% seller service fee on settled sales; if overdue and collected by bank debit, %d.%02d%% collection fee plus bank/processor charges apply", a/100, a%100, b/100, b%100)
 	if f != nil && f.MinFeeKobo > 0 {
-		disclosure += fmt.Sprintf("; minimum base fee NGN %d.%02d, capped at the principal", f.MinFeeKobo/100, f.MinFeeKobo%100)
+		disclosure += fmt.Sprintf("; minimum fee NGN %d.%02d, capped at the principal", f.MinFeeKobo/100, f.MinFeeKobo%100)
 	}
 	return disclosure
 }
