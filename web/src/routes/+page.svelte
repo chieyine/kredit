@@ -23,16 +23,16 @@
 	</section>
 
 	<section class="network-section" aria-labelledby="network-heading">
-		<h2 id="network-heading">Built for how Nigerian trade actually moves.</h2>
+		<h2 id="network-heading">Made for how we buy and sell in Nigeria.</h2>
 		<p class="network-lede">
-			Factories supply distributors on credit. Distributors supply market shops. Shops sell to regular customers. Kredit
-			keeps every link in the chain clean, without letting anyone see another person’s buyers.
+			Factories give stock to distributors on credit. Distributors supply shops in the market. Shops sell to their
+			regular customers. Kredit keeps every step clear, and nobody can see your own buyers.
 		</p>
 		<NetworkChain />
 	</section>
 
 	<section class="network-section" aria-labelledby="simple-heading">
-		<h2 id="simple-heading">What happens on every sale.</h2>
+		<h2 id="simple-heading">How one sale works.</h2>
 		<ol class="steps">
 			{#each tradeSteps as [title, body], i (i)}
 				<li>
@@ -47,10 +47,10 @@
 	</section>
 
 	<section class="network-note">
-		<h2>Your buyer list stays yours.</h2>
+		<h2>Nobody sees your customers.</h2>
 		<p>
-			Even if a supplier brought you onto Kredit, they can never see who you sell to or what profit you make. Only you
-			and the buyer on that sale can open it.
+			Even if your supplier invited you, they can never see who you sell to or how much profit you put on top. Only you
+			and your buyer can see that sale.
 		</p>
 		<div class="network-actions">
 			<a href="/security">How we keep accounts safe</a><a href="/pricing">See pricing</a>
@@ -59,8 +59,8 @@
 
 	<section class="network-cta">
 		<div>
-			<h2>Start with just one customer.</h2>
-			<p>Set up your business in minutes, or open the link your supplier sent you.</p>
+			<h2>Try it with one customer first.</h2>
+			<p>Open your account in a few minutes, or just tap the link your supplier sent you.</p>
 		</div>
 		<a class="primary" href="/signin?next=%2Fstart">Get started <span aria-hidden="true">→</span></a>
 	</section>

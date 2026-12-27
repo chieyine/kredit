@@ -161,24 +161,24 @@
 
 <svelte:head><title>Set up bank permission — Kredit</title></svelte:head>
 <main class="shell workspace">
-	<a class="back" href={workspaceHref('/workspace/purchases/mandates', page.url)}>← Bank permissions</a>
-	<p class="eyebrow">Bank permission</p>
-	<h1>Review bank authorisation</h1>
+	<a class="back" href={workspaceHref('/workspace/purchases/mandates', page.url)}>← Linked bank accounts</a>
+	<p class="eyebrow">Bank link</p>
+	<h1>Set up bank debit</h1>
 	<p class="lede">
-		Authorize scheduled payments for your sale. You can stop future debit requests from your bank permissions page.
+		Approve automatic debit for this sale. You can stop future debits anytime from your linked bank accounts page.
 	</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if mandate}<section class="summary">
-			<span>Permission limit</span><strong><Money amountKobo={mandate.amount_ceiling_kobo} /></strong>
-			<p>This permission does not increase what you owe. Kredit checks your outstanding balance before each debit.</p>
+			<span>Debit limit</span><strong><Money amountKobo={mandate.amount_ceiling_kobo} /></strong>
+			<p>This does not increase what you owe. Kredit checks what is left on your balance before any debit.</p>
 		</section>{/if}
 	{#if !enrollment}<p role="status">
-			{busy ? 'Opening your bank permission…' : 'Your bank permission could not be loaded.'}
+			{busy ? 'Opening your bank setup…' : 'We could not load your bank setup.'}
 		</p>
 		<button disabled={busy} onclick={load}>Try again</button>
 	{:else if mandate?.status === 'ACTIVE'}<section class="panel">
-			<h2>Your bank permission is active</h2>
-			<p>You can return to your sale. Payments will follow its agreed schedule.</p>
+			<h2>Your bank account is linked</h2>
+			<p>You can go back to your sale now. Payments will follow the dates you agreed.</p>
 			<a href={workspaceHref('/workspace/purchases/orders', page.url)}>Your sales →</a>
 		</section>
 	{:else if enrollment.state === 'DRAFT'}
@@ -222,27 +222,27 @@
 			</div>
 			<label class="consent"
 				><input type="checkbox" bind:checked={consent} required /><span
-					>I authorize bank verification and agree to set up scheduled debits for this sale, within the permission limit
-					shown above. My bank will ask me to complete authorization.</span
+					>I agree to link this bank account for automatic payments on this sale, up to the limit shown above. My bank
+					will ask me to approve it.</span
 				></label
 			>
-			<button disabled={busy}>{busy ? 'Setting up your permission…' : 'Continue to bank authorization'}</button>
+			<button disabled={busy}>{busy ? 'Setting up your bank link…' : 'Continue to bank authorization'}</button>
 		</form>
 	{:else if enrollment.state === 'STARTED'}<section class="panel">
-			<h2>We’re checking the bank response</h2>
+			<h2>Checking with your bank</h2>
 			<p>
-				Your request may have reached the bank. Please do not submit another one. Support can reconcile this saved
-				request if confirmation is delayed.
+				Your request may have reached the bank. Do not send another one. Support can check this reference if
+				confirmation takes time.
 			</p>
 			<button disabled={busy} onclick={load}>Check again</button><a href="/contact">Contact support</a>
 		</section>
 	{:else if enrollment.state === 'CANCELLED'}<section class="panel">
-			<h2>This permission is closed</h2>
-			<p>Open your sale to give fresh bank permission.</p>
+			<h2>This bank link is closed</h2>
+			<p>Open your sale to link a bank account again.</p>
 			<a href={workspaceHref('/workspace/purchases/orders', page.url)}>Your sales →</a>
 		</section>
 	{:else}<section class="panel">
-			<h2>Complete your bank’s authorization</h2>
+			<h2>Finish linking your bank</h2>
 			{#if enrollment.result?.transfer}{@const transfer = enrollment.result.transfer}
 				<p>
 					Transfer <strong><Money amountKobo={transfer.amount_kobo} /></strong> from the account you just entered. This is

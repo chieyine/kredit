@@ -101,11 +101,14 @@ export const network = [
 export type NetworkRole = (typeof network)[number]['key'];
 
 export const tradeSteps = [
-	['Before goods leave', 'Add your buyer, agree on the price and due dates, and let them link their bank.'],
+	['Before goods leave', 'Add your buyer, agree on the price and payment dates, and let them link their bank.'],
 	[
 		'When goods move',
-		'Log dispatch and attach the waybill. If any carton is short or damaged, only that part is paused.'
+		'Mark dispatch and upload the waybill. If any carton is missing or spoilt, only that part is held.'
 	],
-	['When payment lands', 'Confirm bank transfers cleanly so both sides see the exact balance left.'],
-	['If a date passes', 'Reminders go out first, then Kredit can debit their bank if they already set up a mandate.']
+	['When payment enters', 'Confirm bank transfers once you see your alert, so both sides know what is left.'],
+	[
+		'If payment is late',
+		'Reminders go out first. After the grace days pass, Kredit debits their bank if they set up a mandate.'
+	]
 ] as const;

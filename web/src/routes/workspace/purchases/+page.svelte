@@ -200,8 +200,8 @@
 	{#if portal}
 		<header class="buyer-head">
 			<div>
-				<p class="eyebrow">Your business · Purchases</p>
-				<h1>Supplier purchases</h1>
+				<p class="eyebrow">Your business · What you buy</p>
+				<h1>What I owe suppliers</h1>
 				<p>Signed in as <strong>{portal.person.full_name}</strong> for {portal.business.legal_name}.</p>
 			</div>
 			{#if pending.length}<a class="primary" href={workspaceHref('/workspace/purchases/orders', page.url)}

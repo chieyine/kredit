@@ -1,32 +1,32 @@
 {
 	"home": {
-		"title": "Goods on credit.",
-		"accent": "Sell on credit without begging for your money.",
-		"introduction": "Most traders in Nigeria cannot get bank loans because the interest is too high. Giving goods on credit is what keeps business moving, but trouble starts on collection day. Kredit lets your buyer sign the terms and set up a direct debit before stock leaves your shop, so every naira is clear.",
+		"title": "Sell on credit.",
+		"accent": "Stop chasing people up and down for your money.",
+		"introduction": "Bank loans in Nigeria are too expensive and hard to get, so selling on credit is how business moves. The headache is always getting your money back. With Kredit, your buyer agrees to the price, payment dates, and bank debit before the goods leave your shop.",
 		"sections": []
 	},
 	"pricing": {
 		"title": "No monthly fee.",
-		"accent": "You only pay when a sale goes live.",
-		"introduction": "Opening your account and writing down a sale are free. Once your buyer accepts and receives the goods, there is a small base charge. If we later collect overdue money straight from their bank, we take a small percentage of what actually lands.",
+		"accent": "You only pay when a sale goes through.",
+		"introduction": "Opening an account and writing down a sale are free. You only pay a small fee after your buyer accepts and receives the goods. If we later collect overdue money straight from their bank, we take a small cut of what actually enters.",
 		"sections": []
 	},
 	"faq": {
 		"title": "Questions traders ask.",
-		"accent": "Honest answers.",
+		"accent": "Straight answers.",
 		"introduction": "If there is anything you are not sure about, send us an email and we will explain.",
 		"sections": [
 			{
 				"heading": "Who uses Kredit?",
-				"body": "Factories giving stock to distributors on 14-day or 30-day credit, wholesalers supplying shops in the market, and shop owners selling to regular customers on part-payment. One business account handles it all, while walk-in buyers get a simple personal page."
+				"body": "Factories supplying distributors on 14-day or 30-day credit, wholesalers supplying market shops, and shop owners selling to regular customers who pay small-small. One business account handles both what you buy and what you sell, while walk-in buyers get a simple personal page."
 			},
 			{
 				"heading": "Can I use one account to buy from my supplier and sell to my own buyers?",
-				"body": "Yes. What you owe your supplier stays in one place, and what your customers owe you stays in another. They never mix together."
+				"body": "Yes. What you owe your supplier stays on one side, and what your customers owe you stays on another. The two never mix."
 			},
 			{
 				"heading": "If my supplier invites me, will they see my customers?",
-				"body": "No. Your supplier only sees the goods they sold you and your balance with them. They can never see who buys from you or how much profit you put on top."
+				"body": "No. Your supplier only sees the goods they gave you and what you owe them. They cannot see your customers or how much profit you put on top."
 			},
 			{
 				"heading": "Does a regular customer need CAC registration to buy from me?",
@@ -38,11 +38,11 @@
 			},
 			{
 				"heading": "Is Kredit a loan app?",
-				"body": "No. We do not lend money. You are still the one giving your own goods on credit; we just handle the written agreement, delivery record, and bank follow-up."
+				"body": "No. Kredit does not lend money. You are still the one selling your goods on credit. We just keep the record, track delivery, and help collect from the bank when payment is due."
 			},
 			{
 				"heading": "What happens if a buyer does not pay on the due date?",
-				"body": "Reminders go out first. After the agreed grace days pass, if they set up a bank mandate and there is no open dispute on those goods, Kredit can trigger a direct debit from their bank. Disputed cartons are never debited."
+				"body": "Reminders go out first. After the agreed grace days pass, if they set up a bank mandate and there is no open dispute on those goods, Kredit can debit their bank. Disputed cartons are never debited."
 			},
 			{
 				"heading": "What if a bank payment reverses later?",

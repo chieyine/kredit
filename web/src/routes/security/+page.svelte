@@ -1,11 +1,11 @@
 <script lang="ts">
 	const safeguards = [
 		[
-			'Sign-in codes protect your account',
+			'Login codes protect your account',
 			'Signing in or approving anything that moves money requires a one-time code. Do not share that code with anyone, even if they say they are calling from support.'
 		],
 		[
-			'Exact kobo figures that never shift',
+			'Every naira and kobo is exact',
 			'Every amount is stored in exact kobo, never rounded. Payment references prevent the same transfer from being counted twice.'
 		],
 		[
@@ -30,12 +30,12 @@
 <main class="trust-page">
 	<section class="trust-hero shell">
 		<div>
-			<h1>How we keep your account and money safe.</h1>
+			<h1>How we protect your account.</h1>
 		</div>
 		<div class="hero-side">
 			<p>
-				One-time codes, private buyer lists, and a full trail of every action. If you ever spot something you did not
-				approve, report it right away.
+				Login codes, private customer lists, and a full record of every action. If you see anything you did not approve,
+				report it right away.
 			</p>
 			<dl>
 				<div>
@@ -56,7 +56,7 @@
 
 	<section class="safeguards shell">
 		<div class="section-head">
-			<h2>How it is protected.</h2>
+			<h2>How your account stays safe.</h2>
 		</div>
 		<div class="safeguard-list">
 			{#each safeguards as [title, body], index (index)}<article>
@@ -71,18 +71,18 @@
 		<div class="shell boundaries">
 			<article>
 				<span>Links you share</span>
-				<h2>Shared receipts hide your details.</h2>
+				<h2>Shared receipts hide private details.</h2>
 				<p>
-					A receipt you forward carries no full names, no bank details and no private notes. But a private invitation or
-					document link is a different thing. Send those to one person only, the person they were meant for.
+					A receipt you forward does not show full names, bank details, or private notes. But a private buyer link or
+					waybill link is only for the person you are trading with — do not forward it to a group.
 				</p>
 			</article>
 			<article>
-				<span>When a debit is slow</span>
-				<h2>Check before retrying.</h2>
+				<span>When a debit is delayed</span>
+				<h2>We check before trying again.</h2>
 				<p>
-					If a bank debit is slow, we do not simply send another one. We first ask the bank what happened to the first
-					one before anything else is sent.
+					If a bank debit is delayed, we do not just fire another one. We ask the bank what happened to the first one
+					before trying again.
 				</p>
 			</article>
 		</div>
@@ -90,7 +90,7 @@
 
 	<section class="reporting shell">
 		<div>
-			<h2>Seen something you did not do?</h2>
+			<h2>Notice something strange?</h2>
 		</div>
 		<div>
 			<p>

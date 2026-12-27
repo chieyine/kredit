@@ -109,10 +109,10 @@
 <svelte:head><title>Bank debit — Kredit</title></svelte:head>
 <main class="shell workspace">
 	<p class="eyebrow">Bank debit</p>
-	<h1>Bank permissions</h1>
+	<h1>Linked bank accounts</h1>
 	<p class="lede">
-		You can cancel this permission to stop new debit requests. A request already sent to your bank may still complete;
-		cancelling does not remove money you already owe.
+		You can stop a bank link here so no new debit goes out. A debit already sent to your bank may still enter, and
+		stopping a link does not clear what you owe.
 	</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
@@ -143,7 +143,7 @@
 							>{/if}{/if}
 				</article>{/each}
 		</section>{:else if !error}<section class="empty">
-			<h2>You have not given bank debit permission yet</h2>
+			<h2>No bank account linked yet</h2>
 			<p>It will show here after you accept your first sale.</p>
 		</section>{/if}{#if error}<button disabled={busy !== '' || loading} onclick={load}>Reload permissions</button>{/if}
 </main>

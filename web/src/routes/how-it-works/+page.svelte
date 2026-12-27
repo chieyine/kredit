@@ -5,10 +5,10 @@
 
 <main class="network-page shell">
 	<header class="network-hero">
-		<h1><span class="line">From factory gate</span> <span class="line">to neighbourhood shop.</span></h1>
+		<h1><span class="line">From factory warehouse</span> <span class="line">to market shop.</span></h1>
 		<p class="network-lede">
-			Test it with one customer you already trust. Agree on the price and due dates, attach the waybill when goods move,
-			and follow every naira until the balance clears.
+			Start with one customer you already know. Put the price and payment dates down, upload the waybill when the goods
+			move, and track every naira until the balance finishes.
 		</p>
 		<div class="network-actions">
 			<a class="primary" href="/demo">Try the demo <span aria-hidden="true">→</span></a><a href="/signin?next=%2Fstart"
@@ -18,7 +18,7 @@
 	</header>
 	<NetworkChain />
 	<section class="network-section">
-		<h2>The same four steps for every sale.</h2>
+		<h2>Four steps for every sale.</h2>
 		<ol class="steps">
 			{#each tradeSteps as [title, body], index (index)}
 				<li>
@@ -31,7 +31,7 @@
 		</ol>
 	</section>
 	<section class="network-section">
-		<h2>One account whether you buy or sell.</h2>
+		<h2>One account for buying and selling.</h2>
 		<div class="network-cards">
 			<article>
 				<h3>Manufacturers</h3>
@@ -48,35 +48,35 @@
 		</div>
 	</section>
 	<section class="network-note">
-		<h2>Every sale has its own balance.</h2>
+		<h2>Every sale stands on its own.</h2>
 		<p>
-			What your customers owe you and what you owe your suppliers are kept in separate books. Nothing is netted off
-			between them, no limit is shared, and repayment is never guaranteed. Kredit can only request a payment from a
-			customer’s bank with that customer’s permission, and only after the payment checks pass.
+			What your customers owe you and what you owe your suppliers stay in separate books. We do not use one to pay the
+			other, and we cannot guarantee that a buyer will have money in their account. Kredit only asks a customer’s bank
+			for payment if that customer already approved it.
 		</p>
 	</section>
 	<section class="network-section">
-		<h2>When something goes wrong.</h2>
+		<h2>When a problem comes up.</h2>
 		<div class="network-cards">
 			<article>
-				<h3>Some goods were missing</h3>
+				<h3>Goods arrived short or damaged</h3>
 				<p>
-					Report the shortage on that sale and attach any proof you have. While it is being reviewed, you can see the
-					amount in question and whether collection has been paused.
+					Mark the missing or spoilt cartons on that sale and add a photo or note. While you and the seller sort it out,
+					only that disputed amount is paused.
 				</p>
 			</article>
 			<article>
 				<h3>The customer paid you directly</h3>
 				<p>
-					Your customer records the transfer. You check that the money has actually arrived, then confirm it. Only then
-					does the balance go down.
+					Your customer marks that they have transferred. You check your bank alert to be sure the money entered, then
+					confirm it. Once you confirm, the balance drops.
 				</p>
 			</article>
 			<article>
 				<h3>A payment is late</h3>
 				<p>
-					Reminders go out first, then the grace days you agreed run out. If there is a valid bank permission, Kredit
-					can request the payment from your customer’s bank. That request can still fail.
+					We send reminders first. Once the extra days you agreed pass, Kredit can debit the customer’s bank if they
+					already set up a mandate. If there is no money in the account, the debit will still fail.
 				</p>
 			</article>
 		</div>
@@ -84,7 +84,7 @@
 	<section class="network-cta">
 		<div>
 			<h2>Start with one customer.</h2>
-			<p>Get one account working well before you bring the rest on.</p>
+			<p>Test it with one person first before bringing the rest of your buyers.</p>
 		</div>
 		<a class="primary" href="/signin?next=%2Fstart">Open Kredit <span aria-hidden="true">→</span></a>
 	</section>

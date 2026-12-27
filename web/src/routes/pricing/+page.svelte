@@ -48,7 +48,7 @@
 		</div>
 		<div class="hero-side">
 			<p>{data.copy.introduction}</p>
-			<p>Once a buyer accepts a sale, its fee rate stays fixed even if our prices change later.</p>
+			<p>Once your buyer accepts a sale, the fee on that sale stays fixed even if we change our prices later.</p>
 			<span>No monthly fee · Free to register</span>
 		</div>
 	</section>
@@ -73,19 +73,19 @@
 					<p>On successful bank collections</p>
 					<strong>{rates.collection_bps / 100}%</strong>
 					<h2>Collection fee</h2>
-					<p>Charged only on money that actually arrives. If a debit fails, there is no fee.</p>
+					<p>Charged only on money that actually enters. If the bank debit fails, you pay nothing.</p>
 				</article>
 			</div>{/if}
 	</section>
 	<section class="calculator-section">
 		<div class="shell calculator-layout">
 			<div>
-				<h2>Check what it costs on a real sale.</h2>
+				<h2>Check the fee on your own sale.</h2>
 				<p>
-					Put in the amount of your sale and see what you pay if your customer transfers directly versus if Kredit
-					collects from their bank.
+					Type in how much you are selling for to see what you pay if your buyer transfers directly, or if Kredit debits
+					their bank.
 				</p>
-				<p>You pay the fee as the seller — it is never added onto your buyer’s balance.</p>
+				<p>As the seller, you pay the fee — we never add it to your buyer’s bill.</p>
 			</div>
 			<form class="calculator" onsubmit={(event) => event.preventDefault()}>
 				<label

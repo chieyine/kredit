@@ -68,10 +68,10 @@
 
 <svelte:head><title>Transfers I reported — Kredit</title></svelte:head>
 <main class="shell workspace reported">
-	<p class="eyebrow">Transfers I reported</p>
-	<h1>Reported supplier payments</h1>
+	<p class="eyebrow">Transfers I sent</p>
+	<h1>Transfers you sent</h1>
 	<p class="lede">
-		A seller has to see the money in their bank before your balance can drop. That is what protects both of you.
+		Your supplier must see the money in their bank before your balance drops. That protects both of you.
 	</p>
 	{#if loading}<p role="status">Opening your transfers…</p>{:else if error}<section role="alert">
 			<p class="error">{error}</p>
@@ -99,8 +99,8 @@
 						</p>{/if}
 				</article>{/each}
 		</section>{:else}<section class="empty-state">
-			<h2>You have not reported any transfer</h2>
-			<p>When you tell a seller you have sent money, you can follow their answer here.</p>
+			<h2>No transfer recorded yet</h2>
+			<p>When you mark a transfer as sent, you can check if your supplier has confirmed it here.</p>
 			<a href={workspaceHref('/workspace/purchases/obligations', page.url)}>See what I owe →</a>
 		</section>{/if}
 </main>
