@@ -19,7 +19,7 @@ grep -q 'version: v0\.74\.0' .github/workflows/ci.yml || fail 'Trivy is not pinn
 # directive/header syntax rather than comments that may discuss unsafe-inline.
 grep -q "mode: 'auto'" web/svelte.config.js || fail 'SvelteKit CSP mode is not auto'
 grep -q "'script-src': \['self'\]" web/svelte.config.js || fail 'script CSP is not restricted to self plus framework nonces/hashes'
-if grep -Eiq "(['\"]script-src['\"]\s*:|script-src\s+)[^;\]}]*unsafe-inline" web/svelte.config.js web/src/hooks.server.ts; then
+if grep -Eiq "(['\"]script-src['\"][[:space:]]*:|script-src[[:space:]]+)[^;\]}]*unsafe-inline" web/svelte.config.js web/src/hooks.server.ts; then
   fail 'script-src unsafe-inline was reintroduced'
 fi
 # Browser/proxy cancellation must reach the upstream Go request as well as the
@@ -38,7 +38,7 @@ grep -q 'func (s \*Store) TrackContext(ctx context.Context' internal/reports/sto
 
 # Upload completion must remain distinct from malware/scanner promotion and bounded
 # by private-storage/object validation rather than treating upload success as clean.
-grep -q 'ScanPending[[:space:]]\+ScanState' internal/documents/store.go || fail 'document pending-scan state is missing'
+grep -Eq 'ScanPending[[:space:]]+ScanState' internal/documents/store.go || fail 'document pending-scan state is missing'
 grep -q 'func (s \*Store) CompleteScan' internal/documents/store.go || fail 'scanner promotion boundary is missing'
 grep -q 'if doc.ScanState != ScanClean' internal/documents/store.go || fail 'downloads are not restricted to clean documents'
 grep -q 'ObjectMetadataReader' internal/documents/store.go || fail 'direct-upload metadata verification boundary is missing'

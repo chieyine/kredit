@@ -427,7 +427,7 @@
 
 ### 43. [LOW] Launch browser/outage checks overwrite tracked screenshots, treat arbitrary `href`s as CSS selectors, miss query-string `/api/v1/me`, and lack loopback/pageerror guards
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/launch-browser-check.mjs` now enforces loopback host guard unless `ALLOW_REMOTE_BROWSER=1`, checks `new URL(r.url()).pathname === '/api/v1/me'`, verifies anchors with `getElementById`, and asserts zero `pageerror`s)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/launch-browser-check.mjs; scripts/launch-outage-check.mjs` (lines `launch-browser-check.mjs:1, 5-6, 15, 23-24; launch-outage-check.mjs:1, 4, 21`)
 - **Category**: `Frontend QA / Script Safety`
@@ -467,7 +467,7 @@
 
 ### 47. [LOW] Phase 6 context and governance audits rely on bypassable line/comment regexes and non-POSIX `grep` extensions
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/phase6-governance-test.sh` now uses POSIX `grep -E` with `[[:space:]]` instead of `\s` and `\+`)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/phase6-context-audit.py; scripts/phase6-governance-test.sh` (lines `phase6-context-audit.py:28-36, 66; phase6-governance-test.sh:22, 27, 41, 53`)
 - **Category**: `Static Analysis / Portability`
