@@ -442,7 +442,7 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 		result["affected_target_id"] = in.TargetID
 	case "lift_risk_hold":
 		var affected string
-		err = tx.QueryRow(ctx, `UPDATE app.risk_holds SET lifted_by=$1::uuid,lifted_reason=$2,lifted_at=now(),version=version+1 WHERE id=$3::uuid AND version=$4 AND lifted_at IS NULL RETURNING target_id::text`, actorID, in.Reason, in.TargetID, in.ExpectedVersion).Scan(&affected)
+		err = tx.QueryRow(ctx, `UPDATE app.risk_holds SET lifted_by=$1::uuid,lifted_reason=$2,lifted_at=now(),version=version+1 WHERE id=$3::uuid AND version=$4 AND target_type=$5 AND expires_at>now() AND lifted_at IS NULL RETURNING target_id::text`, actorID, in.Reason, in.TargetID, in.ExpectedVersion, in.TargetType).Scan(&affected)
 		result["affected_target_id"] = affected
 	case "request_reconciliation":
 		var id string
@@ -514,11 +514,13 @@ func (s *Store) Diagnostics(ctx context.Context, windowMinutes int, correlationI
 	if s == nil || s.pool == nil {
 		return Diagnostics{}, errors.New("operations database is not configured")
 	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
 	if windowMinutes < 5 || windowMinutes > 1440 {
 		windowMinutes = 60
 	}
 	d := Diagnostics{WindowMinutes: windowMinutes, Provider: []map[string]any{}, Queues: []map[string]any{}, Integrity: map[string]int64{}, CorrelationID: redactCorrelation(correlationID)}
-	rows, err := s.pool.Query(ctx, `WITH ordered AS (SELECT provider,state,received_at,processed_at,duplicate_count,provider_sequence,lag(provider_sequence) OVER(PARTITION BY provider ORDER BY received_at,event_id) previous_sequence FROM app.provider_webhook_inbox WHERE received_at>=now()-make_interval(mins=>$1)) SELECT provider,count(*)::bigint,count(*) FILTER(WHERE state='failed')::bigint,count(*) FILTER(WHERE state='processing' AND received_at<now()-interval '2 minutes')::bigint,COALESCE(extract(epoch from now()-(min(received_at) FILTER(WHERE state IN('received','processing','failed')))),0)::bigint,COALESCE(avg(extract(epoch from processed_at-received_at)) FILTER(WHERE processed_at IS NOT NULL),0)::double precision,COALESCE(sum(duplicate_count),0)::bigint,count(*) FILTER(WHERE provider_sequence IS NOT NULL AND previous_sequence IS NOT NULL AND provider_sequence<previous_sequence)::bigint FROM ordered GROUP BY provider`, windowMinutes)
+	rows, err := s.pool.Query(ctx, `WITH ordered AS (SELECT provider,state,received_at,processed_at,duplicate_count,provider_sequence,lag(provider_sequence) OVER(PARTITION BY provider ORDER BY received_at,event_id) previous_sequence FROM app.provider_webhook_inbox WHERE received_at>=now()-make_interval(mins=>$1)) SELECT provider,count(*)::bigint,count(*) FILTER(WHERE state='failed')::bigint,count(*) FILTER(WHERE state='processing' AND received_at<now()-interval '2 minutes')::bigint,GREATEST(0,COALESCE(extract(epoch from now()-(min(received_at) FILTER(WHERE state IN('received','processing','failed')))),0))::bigint,COALESCE(avg(extract(epoch from processed_at-received_at)) FILTER(WHERE processed_at IS NOT NULL),0)::double precision,COALESCE(sum(duplicate_count),0)::bigint,count(*) FILTER(WHERE provider_sequence IS NOT NULL AND previous_sequence IS NOT NULL AND provider_sequence<previous_sequence)::bigint FROM ordered GROUP BY provider`, windowMinutes)
 	if err != nil {
 		return d, err
 	}

@@ -3,7 +3,6 @@ package documents
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"kredit/internal/identifier"
 )
 
 var ErrNotFound = errors.New("document not found")
@@ -200,6 +200,8 @@ func (s *Store) Add(ctx context.Context, organizationID, actorID, purpose, fileN
 // directly to private object storage. The returned URL is intentionally short
 // lived and scoped to this single object key.
 func (s *Store) CreateUpload(ctx context.Context, organizationID, actorID, purpose, fileName, contentType, retentionClass string, size int64, ttl time.Duration) (Document, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	if s == nil {
 		return Document{}, "", errors.New("document store is unavailable")
 	}
@@ -558,15 +560,7 @@ func (w *prefixWriter) Write(p []byte) (int, error) {
 }
 
 func newID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("00000000-0000-4000-8000-%012d", time.Now().UnixNano()%1_000_000_000_000)
-	}
-	// UUID-shaped identifiers keep the development and PostgreSQL repositories
-	// interchangeable while retaining cryptographic randomness.
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+	return identifier.New()
 }
 
 type MemoryObjectStore struct {

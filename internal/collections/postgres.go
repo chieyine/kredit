@@ -458,7 +458,9 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 	}
 	if policy.Initialized {
 		local.featureEnabled = local.featureEnabled && policy.Values.CollectionsEnabled
-		local.maxRetries = int(policy.Values.MaxRetries)
+		if policy.Values.MaxRetries > 0 {
+			local.maxRetries = int(policy.Values.MaxRetries)
+		}
 	}
 	if len(payload) > 0 && string(payload) != "{}" {
 		var state persistedCollection
@@ -531,7 +533,9 @@ func (e *PostgresEngine) load(ctx context.Context, id string) (*Engine, error) {
 	}
 	if policy.Initialized {
 		local.featureEnabled = local.featureEnabled && policy.Values.CollectionsEnabled
-		local.maxRetries = int(policy.Values.MaxRetries)
+		if policy.Values.MaxRetries > 0 {
+			local.maxRetries = int(policy.Values.MaxRetries)
+		}
 	}
 	if len(payload) == 0 {
 		return local, nil

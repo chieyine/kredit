@@ -314,7 +314,9 @@ func (s *Store) Decide(ctx context.Context, id, actor, action, reason string) er
 		}
 		if actor == author {
 			var isSoloOwner bool
-			_ = tx.QueryRow(ctx, `SELECT (app.current_governance_mode() = 'solo_owner' AND app.is_platform_owner($1::uuid))`, actor).Scan(&isSoloOwner)
+			if err := tx.QueryRow(ctx, `SELECT (app.current_governance_mode() = 'solo_owner' AND app.is_platform_owner($1::uuid))`, actor).Scan(&isSoloOwner); err != nil {
+				return fmt.Errorf("verify solo-owner governance mode: %w", err)
+			}
 			if !isSoloOwner {
 				return errors.New("another platform administrator must approve this change")
 			}

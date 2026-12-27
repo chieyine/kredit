@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"kredit/internal/db"
 )
 
 func TestOrderLifecycle(t *testing.T) {
@@ -88,7 +90,10 @@ func TestOrderLifecycle(t *testing.T) {
 
 	// This store has no ledger and the order has no debt yet, so applying the
 	// note must fail rather than report a reduction that never happened.
-	if err := store.ApproveCreditNote(ctx, cn.ID, seller); !errors.Is(err, ErrDebtNotActive) {
+	if err := store.ApproveCreditNote(ctx, cn.ID, seller); !errors.Is(err, ErrAuthority) {
+		t.Fatalf("expected ErrAuthority without tenant context, got %v", err)
+	}
+	if err := store.ApproveCreditNote(db.WithTenantContext(ctx, seller, orgID), cn.ID, seller); !errors.Is(err, ErrDebtNotActive) {
 		t.Fatalf("expected ErrDebtNotActive, got %v", err)
 	}
 	notes, err := store.ListCreditNotes(ctx, orderID)

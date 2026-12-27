@@ -2,9 +2,11 @@ package billing
 
 import (
 	"context"
+	"crypto/hmac"
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -95,7 +97,11 @@ func (s *FeeService) Start(ctx context.Context, org, actor string, in FeeCustome
 	if err = tx.QueryRow(ctx, `SELECT legal_name FROM app.organizations WHERE id=$1::uuid`, org).Scan(&in.BusinessName); err != nil {
 		return SavedAuthorization{}, err
 	}
-	if len(in.BVN) != 11 || strings.Trim(in.BVN, "0123456789") != "" || in.Email == "" || in.Phone == "" || len(in.Address) == 0 || len(in.Address) > 100 {
+	in.Email = strings.TrimSpace(in.Email)
+	in.Phone = strings.TrimSpace(in.Phone)
+	in.Address = strings.TrimSpace(in.Address)
+	addrLen := utf8.RuneCountInString(in.Address)
+	if len(in.BVN) != 11 || strings.Trim(in.BVN, "0123456789") != "" || in.Email == "" || in.Phone == "" || addrLen == 0 || addrLen > 100 {
 		return SavedAuthorization{}, errors.New("complete the business contact details and shareholder BVN")
 	}
 	if validator, ok := p.(interface{ ValidateFeeCustomer(FeeCustomer) error }); ok {
@@ -187,8 +193,12 @@ func (s *FeeService) Authorize(ctx context.Context, org, actor, id string) (Save
 		return a, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET mandate_reference=$2,authorization_url=$3,updated_at=now() WHERE id=$1::uuid AND state='mandate_pending' AND mandate_reference=''`, id, v.ID, v.URL); err != nil {
+	tag, err := tx.Exec(ctx, `UPDATE app.fee_authorizations SET mandate_reference=$2,authorization_url=$3,updated_at=now() WHERE id=$1::uuid AND state='mandate_pending' AND mandate_reference=''`, id, v.ID, v.URL)
+	if err != nil {
 		return a, err
+	}
+	if tag.RowsAffected() != 1 {
+		return a, errors.New("this fee setup changed or was cancelled while the bank link was being created; do not open the link")
 	}
 	a.Mandate, a.URL, a.State = v.ID, v.URL, "mandate_pending"
 	return a, tx.Commit(ctx)
@@ -275,7 +285,10 @@ func (s *FeeService) Review(ctx context.Context, org, actor, id, action, referen
 		if err != nil {
 			return a, err
 		}
-		if s.Fingerprint(identity) != fingerprint {
+		if s.Fingerprint == nil {
+			return a, errors.New("identity fingerprint verifier is not configured")
+		}
+		if !hmac.Equal([]byte(s.Fingerprint(identity)), []byte(fingerprint)) {
 			return a, errors.New("provider customer identity does not match the saved consent")
 		}
 	case "approve":

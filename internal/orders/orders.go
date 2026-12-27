@@ -277,7 +277,8 @@ func (m *MemoryStore) ApproveCreditNote(ctx context.Context, noteID, reviewerID 
 	if reviewerID == "" {
 		return ErrInvalidInput
 	}
-	if identity, ok := db.TenantFromContext(ctx); ok && (identity.UserID != reviewerID || identity.OrganizationID != cn.SupplierOrganizationID) {
+	identity, ok := db.TenantFromContext(ctx)
+	if !ok || identity.UserID != reviewerID || identity.OrganizationID != cn.SupplierOrganizationID {
 		return ErrAuthority
 	}
 	if cn.Status != "draft" {
@@ -320,18 +321,12 @@ func (p *PostgresStore) beginTx(ctx context.Context, explicitOrg, explicitUser s
 	if p.pool == nil {
 		return nil, errors.New("database pool unavailable")
 	}
-	identity, _ := db.TenantFromContext(ctx)
-	if (identity.UserID != "" && explicitUser != "" && identity.UserID != explicitUser) ||
-		(identity.OrganizationID != "" && explicitOrg != "" && identity.OrganizationID != explicitOrg) {
+	identity, ok := db.TenantFromContext(ctx)
+	if !ok || identity.UserID == "" || identity.OrganizationID == "" {
 		return nil, ErrAuthority
 	}
-	if identity.UserID == "" {
-		identity.UserID = explicitUser
-	}
-	if identity.OrganizationID == "" {
-		identity.OrganizationID = explicitOrg
-	}
-	if identity.UserID == "" {
+	if (explicitUser != "" && identity.UserID != explicitUser) ||
+		(explicitOrg != "" && identity.OrganizationID != explicitOrg) {
 		return nil, ErrAuthority
 	}
 	return (&db.ScopedDatabase{Pool: p.pool}).Begin(db.WithTenantContext(ctx, identity.UserID, identity.OrganizationID))

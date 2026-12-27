@@ -83,7 +83,7 @@ func Evaluate(cfg config.Config) Report {
 			struct{ name, value, detail string }{"phone_sign_in_channel", signInGate, "WhatsApp configured: phone sign-in and account recovery codes have no other delivery channel"},
 		)
 	}
-	gates := make([]Gate, 0, len(checks)+1)
+	gates := make([]Gate, 0, len(checks)+7)
 	missing := []string{}
 	for _, check := range checks {
 		passed := strings.TrimSpace(check.value) != ""

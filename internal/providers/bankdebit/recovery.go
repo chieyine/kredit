@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"time"
+	"unicode/utf8"
 
 	"kredit/internal/access"
 	"kredit/internal/mandates"
@@ -54,7 +54,6 @@ func (s *Store) Review(ctx context.Context, actor, provider, ref string) (Enroll
 		return Enrollment{}, e
 	}
 	var owner string
-	var started time.Time
 	if e = tx.QueryRow(ctx, `SELECT buyer_user_id FROM app.payment_mandate_by_provider($1,$2)`, provider, ref).Scan(&owner); e != nil {
 		return Enrollment{}, classifyEnrollmentLookupError(e)
 	}
@@ -65,10 +64,11 @@ func (s *Store) Review(ctx context.Context, actor, provider, ref string) (Enroll
 	if e != nil {
 		return v, classifyEnrollmentLookupError(e)
 	}
-	if e = tx.QueryRow(ctx, `SELECT updated_at FROM app.bank_debit_enrollments WHERE provider=$1 AND reference=$2`, provider, ref).Scan(&started); e != nil {
+	var cooledDown bool
+	if e = tx.QueryRow(ctx, `SELECT updated_at <= now() - interval '2 minutes' FROM app.bank_debit_enrollments WHERE provider=$1 AND reference=$2`, provider, ref).Scan(&cooledDown); e != nil {
 		return v, classifyEnrollmentLookupError(e)
 	}
-	if v.State != "STARTED" || time.Since(started) < 2*time.Minute {
+	if v.State != "STARTED" || !cooledDown {
 		return v, errors.New("wait for the original bank request to finish before reviewing it")
 	}
 	return v, tx.Commit(ctx)
@@ -77,7 +77,8 @@ func (s *Store) Resolve(ctx context.Context, actor string, v Enrollment, action 
 	if s == nil || s.pool == nil {
 		return ErrEnrollmentUnavailable
 	}
-	if len(strings.TrimSpace(reason)) < 20 || len(reason) > 2000 || (action != "link" && action != "not_created") {
+	reasonLen := utf8.RuneCountInString(strings.TrimSpace(reason))
+	if reasonLen < 20 || utf8.RuneCountInString(reason) > 2000 || (action != "link" && action != "not_created") {
 		return errors.New("provider evidence and a valid recovery action are required")
 	}
 	tx, e := s.pool.Begin(ctx)
@@ -105,7 +106,10 @@ func (s *Store) Resolve(ctx context.Context, actor string, v Enrollment, action 
 	} else if result.Reference == "" {
 		return errors.New("verified provider reference required")
 	}
-	b, _ := json.Marshal(result)
+	b, e := json.Marshal(result)
+	if e != nil {
+		return e
+	}
 	_, e = tx.Exec(ctx, `UPDATE app.bank_debit_enrollments SET state=$3,result=$4::jsonb,reviewed_by=$5::uuid,review_note=$6,version=version+1,updated_at=now() WHERE provider=$1 AND reference=$2`, v.Provider, v.Reference, state, b, actor, reason)
 	if e != nil {
 		return e

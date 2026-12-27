@@ -837,7 +837,7 @@
 
 ### 84. [LOW] documents.Store uses a local timestamp-fallback ID generator and lacks a timeout in CreateUpload
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/documents/store.go` now uses `identifier.New()` and bounds `CreateUpload` with a 30s `context.WithTimeout` matching `Add`)
 - **Shard**: `13_internal_comms_docs_misc`
 - **File**: `internal/documents/store.go` (lines `170-223,454-464`)
 - **Category**: `Crypto & Reliability`
@@ -847,7 +847,7 @@
 
 ### 85. [LOW] Orders beginTx trusts explicit actor/org inputs when TenantContext is missing
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/orders/orders.go` `beginTx` and `MemoryStore.ApproveCreditNote` now fail closed returning `ErrAuthority` when `db.TenantFromContext(ctx)` is missing or mismatched; updated `internal/orders/orders_test.go`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/orders/orders.go` (lines `280-283, 326-341`)
 - **Category**: `security_authz`
@@ -887,7 +887,7 @@
 
 ### 89. [LOW] bankdebit recovery clock-skew cooldown check, PII retention on not_created reset, and non-transactional audit
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/bankdebit/recovery.go` now checks the 2-minute cooldown in SQL, uses rune counts for `reason`, and returns `json.Marshal` errors; clearing `details_ciphertext` and adding transactional `audit_events` still pending schema review)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/recovery.go` (lines `23, 67, 73, 95-102`)
 - **Category**: `Reliability & Auditability`

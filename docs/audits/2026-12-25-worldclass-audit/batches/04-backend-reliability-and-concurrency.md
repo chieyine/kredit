@@ -937,7 +937,7 @@
 
 ### 94. [LOW] Authorize ignores RowsAffected() on concurrent cancel; Start/Review input and nil-guard gaps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/billing/authorized.go` now trims and rune-counts `Address` in `Start`, checks `tag.RowsAffected() != 1` in `Authorize`, guards `s.Fingerprint == nil`, and uses `hmac.Equal` in `Review`)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/authorized.go` (lines `94, 186-190, 238`)
 - **Category**: `Correctness & Defense-in-Depth`
@@ -987,7 +987,7 @@
 
 ### 99. [LOW] Contextless PostgresEngine methods fail (ListAttempts swallows error) and MaxRetries lacks >0 guard
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/collections/postgres.go` now guards `policy.Values.MaxRetries > 0` in both `mutate` and `load`; changing contextless `Service.ListAttempts` signature deferred to avoid breaking callers)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/postgres.go` (lines `48-50, 257-263, 333-341, 392, 459, 562-564`)
 - **Category**: `Reliability / API Contract`
@@ -1167,7 +1167,7 @@
 
 ### 117. [LOW] Swallowed solo-owner query errors and missing expiry/type guard on lift_risk_hold UPDATE
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/platformops/controls.go` adds `AND target_type=$5 AND expires_at>now()` to `lift_risk_hold`; `internal/businesspolicy/store.go` and `internal/operations/approvals.go` now propagate solo-owner query errors)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/controls.go` (lines `378-381`)
 - **Category**: `reliability_concurrency`
@@ -1177,7 +1177,7 @@
 
 ### 118. [LOW] Diagnostics can emit negative webhook age and executes unbounded full-ledger scan
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/platformops/controls.go` wraps webhook age in `GREATEST(0, ...)` and bounds `Diagnostics` with a 15s `context.WithTimeout`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/controls.go` (lines `452-496`)
 - **Category**: `reliability_concurrency`
@@ -1187,7 +1187,7 @@
 
 ### 119. [LOW] External command queries fail to COALESCE nullable request_hash
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/platformops/external_commands.go` now uses `COALESCE(request_hash,'')` in both `BeginExternalCommand` and `closeExternalCommand`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/external_commands.go` (lines `50-55`)
 - **Category**: `reliability_concurrency`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -289,7 +290,9 @@ func (s *PostgresStore) DecideChange(ctx context.Context, id, actor, decision, r
 			}
 			if author == actor {
 				var isSoloOwner bool
-				_ = tx.QueryRow(ctx, `SELECT (app.current_governance_mode() = 'solo_owner' AND app.is_platform_owner($1::uuid))`, actor).Scan(&isSoloOwner)
+				if err := tx.QueryRow(ctx, `SELECT (app.current_governance_mode() = 'solo_owner' AND app.is_platform_owner($1::uuid))`, actor).Scan(&isSoloOwner); err != nil {
+					return fmt.Errorf("verify solo-owner governance mode: %w", err)
+				}
 				if !isSoloOwner {
 					return errors.New("another authorized administrator must approve a pending proposal")
 				}

@@ -51,7 +51,7 @@ func (s *Store) BeginExternalCommand(ctx context.Context, actor string, in Comma
 	digest := sha256.Sum256(encoded)
 	requestHash := hex.EncodeToString(digest[:])
 	var id, savedHash string
-	err = tx.QueryRow(ctx, `SELECT id::text,request_hash FROM app.operations_commands WHERE requested_by=$1::uuid AND idempotency_key=$2`, actor, in.IdempotencyKey).Scan(&id, &savedHash)
+	err = tx.QueryRow(ctx, `SELECT id::text,COALESCE(request_hash,'') FROM app.operations_commands WHERE requested_by=$1::uuid AND idempotency_key=$2`, actor, in.IdempotencyKey).Scan(&id, &savedHash)
 	if err == nil {
 		if savedHash != requestHash {
 			return Command{}, false, errors.New("idempotency key belongs to a different command")
@@ -140,7 +140,7 @@ func (s *Store) closeExternalCommand(ctx context.Context, actor string, in Comma
 	digest := sha256.Sum256(encoded)
 	var command Command
 	var savedHash string
-	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.reason,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.organization_id::text,''),c.request_hash FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actor, in.IdempotencyKey).Scan(&command.ID, &command.Type, &command.TargetType, &command.TargetID, &command.Reason, &command.CurrentVersion, &command.Impact, &command.State, &command.Result, &command.CorrelationID, &command.CreatedAt, &command.OrganizationID, &savedHash)
+	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.reason,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.organization_id::text,''),COALESCE(c.request_hash,'') FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actor, in.IdempotencyKey).Scan(&command.ID, &command.Type, &command.TargetType, &command.TargetID, &command.Reason, &command.CurrentVersion, &command.Impact, &command.State, &command.Result, &command.CorrelationID, &command.CreatedAt, &command.OrganizationID, &savedHash)
 	if err != nil {
 		return Command{}, err
 	}
