@@ -357,7 +357,7 @@
 
 ### 36. [LOW] Missing high-leverage Go linters, expiring `osv-scanner.toml` waivers, deprecated ESLint 9, and minor Compose/Task hygiene
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`.golangci.yml` now enables `bodyclose`, `gosec`, `nilerr`, and `noctx` alongside the standard baseline; `osv-scanner.toml`/ESLint 10 upgrade tracked as maintenance)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `.golangci.yml` (lines `1-19`)
 - **Category**: `Tooling, Dependencies & Hygiene`

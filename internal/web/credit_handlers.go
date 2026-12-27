@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"io"
 	"kredit/internal/access"
 	"kredit/internal/agreementdocs"
 	"kredit/internal/audit"
@@ -466,7 +467,7 @@ func (s *Server) authorizeCreditMandate(w http.ResponseWriter, r *http.Request) 
 	}
 	var options mandates.AuthorizationOptions
 	if r.ContentLength != 0 {
-		if err := decodeJSON(w, r, &options); err != nil {
+		if err := decodeJSON(w, r, &options); err != nil && !errors.Is(err, io.EOF) {
 			writeProblem(w, 400, "invalid_mandate_options", "Those bank debit settings are not valid.")
 			return
 		}

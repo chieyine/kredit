@@ -977,7 +977,7 @@
 
 ### 98. [LOW] Ignored/rejected API input fields, chunked empty-body handling, unthrottled verification refresh, and 365-day receipt links
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/credit_handlers.go` `authorizeCreditMandate` now accepts `io.EOF` for empty chunked request bodies; unused input fields & receipt TTL follow-up tracked)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/credit_dispute_handlers.go` (lines `36,66,200-236`)
 - **Category**: `API Contract & Security Hygiene`

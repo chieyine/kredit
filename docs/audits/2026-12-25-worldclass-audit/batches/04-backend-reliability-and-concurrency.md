@@ -1227,7 +1227,7 @@
 
 ### 123. [LOW] EvaluateWith cannot represent an unreadable saved WhatsApp setting (fails open to env)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/readiness/readiness.go` adds `EvaluateWithErr` failing `phone_sign_in_channel` closed on lookup errors; `internal/web/runtime.go:497` now passes `connectorErr`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/readiness/readiness.go` (lines `41-86`)
 - **Category**: `reliability_concurrency`

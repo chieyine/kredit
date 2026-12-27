@@ -1,6 +1,7 @@
 package readiness
 
 import (
+	"errors"
 	"testing"
 
 	"kredit/internal/config"
@@ -46,5 +47,8 @@ func TestSavedWhatsAppConnectionDecidesReadiness(t *testing.T) {
 	}
 	if !passed(EvaluateWith(config.Config{Environment: "production"}, &platformsettings.NotificationConnector{Enabled: true, Endpoint: "https://saved.test", Token: "saved"})) {
 		t.Fatal("the saved connection was ignored")
+	}
+	if passed(EvaluateWithErr(deployed, nil, errors.New("decrypt failed"))) {
+		t.Fatal("an unreadable saved connection must fail phone_sign_in_channel closed")
 	}
 }

@@ -35,6 +35,17 @@ type Report struct {
 	PilotLimits PilotLimits `json:"pilot_limits"`
 }
 
+// EvaluateWithErr fails phone_sign_in_channel closed when reading or decrypting
+// a saved WhatsApp connector failed, instead of falling back to deployment env.
+func EvaluateWithErr(cfg config.Config, saved *platformsettings.NotificationConnector, lookupErr error) Report {
+	if lookupErr != nil {
+		cfg.WhatsApp = false
+		cfg.NotificationWhatsAppEndpoint, cfg.NotificationWhatsAppToken = "", ""
+		return Evaluate(cfg)
+	}
+	return EvaluateWith(cfg, saved)
+}
+
 // EvaluateWith uses the WhatsApp connection that delivery will really use. A
 // connection saved in the admin console replaces the deployment one, whether
 // it is on or off.

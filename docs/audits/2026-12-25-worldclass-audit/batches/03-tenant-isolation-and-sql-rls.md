@@ -621,7 +621,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 55. [LOW] runtime_roles.sql does not detect pre-existing privileged role drift before migrations grant privileges
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`cmd/migrate/runtime_roles.sql` now raises an exception if `kredit_app` or `kredit_worker` has `SUPERUSER`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, or `BYPASSRLS`)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/migrate/runtime_roles.sql` (lines `5-15`)
 - **Category**: `Security Hardening / Role Governance`

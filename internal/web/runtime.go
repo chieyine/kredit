@@ -494,7 +494,7 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 	if connectorErr != nil {
 		slog.Default().Error("saved WhatsApp connection could not be read for the readiness report")
 	}
-	readinessReport := readiness.EvaluateWith(cfg, savedWhatsApp)
+	readinessReport := readiness.EvaluateWithErr(cfg, savedWhatsApp, connectorErr)
 	tracer := observability.NewNoopTracer()
 	if cfg.Environment != "development" {
 		if configuredTracer, err := observability.NewTracer(context.Background(), cfg.OTelEndpoint, "kredit-api"); err == nil {

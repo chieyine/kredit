@@ -5,9 +5,13 @@ run:
 linters:
   default: standard
   enable:
+    - bodyclose
     - errcheck
+    - gosec
     - govet
     - ineffassign
+    - nilerr
+    - noctx
     - staticcheck
     - unused
   exclusions:
