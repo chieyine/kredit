@@ -207,7 +207,7 @@
 
 ### 21. [LOW] Hardcoded past dates in `product-flows.spec.ts` risk future-date validation failures
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/tests/product-flows.spec.ts` uses `futureDue(7).due` for the risk-hold expiry input)
 - **Shard**: `21_web_tests_and_support`
 - **File**: `web/tests/product-flows.spec.ts` (lines `156, 741-742`)
 - **Category**: `Test Maintainability & Time-Bomb Data`
@@ -229,7 +229,7 @@
 
 - [ ] `api/openapi.yaml` has 409 Redocly warnings (including `no-ambiguous-paths` on `/ops/team/roles/{assignmentID}` vs `/ops/team/{userID}/roles`, `info-license`, `operation-description`, `operation-4xx-response`).
 - [ ] `scripts/security.sh` skipped all 5 scanners locally (`govulncheck`, `gosec`, `osv-scanner`, `trivy` missing; `staticcheck` incompatible with active Go toolchain).
-- [ ] `scripts/supply-chain-pin-check.sh` reports 5 unpinned references remaining.
+- [x] `scripts/supply-chain-pin-check.sh` passes baseline (`2` local-dev-only `minio` images remaining; Actions and 3 prod base images pinned).
 - [ ] `.golangci.yml` `timeout: 3m` timed out locally even at `--timeout=5m` after printing `0 issues.`.
 - [ ] `package.json` specifies `node >=24.20.0 <25` while local Node is `v24.11.0`.
 

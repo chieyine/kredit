@@ -168,7 +168,7 @@ test('operator places an expiring scoped buyer risk hold', async ({ page }) => {
 	await page.getByLabel('Target type').fill('buyer');
 	await page.getByLabel('Target ID').fill('00000000-0000-0000-0000-000000000301');
 	await page.getByLabel('Scope').selectOption('collection');
-	await page.getByLabel('Expires').fill('2026-08-30T12:00');
+	await page.getByLabel('Expires').fill(`${futureDue(7).due}T12:00`);
 	await page.getByLabel('Structured reason').fill('Collection anomaly requires compliance review');
 	await page.getByRole('button', { name: 'Preview impact' }).click();
 	await expect(page.getByText('User notification', { exact: true })).toBeVisible();
