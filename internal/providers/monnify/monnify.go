@@ -456,7 +456,7 @@ func (c *Client) Sign(w collections.Webhook) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 func (c *Client) VerifyWebhook(w collections.Webhook) bool {
-	return w.Signature != "" && hmac.Equal([]byte(w.Signature), []byte(c.Sign(w)))
+	return c.secret != "" && w.Signature != "" && hmac.Equal([]byte(w.Signature), []byte(c.Sign(w)))
 }
 func (c *Client) LocalReference(ctx context.Context, ref string) (string, error) {
 	if !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(ref) {
@@ -465,10 +465,13 @@ func (c *Client) LocalReference(ctx context.Context, ref string) (string, error)
 	return ref, nil
 }
 func (c *Client) ParseNotice(headers http.Header, raw []byte) (bankdebit.Notice, error) {
+	if c.secret == "" || len(raw) > 1<<20 {
+		return bankdebit.Notice{}, errors.New("invalid Monnify signature")
+	}
 	supplied, e := hex.DecodeString(headers.Get("monnify-signature"))
 	m := hmac.New(sha512.New, []byte(c.secret))
 	m.Write(raw)
-	if e != nil || len(raw) > 1<<20 || !hmac.Equal(supplied, m.Sum(nil)) {
+	if e != nil || !hmac.Equal(supplied, m.Sum(nil)) {
 		return bankdebit.Notice{}, errors.New("invalid Monnify signature")
 	}
 	var event struct {

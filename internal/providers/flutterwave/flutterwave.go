@@ -311,7 +311,7 @@ func (c *Client) Sign(w collections.Webhook) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 func (c *Client) VerifyWebhook(w collections.Webhook) bool {
-	return w.Signature != "" && hmac.Equal([]byte(w.Signature), []byte(c.Sign(w)))
+	return c.secret != "" && w.Signature != "" && hmac.Equal([]byte(w.Signature), []byte(c.Sign(w)))
 }
 
 func (c *Client) LocalReference(ctx context.Context, ref string) (string, error) {
@@ -323,7 +323,8 @@ func (c *Client) LocalReference(ctx context.Context, ref string) (string, error)
 func (c *Client) ParseNotice(headers http.Header, raw []byte) (bankdebit.Notice, error) {
 	// v3 direct debit uses the documented verif-hash contract. Only an
 	// authenticated API lookup can turn this notification into a payment.
-	if len(raw) > 1<<20 || !hmac.Equal([]byte(headers.Get("verif-hash")), []byte(c.webhookSecret)) {
+	supplied := headers.Get("verif-hash")
+	if len(raw) > 1<<20 || c.webhookSecret == "" || supplied == "" || !hmac.Equal([]byte(supplied), []byte(c.webhookSecret)) {
 		return bankdebit.Notice{}, errors.New("invalid Flutterwave webhook")
 	}
 	var data struct {

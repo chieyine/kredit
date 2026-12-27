@@ -897,7 +897,7 @@
 
 ### 90. [LOW] Flutterwave consent-transfer validation, hardcoded expiry, empty-secret guard, and regex recompile
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/flutterwave/flutterwave.go` rejects empty secret/verif-hash in `VerifyWebhook` and `ParseNotice`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/flutterwave/flutterwave.go` (lines `125-128, 307-315, 332-336`)
 - **Category**: `Security & Input Validation`
@@ -907,7 +907,7 @@
 
 ### 91. [LOW] Monnify safeURL port/host strictness, HMAC-before-size check, regex recompile, and unconditional retries on FAILED
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/monnify/monnify.go` checks payload size and empty secret before HMAC in `ParseNotice` and `VerifyWebhook`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/monnify/monnify.go` (lines `175-180, 352-358, 372-384`)
 - **Category**: `Security & Reliability`
