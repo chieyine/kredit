@@ -867,7 +867,7 @@
 
 ### 87. [LOW] SetGovernance lacks optimistic concurrency control and in-transaction owner authority lock
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/platformsettings/store.go` calls `access.LockPlatformAuthority(ctx, tx, actorID, access.PermissionPlatformOwner)` inside `SetGovernance`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformsettings/store.go` (lines `403-455`)
 - **Category**: `security_authz`
@@ -937,7 +937,7 @@
 
 ### 94. [LOW] Paystack CancelMandate metadata, webhook pre-check/refund filtering, and URL validation hardening
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/paystack/paystack.go` rejects empty `c.secret` in `VerifyWebhook`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/paystack/paystack.go` (lines `39, 113-119, 152-160, 232, 262-265, 287`)
 - **Category**: `Security & Reliability`

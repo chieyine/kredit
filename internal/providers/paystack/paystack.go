@@ -262,7 +262,7 @@ func (c *Client) Sign(w collections.Webhook) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 func (c *Client) VerifyWebhook(w collections.Webhook) bool {
-	return w.Signature != "" && hmac.Equal([]byte(w.Signature), []byte(c.Sign(w)))
+	return c.secret != "" && w.Signature != "" && hmac.Equal([]byte(w.Signature), []byte(c.Sign(w)))
 }
 
 type Notice struct {

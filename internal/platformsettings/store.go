@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"kredit/internal/access"
 	"kredit/internal/audit"
 	"kredit/internal/platform/txcleanup"
 
@@ -425,6 +426,9 @@ func (s *PostgresStore) SetGovernance(ctx context.Context, actorID string, mode 
 		return Governance{}, err
 	}
 	defer txcleanup.Finish(ctx, tx, &err)
+	if err = access.LockPlatformAuthority(ctx, tx, actorID, access.PermissionPlatformOwner); err != nil {
+		return Governance{}, err
+	}
 	var previousMode string
 	if err := tx.QueryRow(ctx, `SELECT mode FROM app.platform_governance WHERE id='singleton' FOR UPDATE`).Scan(&previousMode); err != nil {
 		return Governance{}, fmt.Errorf("read current governance before changing it: %w", err)
