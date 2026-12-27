@@ -417,7 +417,7 @@
 
 ### 42. [LOW] Dead OptimizeCollectionWindow ignores Nigerian public holidays; minor test hygiene gaps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (parameterized SQL update in `internal/collections/fee_recovery_test.go`; `OptimizeCollectionWindow` kept for existing weekend-roll test `TestOptimizeCollectionWindowRollsWeekendToMonday0500WAT`)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `843-871`)
 - **Category**: `Maintainability / Test Hygiene`

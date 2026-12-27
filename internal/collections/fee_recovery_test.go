@@ -95,12 +95,15 @@ func TestUnansweredFeeDebitsAndSetupsCanBeClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, statement := range []string{
-		`ALTER TABLE app.fee_debits DISABLE TRIGGER fee_debit_immutable`,
-		`UPDATE app.fee_debits SET created_at=now()-interval '2 days' WHERE organization_id='` + f.organization + `'`,
-		`ALTER TABLE app.fee_debits ENABLE TRIGGER fee_debit_immutable`,
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`ALTER TABLE app.fee_debits DISABLE TRIGGER fee_debit_immutable`, nil},
+		{`UPDATE app.fee_debits SET created_at=now()-interval '2 days' WHERE organization_id=$1`, []any{f.organization}},
+		{`ALTER TABLE app.fee_debits ENABLE TRIGGER fee_debit_immutable`, nil},
 	} {
-		if _, err = tx.Exec(ctx, statement); err != nil {
+		if _, err = tx.Exec(ctx, statement.sql, statement.args...); err != nil {
 			_ = tx.Rollback(ctx)
 			t.Fatal(err)
 		}
