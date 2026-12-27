@@ -1,28 +1,28 @@
 <script lang="ts">
 	const safeguards = [
 		[
-			'A code before anything serious',
-			'Signing in needs a code. So does anything that moves money. Keep those codes to yourself, including when you are on the phone to our support.'
+			'Sign-in codes protect your account',
+			'Signing in or approving anything that moves money requires a one-time code. Do not share that code with anyone, even if they say they are calling from support.'
 		],
 		[
-			'Amounts that do not drift',
-			'Every figure is held in kobo, not rounded naira. Payment references and balance checks stop the same payment being counted twice.'
+			'Exact kobo figures that never shift',
+			'Every amount is stored in exact kobo, never rounded. Payment references prevent the same transfer from being counted twice.'
 		],
 		[
-			'One person runs each business',
-			'Your business workspace belongs to its owner. Customers see their own agreements, and private document links expire.'
+			'Only you run your business account',
+			'Your workspace belongs to you. Buyers only see their own agreements, and private upload links expire automatically.'
 		],
 		[
-			'Nothing changes quietly',
-			'Account and money actions leave a history behind them. When something looks wrong, it can be traced instead of argued over.'
+			'Every change leaves a trail',
+			'Every edit, approval, or payment is logged with who did it and when, so nobody can argue over what changed.'
 		],
 		[
-			'We ask before we debit',
-			'A bank collection needs your customer’s authorisation and an eligible payment behind it. A reported payment or a dispute is treated according to what is on record. A debit already sent to the bank may still finish.'
+			'No surprise bank debits',
+			'We only debit an account when the buyer already set up a mandate, the due date and grace days have passed, and there is no dispute on those goods.'
 		],
 		[
-			'Somewhere to take a problem',
-			'Help and complaints is there for an account, a sale or a payment that has gone wrong. Send us the Kredit reference and what happened. Never send a password, a one-time code or your bank PIN.'
+			'Direct help when something looks off',
+			'If a payment or sale looks wrong, open a support request with the Kredit reference. Never send us your password, OTP, or bank PIN.'
 		]
 	];
 </script>
@@ -30,25 +30,25 @@
 <main class="trust-page">
 	<section class="trust-hero shell">
 		<div>
-			<h1>What we do to protect you.</h1>
+			<h1>How we keep your account and money safe.</h1>
 		</div>
 		<div class="hero-side">
 			<p>
-				Sign-in codes, private records and a history of every money action. If you see something on your account you did
-				not do, tell us and it will be looked into.
+				One-time codes, private buyer lists, and a full trail of every action. If you ever spot something you did not
+				approve, report it right away.
 			</p>
 			<dl>
 				<div>
 					<dt>Your business</dt>
-					<dd>Managed by you</dd>
+					<dd>Only you control it</dd>
 				</div>
 				<div>
-					<dt>Your sale</dt>
-					<dd>Every change is recorded</dd>
+					<dt>Every sale</dt>
+					<dd>Logged step by step</dd>
 				</div>
 				<div>
-					<dt>A problem</dt>
-					<dd>Report it for review</dd>
+					<dt>Any issue</dt>
+					<dd>Send the reference for review</dd>
 				</div>
 			</dl>
 		</div>
@@ -56,7 +56,7 @@
 
 	<section class="safeguards shell">
 		<div class="section-head">
-			<h2>What is in place.</h2>
+			<h2>How it is protected.</h2>
 		</div>
 		<div class="safeguard-list">
 			{#each safeguards as [title, body], index (index)}<article>

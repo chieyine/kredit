@@ -17,22 +17,22 @@
 				<a class="primary" href="/signin?next=%2Fstart">Get started <span aria-hidden="true">→</span></a>
 				<a href="/demo">Try the demo</a>
 			</div>
-			<p class="network-caption">Opens in your phone browser. Nothing to download.</p>
+			<p class="network-caption">Works in any phone browser. No app to install.</p>
 		</div>
 		<TradeRecord />
 	</section>
 
 	<section class="network-section" aria-labelledby="network-heading">
-		<h2 id="network-heading">From the factory to the shop.</h2>
+		<h2 id="network-heading">Built for how Nigerian trade actually moves.</h2>
 		<p class="network-lede">
-			A factory invites its distributors. A distributor invites its shops. Everyone keeps their own credit book clean,
-			and nobody sees another person’s customers.
+			Factories supply distributors on credit. Distributors supply market shops. Shops sell to regular customers. Kredit
+			keeps every link in the chain clean, without letting anyone see another person’s buyers.
 		</p>
 		<NetworkChain />
 	</section>
 
 	<section class="network-section" aria-labelledby="simple-heading">
-		<h2 id="simple-heading">How it works.</h2>
+		<h2 id="simple-heading">What happens on every sale.</h2>
 		<ol class="steps">
 			{#each tradeSteps as [title, body], i (i)}
 				<li>
@@ -47,17 +47,20 @@
 	</section>
 
 	<section class="network-note">
-		<h2>Your customers stay private.</h2>
-		<p>Your supplier never sees who you sell to or how much you make. Only you and your buyer can open your sale.</p>
+		<h2>Your buyer list stays yours.</h2>
+		<p>
+			Even if a supplier brought you onto Kredit, they can never see who you sell to or what profit you make. Only you
+			and the buyer on that sale can open it.
+		</p>
 		<div class="network-actions">
-			<a href="/security">Account safety</a><a href="/pricing">Pricing</a>
+			<a href="/security">How we keep accounts safe</a><a href="/pricing">See pricing</a>
 		</div>
 	</section>
 
 	<section class="network-cta">
 		<div>
-			<h2>Start with one customer.</h2>
-			<p>Open your business account in minutes, or accept a supplier link.</p>
+			<h2>Start with just one customer.</h2>
+			<p>Set up your business in minutes, or open the link your supplier sent you.</p>
 		</div>
 		<a class="primary" href="/signin?next=%2Fstart">Get started <span aria-hidden="true">→</span></a>
 	</section>

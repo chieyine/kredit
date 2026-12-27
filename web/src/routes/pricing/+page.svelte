@@ -48,8 +48,8 @@
 		</div>
 		<div class="hero-side">
 			<p>{data.copy.introduction}</p>
-			<p>A sale you have already accepted keeps the fee terms it was agreed on, even if our rates move afterwards.</p>
-			<span>No monthly fee · No joining fee</span>
+			<p>Once a buyer accepts a sale, its fee rate stays fixed even if our prices change later.</p>
+			<span>No monthly fee · Free to register</span>
 		</div>
 	</section>
 	<section class="shell" aria-label="Current Kredit fee rates">
@@ -80,12 +80,12 @@
 	<section class="calculator-section">
 		<div class="shell calculator-layout">
 			<div>
-				<h2>Use your own figures.</h2>
+				<h2>Check what it costs on a real sale.</h2>
 				<p>
-					Enter the actual amount of the sale. Then try it both ways: your customer pays you directly, or Kredit has to
-					collect some or all of it.
+					Put in the amount of your sale and see what you pay if your customer transfers directly versus if Kredit
+					collects from their bank.
 				</p>
-				<p>The fee is paid by you, not your customer. It is never added to what they owe.</p>
+				<p>You pay the fee as the seller — it is never added onto your buyer’s balance.</p>
 			</div>
 			<form class="calculator" onsubmit={(event) => event.preventDefault()}>
 				<label

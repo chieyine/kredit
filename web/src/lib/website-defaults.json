@@ -1,64 +1,64 @@
 {
 	"home": {
 		"title": "Goods on credit.",
-		"accent": "Get your money back without stress.",
-		"introduction": "Bank loans in Nigeria are too expensive, so traders give goods on credit to keep business moving. Kredit lets your buyer sign the agreement and link their bank before goods leave your shop, then tracks every payment until the balance is zero.",
+		"accent": "Sell on credit without begging for your money.",
+		"introduction": "Most traders in Nigeria cannot get bank loans because the interest is too high. Giving goods on credit is what keeps business moving, but trouble starts on collection day. Kredit lets your buyer sign the terms and set up a direct debit before stock leaves your shop, so every naira is clear.",
 		"sections": []
 	},
 	"pricing": {
-		"title": "Free to join.",
-		"accent": "Pay only when a sale starts.",
-		"introduction": "Opening an account and writing down a sale cost nothing. You pay a small fee when your buyer accepts and receives the goods. If Kredit later collects overdue money from their bank, we take a small fee on what actually enters.",
+		"title": "No monthly fee.",
+		"accent": "You only pay when a sale goes live.",
+		"introduction": "Opening your account and writing down a sale are free. Once your buyer accepts and receives the goods, there is a small base charge. If we later collect overdue money straight from their bank, we take a small percentage of what actually lands.",
 		"sections": []
 	},
 	"faq": {
-		"title": "Common questions.",
-		"accent": "Simple answers.",
-		"introduction": "Still have a question? Send us an email and we will reply.",
+		"title": "Questions traders ask.",
+		"accent": "Honest answers.",
+		"introduction": "If there is anything you are not sure about, send us an email and we will explain.",
 		"sections": [
 			{
-				"heading": "Who is Kredit for?",
-				"body": "Factories supplying distributors on credit, wholesalers supplying shops, and shops selling to regular customers. Everyone uses one business account. Regular walk-in buyers get a simple personal page."
+				"heading": "Who uses Kredit?",
+				"body": "Factories giving stock to distributors on 14-day or 30-day credit, wholesalers supplying shops in the market, and shop owners selling to regular customers on part-payment. One business account handles it all, while walk-in buyers get a simple personal page."
 			},
 			{
-				"heading": "Can I buy from a supplier and also sell to my own customers?",
-				"body": "Yes. One account handles both. What you owe your supplier and what your buyers owe you stay separate."
+				"heading": "Can I use one account to buy from my supplier and sell to my own buyers?",
+				"body": "Yes. What you owe your supplier stays in one place, and what your customers owe you stays in another. They never mix together."
 			},
 			{
-				"heading": "Can my supplier see my customers?",
-				"body": "No. Your supplier only sees what they sold you. They never see who buys from you or your profit."
+				"heading": "If my supplier invites me, will they see my customers?",
+				"body": "No. Your supplier only sees the goods they sold you and your balance with them. They can never see who buys from you or how much profit you put on top."
 			},
 			{
-				"heading": "Does a walk-in customer need CAC papers?",
-				"body": "No. Send them a private link on WhatsApp. They open it, check the price and dates, and confirm."
+				"heading": "Does a regular customer need CAC registration to buy from me?",
+				"body": "No. Just send them a private link on WhatsApp. They open it on their phone, check the amount and payment dates, and accept."
 			},
 			{
-				"heading": "Does customer money go straight to my supplier?",
-				"body": "No. Money paid to you stays yours. Paying your supplier is separate."
+				"heading": "When my buyer pays me, does the money go straight to my supplier?",
+				"body": "No. Money paid to you belongs to you. Paying your supplier is a separate transaction."
 			},
 			{
-				"heading": "Does Kredit lend money?",
-				"body": "No. Kredit is not a loan app. You give your own goods on credit; we handle the agreement and payment follow-up."
+				"heading": "Is Kredit a loan app?",
+				"body": "No. We do not lend money. You are still the one giving your own goods on credit; we just handle the written agreement, delivery record, and bank follow-up."
 			},
 			{
-				"heading": "What if a customer misses their payment date?",
-				"body": "We remind them first. After the grace days pass, Kredit can debit their bank if they gave permission and there is no dispute on those goods. Disputed cartons are never debited."
+				"heading": "What happens if a buyer does not pay on the due date?",
+				"body": "Reminders go out first. After the agreed grace days pass, if they set up a bank mandate and there is no open dispute on those goods, Kredit can trigger a direct debit from their bank. Disputed cartons are never debited."
 			},
 			{
-				"heading": "What if a bank payment reverses?",
-				"body": "The reversal shows on the sale immediately and the balance goes back up by that amount."
+				"heading": "What if a bank payment reverses later?",
+				"body": "It shows up on that sale right away, and the customer's balance goes back up by that exact amount."
 			},
 			{
-				"heading": "Does my buyer need to download an app?",
-				"body": "No. It opens in any phone browser."
+				"heading": "Does my customer have to download an app?",
+				"body": "No. Everything opens in their normal phone browser."
 			},
 			{
-				"heading": "How much does Kredit cost?",
-				"body": "No monthly fee and no joining fee. Sellers pay a small base fee once a sale starts, and a collection fee only when Kredit recovers overdue cash from the bank."
+				"heading": "How much does it cost?",
+				"body": "There is no monthly charge and no joining fee. Sellers pay a small base fee once an accepted sale is delivered, and a collection fee only on money Kredit actually recovers from the bank."
 			},
 			{
-				"heading": "Who can see my business records?",
-				"body": "Only you and the other person on each sale. Other sellers cannot see your buyers, prices, or bank details."
+				"heading": "Who can see my sales and bank account?",
+				"body": "Only you and the buyer or supplier on that exact sale. Other sellers on Kredit cannot see your prices, customers, or bank details."
 			}
 		]
 	}

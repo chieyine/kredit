@@ -5,9 +5,10 @@
 
 <main class="network-page shell">
 	<header class="network-hero">
-		<h1><span class="line">From the factory</span> <span class="line">to the last shop.</span></h1>
+		<h1><span class="line">From factory gate</span> <span class="line">to neighbourhood shop.</span></h1>
 		<p class="network-lede">
-			Start with one customer. Agree on the price and dates, record delivery, and follow every payment until it clears.
+			Test it with one customer you already trust. Agree on the price and due dates, attach the waybill when goods move,
+			and follow every naira until the balance clears.
 		</p>
 		<div class="network-actions">
 			<a class="primary" href="/demo">Try the demo <span aria-hidden="true">→</span></a><a href="/signin?next=%2Fstart"
@@ -30,19 +31,19 @@
 		</ol>
 	</section>
 	<section class="network-section">
-		<h2>One account to buy and sell.</h2>
+		<h2>One account whether you buy or sell.</h2>
 		<div class="network-cards">
 			<article>
 				<h3>Manufacturers</h3>
-				<p>Invite your distributors and set each one’s credit limit and payment days.</p>
+				<p>Give each distributor a clear credit limit and lock in their bank mandate before loading the truck.</p>
 			</article>
 			<article>
 				<h3>Distributors</h3>
-				<p>Track what you owe the factory and what shops owe you in one place.</p>
+				<p>Keep factory invoices and market shop balances in separate books inside one account.</p>
 			</article>
 			<article>
 				<h3>Retailers</h3>
-				<p>Track stock you took on credit and send a simple payment link to regular buyers.</p>
+				<p>Track stock taken on credit and send regular customers a WhatsApp link when they pay in parts.</p>
 			</article>
 		</div>
 	</section>
