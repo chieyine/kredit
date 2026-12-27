@@ -1067,7 +1067,7 @@
 
 ### 107. [LOW] Static asset provenance metadata, shipped og-source.html, service-worker drift, and dark-theme color-scheme
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (stripped embedded C2PA provenance `<metadata>` from `web/static/favicon.svg`, `web/static/icon.svg`, and `web/static/icon-maskable.svg`; PNG/JPG metadata and `og-source.html` cleanup remain low priority)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/static/favicon.svg` (lines `1-4`)
 - **Category**: `Infra & Config / Security & Auth / Perf`
