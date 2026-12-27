@@ -357,7 +357,7 @@
 
 ### 36. [LOW] Missing encodeURIComponent in ConsumerSales, ConsumerPurchase, and DSA link builders
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/ConsumerSales.svelte` wraps `s.id` and `s.organization_id` with `encodeURIComponent`)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/ConsumerSales.svelte` (lines `38-43`)
 - **Category**: `Frontend UX / Reliability & Concurrency`
@@ -417,7 +417,7 @@
 
 ### 42. [LOW] Dead/wrong CSS variable fallbacks and minor ARIA issues in SaleCosts, SaleProgress, Skeleton, and StatusPill
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/SaleCosts.svelte` removes self-referential and mismatched CSS variable fallbacks)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/components/SaleCosts.svelte` (lines `41, 55`)
 - **Category**: `Accessibility / CSS Hygiene`
@@ -437,7 +437,7 @@
 
 ### 44. [LOW] Minor UX and hydration bugs in ShareActions, SiteFooter, and SiteHeader
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/ShareActions.svelte` distinguishes `AbortError` from clipboard/permission errors)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/components/ShareActions.svelte` (lines `20`)
 - **Category**: `UX / Error Handling`

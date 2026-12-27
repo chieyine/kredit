@@ -38,7 +38,7 @@
 
 <style>
 	.sale-costs {
-		border: 1px solid var(--color-border, var(--color-border));
+		border: 1px solid var(--color-border);
 		border-radius: 0.75rem;
 		padding: 1.25rem;
 		margin: 1rem 0;
@@ -52,7 +52,7 @@
 		gap: 1rem;
 	}
 	dt {
-		color: var(--color-muted, var(--color-primary));
+		color: var(--color-muted);
 		font-size: 0.9rem;
 	}
 	dd {

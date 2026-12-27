@@ -167,7 +167,7 @@
 
 ### 17. [LOW] VerificationCurrent lacks deterministic tie-breaking and in-memory refresh omits provider check
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/buyers/verification.go` adds deterministic `ID` tie-breaking in `VerificationCurrent`)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/verification.go` (lines `199, 237-254`)
 - **Category**: `Reliability / Test Fidelity`
@@ -177,7 +177,7 @@
 
 ### 18. [LOW] Unclosed response body in milestone1_test.go and unspecific error assertion in audit_financial_regression_test.go
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/milestone1_test.go` closes `verifyResponse.Body`)
 - **Shard**: `04_internal_web_tests`
 - **File**: `internal/web/milestone1_test.go` (lines `31-35`)
 - **Category**: `Reliability & Test Quality`

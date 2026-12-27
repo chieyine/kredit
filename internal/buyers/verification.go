@@ -253,7 +253,7 @@ func VerificationCurrent(portal Portal, now time.Time) bool {
 		var latest *VerificationCase
 		for i := range portal.VerificationCases {
 			item := &portal.VerificationCases[i]
-			if item.SubjectID == subject && item.SubjectType == kind && (latest == nil || item.StartedAt.After(latest.StartedAt)) {
+			if item.SubjectID == subject && item.SubjectType == kind && (latest == nil || item.StartedAt.After(latest.StartedAt) || (item.StartedAt.Equal(latest.StartedAt) && item.ID > latest.ID)) {
 				latest = item
 			}
 		}

@@ -16,8 +16,11 @@
 					: result === 'copied'
 						? 'Copied. You can paste it into any message.'
 						: 'Sharing is not available on this phone.';
-		} catch {
-			message = 'Sharing was cancelled.';
+		} catch (cause) {
+			message =
+				cause instanceof Error && cause.name === 'AbortError'
+					? 'Sharing was cancelled.'
+					: 'Sharing is not available here. Copy the link directly instead.';
 		}
 	}
 </script>

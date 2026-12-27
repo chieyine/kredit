@@ -39,11 +39,12 @@
 				: `/api/v1/organizations/${encodeURIComponent(org)}/consumer-sales`
 	);
 	function href(s: Purchase) {
+		const id = encodeURIComponent(s.id);
 		return mode === 'buyer'
-			? `/personal/purchases/${s.id}`
+			? `/personal/purchases/${id}`
 			: mode === 'admin'
-				? `/admin/consumer-sales/${s.id}`
-				: `/workspace/sales/consumers/${s.id}?organization=${s.organization_id}`;
+				? `/admin/consumer-sales/${id}`
+				: `/workspace/sales/consumers/${id}?organization=${encodeURIComponent(s.organization_id)}`;
 	}
 	const read = (url: string, signal: AbortSignal) => checkedJSON(url, record, { signal });
 	async function load() {

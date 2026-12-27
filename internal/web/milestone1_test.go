@@ -34,6 +34,7 @@ func TestSupplierOnboardingAndTenantBoundaries(t *testing.T) {
 	decodeResponse(t, challengeResponse, &challenge)
 
 	verifyResponse := doJSON(t, client, "/api/v1/auth/otp/verify", http.MethodPost, map[string]string{"challenge_id": challenge.ChallengeID, "code": challenge.DevelopmentCode, "device_label": "test"}, nil, http.StatusOK)
+	defer func() { _ = verifyResponse.Body.Close() }()
 	if len(verifyResponse.Cookies()) < 2 {
 		t.Fatal("expected session and csrf cookies")
 	}
