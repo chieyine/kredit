@@ -547,7 +547,7 @@
 
 ### 55. [LOW] Index-keyed loops, inconsistent `MutationIntent` user scoping, dropped `attempt_id`, and hardcoded mandate adapter list
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/routes/workspace/purchases/history/+page.svelte` keys `corrections` and `decisions` loops by `id`)
 - **Shard**: `19_web_routes_workspace_1`
 - **File**: `web/src/routes/workspace/purchases/history/+page.svelte` (lines `89, 167-170, 196-210`)
 - **Category**: `Reliability / Maintainability`

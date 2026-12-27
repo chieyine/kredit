@@ -303,7 +303,17 @@ func (s *Store) CreateDefault(obligationID string, principal ledger.Money, dueDa
 	if err != nil {
 		return Schedule{}, nil, err
 	}
-	return s.Create(CreateInput{FirstCollectionAt: collectionAt, ObligationID: obligationID, PrincipalKobo: principal, ScheduleType: TypeEqual, Count: 1, StartDate: date, DueHour: collectionAt.Hour(), DueMinute: collectionAt.Minute(), Timezone: collectionAt.Location().String(), GraceHours: graceHours, Cadence: CadenceCustom})
+	tz := collectionAt.Location().String()
+	if tz == "" || tz == "Local" {
+		tz = "UTC"
+	} else if _, err := time.LoadLocation(tz); err != nil {
+		if _, offset := collectionAt.Zone(); offset == 3600 {
+			tz = "Africa/Lagos"
+		} else {
+			tz = "UTC"
+		}
+	}
+	return s.Create(CreateInput{FirstCollectionAt: collectionAt, ObligationID: obligationID, PrincipalKobo: principal, ScheduleType: TypeEqual, Count: 1, StartDate: date, DueHour: collectionAt.Hour(), DueMinute: collectionAt.Minute(), Timezone: tz, GraceHours: graceHours, Cadence: CadenceCustom})
 }
 
 func (s *Store) GetForObligation(obligationID string) (Schedule, []Item, error) {

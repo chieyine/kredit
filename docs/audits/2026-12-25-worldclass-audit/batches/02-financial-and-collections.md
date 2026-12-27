@@ -527,7 +527,7 @@
 
 ### 53. [LOW] Schedule CreateDefault fails on FixedZone locations and CreateTx ignores conflicting terms on replay
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/schedules/store.go` resolves FixedZone/invalid locations cleanly in `CreateDefault`)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/schedules/store.go` (lines `119-121, 213-217, 237, 623-638`)
 - **Category**: `financial_integrity`

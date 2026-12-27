@@ -354,7 +354,7 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 		return Attempt{}, errors.New("idempotency key is required")
 	}
 	e.mu.Lock()
-	if existing := e.byKey[obligationID+"\x00"+idempotencyKey]; existing != "" {
+	if existing := e.byKey[fmt.Sprintf("%d:%s:%s", len(obligationID), obligationID, idempotencyKey)]; existing != "" {
 		out := cloneAttempt(*e.attempts[existing])
 		e.mu.Unlock()
 		if out.ObligationID != obligationID {
@@ -387,7 +387,7 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 		return Attempt{}, errors.New("the mandate's collection provider must be configured before collection")
 	}
 	e.mu.Lock()
-	if existing := e.byKey[obligationID+"\x00"+idempotencyKey]; existing != "" {
+	if existing := e.byKey[fmt.Sprintf("%d:%s:%s", len(obligationID), obligationID, idempotencyKey)]; existing != "" {
 		out := cloneAttempt(*e.attempts[existing])
 		e.mu.Unlock()
 		if out.ObligationID != obligationID {
@@ -440,7 +440,7 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 	attempt := &Attempt{SettlementRoute: route, MandateReference: snapshot.MandateReference, ID: attemptID, ReservationID: reservation.ID, ObligationID: obligationID, Provider: submitter.provider.Name(), ExternalReference: "kredit-" + attemptID, Currency: snapshot.Currency, RequestedAmountKobo: eligibility.AmountKobo, State: AttemptPending, AttemptNumber: number, RequestedAt: e.now()}
 	e.reservations[reservation.ID] = reservation
 	e.attempts[attempt.ID] = attempt
-	e.byKey[obligationID+"\x00"+idempotencyKey] = attempt.ID
+	e.byKey[fmt.Sprintf("%d:%s:%s", len(obligationID), obligationID, idempotencyKey)] = attempt.ID
 	e.byExternal[attempt.ExternalReference] = attempt.ID
 	e.mu.Unlock()
 	response, submitErr := submitter.provider.Submit(ctx, Request{SettlementRoute: attempt.SettlementRoute, MandateReference: attempt.MandateReference, ExternalReference: attempt.ExternalReference, ObligationID: obligationID, BuyerUserID: snapshot.BuyerUserID, AmountKobo: attempt.RequestedAmountKobo, Currency: snapshot.Currency})

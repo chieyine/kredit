@@ -807,7 +807,7 @@
 
 ### 81. [LOW] NUL-delimited byKey map key can collide in-memory and its test passes for the wrong reason
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/collections/engine.go` uses length-prefixed collision-free `byKey` format instead of NUL delimiter)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `357-362`)
 - **Category**: `Security / Idempotency & Test Correctness`
