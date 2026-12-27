@@ -402,7 +402,7 @@ func (s *PostgresStore) ReadBusinessPortal(ctx context.Context, userID, business
 	}
 	representative.BusinessID = business.ID
 	verificationCases := make([]VerificationCase, 0)
-	rows, err := tx.Query(ctx, `SELECT id::text, subject_type, subject_id::text, provider, provider_reference, verification_level, state, reasons, safe_result, started_at, completed_at, expires_at FROM app.verification_cases WHERE subject_id IN ($1::uuid, $2::uuid, $3::uuid) ORDER BY started_at`, person.ID, business.ID, representative.ID)
+	rows, err := tx.Query(ctx, `SELECT id::text, subject_type, subject_id::text, provider, provider_reference, verification_level, state, reasons, safe_result, started_at, completed_at, expires_at FROM app.verification_cases WHERE (subject_type = 'person' AND subject_id = $1::uuid) OR (subject_type = 'business' AND subject_id = $2::uuid) OR (subject_type = 'representative' AND subject_id = $3::uuid) ORDER BY started_at`, person.ID, business.ID, representative.ID)
 	if err != nil {
 		return Portal{}, fmt.Errorf("load buyer verification: %w", err)
 	}

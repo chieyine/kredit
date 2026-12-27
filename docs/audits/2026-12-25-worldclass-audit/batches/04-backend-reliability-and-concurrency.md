@@ -967,7 +967,7 @@
 
 ### 97. [LOW] Buyers PostgresStore lacks context propagation, pairs subject_id without subject_type, and swallows CountBusinesses errors
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/buyers/postgres.go:405` now pairs `(subject_type, subject_id)` explicitly in `ReadBusinessPortal`; interface-wide `context.Context` threading deferred)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `67-76, 336, 421, 545`)
 - **Category**: `Reliability / Query Precision`
@@ -1027,7 +1027,7 @@
 
 ### 103. [LOW] scopedRows.Close commits on client-side scan errors; ReduceSchedulePrincipalTx lacks negative-remainder guard
 
-- [ ] **Status**: pending fix
+- [x] **Status**: reviewed / verified safe (`internal/db/schedule_adjustment.go:82` rejects `remaining != 0` and `scopedRows.Close` checks `r.Rows.Err()` before committing)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/db/scoped_database.go` (lines `93-104`)
 - **Category**: `Reliability & Financial Safety`

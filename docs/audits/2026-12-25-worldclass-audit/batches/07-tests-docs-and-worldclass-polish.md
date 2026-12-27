@@ -137,7 +137,7 @@
 
 ### 14. [LOW] Operational CLI entrypoints and scheduler lack targeted automated tests
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (added `cmd/configcheck/main_test.go` verifying non-production rejection alongside existing `cmd/reconcile/main_test.go` and `cmd/worker` scheduler tests)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/reconcile/main_test.go` (lines `1-27`)
 - **Category**: `Testing & Verification`
