@@ -50,6 +50,9 @@ func (s *Server) providerWork(w http.ResponseWriter, r *http.Request) {
 		state = "configured_unverified"
 	}
 	connections = append(connections, map[string]string{"provider": "Mono", "state": state, "action": "Review bank authorization, debit and settlement evidence separately."})
+	for name := range s.runtime.NativeBankAccounts {
+		connections = append(connections, map[string]string{"provider": name, "state": "configured_unverified", "action": "Review bank authorization, debit and settlement evidence separately."})
+	}
 	s.auditPlatformRead(r, user.ID, "operations.provider_work.viewed", "provider_work", "")
 	writeJSON(w, 200, map[string]any{"work": work, "connections": connections})
 }

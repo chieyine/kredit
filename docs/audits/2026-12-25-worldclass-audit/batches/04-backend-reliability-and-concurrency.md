@@ -1217,7 +1217,7 @@
 
 ### 122. [LOW] Mono Submit ignores unknown SettlementRoute.Method and request duplicates httpjson.Decode
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/mono/mono.go` rejects unknown `SettlementRoute.Method`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/mono/mono.go` (lines `151, 242-249, 381-384`)
 - **Category**: `Reliability & Code Hygiene`
@@ -1237,7 +1237,7 @@
 
 ### 124. [LOW] Referral pagination omits ORDER BY in jsonb_agg; enrol/paid audit metadata and regex hoisting gaps
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/referrals/read.go` adds explicit `ORDER BY v.id DESC` inside `jsonb_agg`)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/referrals/read.go` (lines `49-68`)
 - **Category**: `Correctness & Auditability`
@@ -1267,7 +1267,7 @@
 
 ### 127. [LOW] providerWork ignores Paystack, Flutterwave, Monnify, and multi-account Mono connections
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/web/provider_work.go` includes all configured `NativeBankAccounts` connections alongside Mono)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/provider_work.go` (lines `46-55`)
 - **Category**: `Operations & Observability`

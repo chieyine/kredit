@@ -58,7 +58,7 @@ func (s *Store) Read(ctx context.Context, actor string, admin bool, agent string
 			before = "ffffffff-ffff-ffff-ffff-ffffffffffff"
 		}
 		var raw []byte
-		if e = tx.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(v)),'[]') FROM (`+q+`) v`, agent, before).Scan(&raw); e != nil {
+		if e = tx.QueryRow(ctx, `SELECT COALESCE(jsonb_agg(to_jsonb(v) ORDER BY v.id DESC),'[]') FROM (`+q+`) v`, agent, before).Scan(&raw); e != nil {
 			return nil, e
 		}
 		list, cursor, err := decodeReadPage(raw)

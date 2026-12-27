@@ -253,11 +253,16 @@ func (c *Client) Submit(ctx context.Context, in collections.Request) (collection
 	}
 	narration := fmt.Sprintf("Kredit repayment Ref:%s", in.ExternalReference)
 	body := map[string]any{"amount": in.AmountKobo, "reference": in.ExternalReference, "narration": narration}
-	if route := in.SettlementRoute; route != nil && route.Method == "provider_split" {
-		if c.partial || route.Provider != c.Name() || route.Connection != c.ConnectionIdentity() || route.NetAmountKobo <= 0 || route.FeeAmountKobo < 0 || route.NetAmountKobo+route.FeeAmountKobo != in.AmountKobo || !validReference(route.Destination) {
-			return collections.Response{}, collections.NotSubmitted(errors.New("the original settlement account and exact split must match this collection"))
+	if route := in.SettlementRoute; route != nil {
+		if route.Method != "" && route.Method != "provider_split" && route.Method != "reviewed_transfer" {
+			return collections.Response{}, collections.NotSubmitted(errors.New("unsupported settlement routing method"))
 		}
-		body["split"] = map[string]any{"type": "fixed", "fee_bearer": "business", "distribution": []map[string]any{{"account": route.Destination, "value": route.NetAmountKobo}}}
+		if route.Method == "provider_split" {
+			if c.partial || route.Provider != c.Name() || route.Connection != c.ConnectionIdentity() || route.NetAmountKobo <= 0 || route.FeeAmountKobo < 0 || route.NetAmountKobo+route.FeeAmountKobo != in.AmountKobo || !validReference(route.Destination) {
+				return collections.Response{}, collections.NotSubmitted(errors.New("the original settlement account and exact split must match this collection"))
+			}
+			body["split"] = map[string]any{"type": "fixed", "fee_bearer": "business", "distribution": []map[string]any{{"account": route.Destination, "value": route.NetAmountKobo}}}
+		}
 	}
 	var out envelope[debitData]
 	if err := c.request(ctx, http.MethodPost, "/v3/payments/mandates/"+url.PathEscape(in.MandateReference)+"/debit", body, &out); err != nil {
