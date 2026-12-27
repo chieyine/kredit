@@ -703,7 +703,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 62. [LOW] idempotency_command_guard fires only on INSERT, not UPDATE of scope/idempotency_key
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/239_audit_sql_guards.sql` recreates `idempotency_command_guard` as `BEFORE INSERT OR UPDATE OF scope, idempotency_key`)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/211_stable_idempotency_identity.sql` (lines `55-56`)
 - **Category**: `Reliability & Concurrency / Idempotency`
@@ -713,7 +713,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 63. [LOW] guard_order_credit_note blocks voiding draft credit notes despite CHECK constraint allowing 'void'
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/239_audit_sql_guards.sql` allows active organization owners to transition `draft -> void` while keeping intent immutable)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/216_credit_notes_reduce_their_order.sql` (lines `25-29`)
 - **Category**: `Financial & Ledger Correctness / Lifecycle`
@@ -723,7 +723,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 64. [LOW] consumer_receipt_once compares receipt references without case/whitespace normalization
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/239_audit_sql_guards.sql` normalizes `upper(btrim(reference))` in both the advisory lock key and duplicate check)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/220_access_and_privacy_boundaries.sql` (lines `36-47`)
 - **Category**: `Financial & Ledger Correctness / Idempotency`
