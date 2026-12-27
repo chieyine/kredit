@@ -15,6 +15,7 @@ import (
 	"kredit/internal/db"
 	"kredit/internal/jobs"
 	"kredit/internal/notifications"
+	"kredit/internal/observability"
 	"kredit/internal/outbox"
 	"kredit/internal/platform/logging"
 	"kredit/internal/platformsettings"
@@ -99,6 +100,12 @@ func run() (result error) {
 	}
 	startupCancel()
 	runtime := web.NewRuntimeWithDB(cfg, database)
+	if workerTracer, tracerErr := observability.NewTracer(startupCtx, cfg.OTelEndpoint, "kredit-worker"); tracerErr == nil {
+		if runtime.Tracer != nil {
+			_ = runtime.Tracer.Shutdown(startupCtx)
+		}
+		runtime.Tracer = workerTracer
+	}
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

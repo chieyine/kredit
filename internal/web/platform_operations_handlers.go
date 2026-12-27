@@ -576,7 +576,7 @@ func (s *Server) grantOperationsRole(w http.ResponseWriter, r *http.Request) {
 	}
 	item, err := s.runtime.PlatformOps.GrantRole(r.Context(), user.ID, targetUserID.String(), string(role), input.Reason, expires)
 	if err != nil {
-		writeProblem(w, http.StatusConflict, "role_grant_failed", err.Error())
+		writeProblem(w, http.StatusConflict, "role_grant_failed", "The role assignment could not be granted.")
 		return
 	}
 	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, Action: "operations.role.granted", ResourceType: "platform_role_assignment", ResourceID: item.AssignmentID, Outcome: "success", Severity: "high", RequestID: requestIDFromContext(r.Context()), Metadata: map[string]string{"target_user_id": item.UserID, "role": item.Role, "reason": strings.TrimSpace(input.Reason)}})
@@ -618,7 +618,7 @@ func (s *Server) revokeOperationsRole(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.runtime.PlatformOps.RevokeRole(r.Context(), user.ID, r.PathValue("assignmentID")); err != nil {
-		writeProblem(w, http.StatusConflict, "role_revoke_failed", err.Error())
+		writeProblem(w, http.StatusConflict, "role_revoke_failed", "The role assignment could not be revoked.")
 		return
 	}
 	s.runtime.Audit.Append(audit.Event{ActorUserID: user.ID, Action: "operations.role.revoked", ResourceType: "platform_role_assignment", ResourceID: r.PathValue("assignmentID"), Outcome: "success", Severity: "high", RequestID: requestIDFromContext(r.Context()), Metadata: map[string]string{"reason": strings.TrimSpace(input.Reason)}})

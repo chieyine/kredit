@@ -1007,7 +1007,7 @@
 
 ### 101. [LOW] Missing UUID/hex validation, revoked-role oracle in revokeOperationsRole, and raw err.Error() arguments in settings handlers
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/platform_operations_handlers.go` returns static safe error messages on role grant/revoke failures)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/platform_operations_handlers.go` (lines `579-592, 601-650`)
 - **Category**: `Security & Input Validation`

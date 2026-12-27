@@ -897,7 +897,7 @@
 
 ### 90. [LOW] Worker emits OpenTelemetry spans mislabeled as service kredit-api
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`cmd/worker/main.go` initializes its own tracer with service name `kredit-worker` and shuts down the replaced tracer)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/worker/main.go` (lines `100-107`)
 - **Category**: `Observability`
