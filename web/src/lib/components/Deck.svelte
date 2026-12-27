@@ -1297,19 +1297,26 @@
 		margin: 0;
 	}
 	@media print {
+		@page {
+			size: A4 landscape;
+			margin: 0;
+		}
 		.deck {
 			position: static;
 			display: block;
+			width: 100%;
 			background: #0b0d12;
 			overflow: visible;
 		}
 		.deck-nav,
 		.deck-exit {
-			display: none;
+			display: none !important;
 		}
 		.slide {
 			position: static;
-			display: grid !important;
+			display: block !important;
+			width: 100%;
+			height: 100vh;
 			inset: auto;
 			padding: 0;
 			break-after: page;
@@ -1332,6 +1339,8 @@
 		.slide .bar,
 		.slide li {
 			animation: none !important;
+			opacity: 1 !important;
+			transform: none !important;
 		}
 	}
 </style>

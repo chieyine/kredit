@@ -2626,6 +2626,7 @@ html.low-data .public-route::before {
 }
 
 @media print {
+	.skip-link,
 	.site-header,
 	.site-footer,
 	.feature-page button,
@@ -2633,10 +2634,10 @@ html.low-data .public-route::before {
 	.feature-tabs,
 	.feature-page .security-link,
 	.feature-page .heading-actions {
-		display: none;
+		display: none !important;
 	}
-	.public-route,
-	.public-route * {
+	.public-route:not(:has(.deck)),
+	.public-route:not(:has(.deck)) * {
 		background: #fff !important;
 		color: #000 !important;
 	}
