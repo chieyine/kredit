@@ -8,6 +8,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 func New() *slog.Logger {
@@ -161,8 +162,9 @@ func SafeError(err error) string {
 			return "operation failed"
 		}
 	}
-	if len(detail) > 512 {
-		return detail[:512]
+	if utf8.RuneCountInString(detail) > 512 {
+		runes := []rune(detail)
+		return string(runes[:512])
 	}
 	return detail
 }

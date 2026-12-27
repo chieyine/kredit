@@ -1047,7 +1047,7 @@
 
 ### 105. [LOW] ERP CSV sanitizer omits Unicode Cf chars; ComputeIntegrityHash swallows marshal error; unused timing-drift check
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/erp/csv_text.go` now trims all Unicode `Cf` format characters; marshal/timing-drift cleanup low priority)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/erp/csv_text.go` (lines `12-28`)
 - **Category**: `Correctness & Defense-in-Depth`
@@ -1127,7 +1127,7 @@
 
 ### 113. [LOW] PublicReceiptContext lacks nil receiver/pool checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/payments/receipt.go` now guards `s == nil || s.pool == nil` before querying)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/receipt.go` (lines `23-28`)
 - **Category**: `Reliability & Panic Safety`
@@ -1137,7 +1137,7 @@
 
 ### 114. [LOW] SafeError byte-slices at 512 bytes and can split multi-byte UTF-8 characters
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/platform/logging/logging.go` `SafeError` now truncates on rune boundaries)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platform/logging/logging.go` (lines `119-121`)
 - **Category**: `observability`
@@ -1147,7 +1147,7 @@
 
 ### 115. [LOW] ExecuteCommand replay query lacks deterministic id DESC tie-breaker
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/platformops/controls.go` replay query now orders by `occurred_at DESC,id DESC`)
 - **Shard**: `11_internal_platform_ops_config`
 - **File**: `internal/platformops/controls.go` (lines `285-287`)
 - **Category**: `reliability_concurrency`

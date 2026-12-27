@@ -2,6 +2,7 @@ package payments
 
 import (
 	"context"
+	"errors"
 	"kredit/internal/ledger"
 	"time"
 )
@@ -21,6 +22,9 @@ type Receipt struct {
 // PublicReceiptContext must only be called after verifying a receipt token.
 // Ordinary GetContext remains tenant-scoped, even for this payment ID.
 func (s *PostgresStore) PublicReceiptContext(ctx context.Context, id string) (Receipt, error) {
+	if s == nil || s.pool == nil {
+		return Receipt{}, errors.New("payments database is not configured")
+	}
 	var receipt Receipt
 	err := s.pool.QueryRow(ctx, `SELECT reference::text,amount_kobo,currency,source_type,state,paid_at,recognized_at FROM app.public_payment_receipt($1::uuid)`, id).Scan(
 		&receipt.Reference, &receipt.AmountKobo, &receipt.Currency, &receipt.SourceType, &receipt.State, &receipt.PaidAt, &receipt.RecognizedAt)

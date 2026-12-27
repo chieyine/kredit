@@ -320,7 +320,7 @@ func (s *Store) ExecuteCommand(ctx context.Context, actorID string, in CommandIn
 	}
 	var storedHash string
 	var existing Command
-	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.organization_id::text,''),COALESCE(c.request_hash,'') FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actorID, in.IdempotencyKey).Scan(&existing.ID, &existing.Type, &existing.TargetType, &existing.TargetID, &existing.CurrentVersion, &existing.Impact, &existing.State, &existing.Result, &existing.CorrelationID, &existing.CreatedAt, &existing.OrganizationID, &storedHash)
+	err = tx.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.organization_id::text,''),COALESCE(c.request_hash,'') FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actorID, in.IdempotencyKey).Scan(&existing.ID, &existing.Type, &existing.TargetType, &existing.TargetID, &existing.CurrentVersion, &existing.Impact, &existing.State, &existing.Result, &existing.CorrelationID, &existing.CreatedAt, &existing.OrganizationID, &storedHash)
 	if err == nil {
 		if storedHash != requestHash {
 			return Command{}, errors.New("idempotency key belongs to a different or unverifiable command")

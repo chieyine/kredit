@@ -10,7 +10,9 @@ import (
 // This is a presentation encoding, not a universal CSV security guarantee:
 // recipients should import these columns as text and not strip the prefix.
 func spreadsheetText(value string) string {
-	significant := strings.TrimLeftFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\ufeff' || r == '\u200b' })
+	significant := strings.TrimLeftFunc(value, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	})
 	if significant == "" {
 		return value
 	}
