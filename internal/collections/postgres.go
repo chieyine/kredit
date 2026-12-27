@@ -110,6 +110,10 @@ func (p *reserveProvider) Sign(event Webhook) string {
 func (e *PostgresEngine) Start(ctx context.Context, id, key string, now time.Time) (Attempt, error) {
 	return e.submitPrepared(ctx, id, func(local *Engine) (Attempt, error) { return local.Start(ctx, id, key, now) })
 }
+
+func (e *PostgresEngine) StartVoluntary(ctx context.Context, id string, amount ledger.Money, key string, now time.Time) (Attempt, error) {
+	return e.submitPrepared(ctx, id, func(local *Engine) (Attempt, error) { return local.StartVoluntary(ctx, id, amount, key, now) })
+}
 func (e *PostgresEngine) submitPrepared(ctx context.Context, id string, prepare func(*Engine) (Attempt, error)) (Attempt, error) {
 	var result Attempt
 	var request *Request

@@ -3175,6 +3175,16 @@ paths:
       responses:
         '201': {description: "Short-lived payment URL created."}
         '4XX': {$ref: '#/components/responses/Problem'}
+  /buyer/credit-requests/{requestID}/pay:
+    post:
+      operationId: startBuyerVoluntaryPayment
+      summary: Initiate a buyer-requested full or partial debit from their linked bank mandate
+      parameters:
+        - $ref: '#/components/parameters/RequestID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202': {description: "Voluntary bank debit initiated."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /public/payment-intents/{token}:
     get:
       security: []

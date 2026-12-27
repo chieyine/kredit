@@ -253,6 +253,10 @@ const coveredThroughComponent = new Map([
     "web/src/routes/workspace/purchases/orders/[requestID]/+page.svelte",
   ],
   [
+    "POST /api/v1/buyer/credit-requests/{id}/pay",
+    "web/src/routes/workspace/purchases/orders/[requestID]/+page.svelte",
+  ],
+  [
     "POST /api/v1/buyer/credit-requests/{id}/disputes",
     "web/src/routes/workspace/purchases/orders/[requestID]/+page.svelte",
   ],

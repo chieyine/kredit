@@ -1,9 +1,11 @@
 package web
 
 import (
+	"context"
 	"kredit/internal/access"
 	"kredit/internal/collections"
 	"kredit/internal/db"
+	"kredit/internal/ledger"
 	"kredit/internal/notifications"
 	"net/http"
 	"time"
@@ -66,6 +68,48 @@ func (s *Server) startCollection(w http.ResponseWriter, r *http.Request) {
 		state, _ := s.runtime.Credit.CollectionState(v.Obligation.ID)
 		_, _ = s.runtime.EmitNotification(r.Context(), notifications.Event{ID: "collection-submitted:" + attempt.ID, Type: "CollectionSubmitted", RecipientID: state.BuyerUserID, Priority: notifications.PriorityCritical, AmountKobo: int64(attempt.RequestedAmountKobo), Currency: state.Currency, Reference: attempt.ID, NextAction: "Review the collection status", SecurePath: "/workspace/purchases/orders/" + requestID})
 	}
+	writeJSON(w, 202, map[string]any{"attempt": attempt})
+}
+
+func (s *Server) startBuyerVoluntaryPayment(w http.ResponseWriter, r *http.Request) {
+	_, user, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.requireCSRF(w, r) {
+		return
+	}
+	requestID, _ := pathID(r, "requestID")
+	v, err := s.runtime.Credit.GetForBuyer(requestID, user.ID)
+	if err != nil || v.Obligation == nil || v.Request.BuyerUserID != user.ID {
+		writeProblem(w, 404, "obligation_not_found", "We could not find an open sale for that.")
+		return
+	}
+	var in struct {
+		AmountKobo     ledger.Money `json:"amount_kobo"`
+		IdempotencyKey string       `json:"idempotency_key"`
+	}
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeProblem(w, 400, "invalid_request", err.Error())
+		return
+	}
+	if in.IdempotencyKey == "" {
+		in.IdempotencyKey = r.Header.Get("Idempotency-Key")
+	}
+	voluntary, ok := s.runtime.Collections.(interface {
+		StartVoluntary(context.Context, string, ledger.Money, string, time.Time) (collections.Attempt, error)
+	})
+	if !ok {
+		writeProblem(w, 501, "voluntary_payment_unavailable", "Voluntary bank debit is not enabled on this server.")
+		return
+	}
+	ctx := db.WithTenantContext(r.Context(), user.ID, v.Request.SupplierOrganizationID)
+	attempt, err := voluntary.StartVoluntary(ctx, v.Obligation.ID, in.AmountKobo, in.IdempotencyKey, time.Now().UTC())
+	if err != nil {
+		writeProblem(w, 409, "voluntary_payment_failed", err.Error())
+		return
+	}
+	s.auditCredit(user.ID, v.Request.SupplierOrganizationID, "collection.buyer_voluntary_started", attempt.ID)
 	writeJSON(w, 202, map[string]any{"attempt": attempt})
 }
 

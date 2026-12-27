@@ -595,6 +595,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/payment-claims/{claimID}/decide", s.decidePaymentClaim)
 	s.mux.HandleFunc("GET /api/v1/public/receipts/{token}", s.publicReceipt)
 	s.mux.HandleFunc("POST /api/v1/buyer/credit-requests/{requestID}/payment-link", s.createPaymentLink)
+	s.mux.HandleFunc("POST /api/v1/buyer/credit-requests/{requestID}/pay", s.startBuyerVoluntaryPayment)
 	s.mux.HandleFunc("GET /api/v1/public/payment-intents/{token}", s.publicPaymentIntent)
 	s.mux.HandleFunc("GET /api/v1/organizations/{organizationID}/credit-requests/{requestID}/schedule", s.getSchedule)
 	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/credit-requests/{requestID}/schedule", s.createSchedule)

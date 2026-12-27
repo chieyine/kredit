@@ -350,6 +350,120 @@ func (e *Engine) eligibilityForSnapshot(ctx context.Context, obligationID string
 }
 
 func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string, now time.Time) (Attempt, error) {
+	return e.startWithMode(ctx, obligationID, idempotencyKey, now, false, 0)
+}
+
+// StartVoluntary initiates a buyer-requested debit from their active bank
+// mandate before or on the due date, for either the full balance (amountKobo == 0)
+// or a partial payment (>= NGN 5,000 unless clearing a smaller final balance).
+func (e *Engine) StartVoluntary(ctx context.Context, obligationID string, amountKobo ledger.Money, idempotencyKey string, now time.Time) (Attempt, error) {
+	if amountKobo < 0 {
+		return Attempt{}, errors.New("payment amount cannot be negative")
+	}
+	return e.startWithMode(ctx, obligationID, idempotencyKey, now, true, amountKobo)
+}
+
+func (e *Engine) voluntaryEligibilityForSnapshot(obligationID string, snapshot ObligationSnapshot, requested ledger.Money) (Eligibility, error) {
+	reasons := []string{}
+	entry := e.debitRegistration(snapshot)
+	capabilities := Capabilities{}
+	if entry == nil {
+		reasons = append(reasons, "mandate_provider_mismatch")
+		if e.retainedProviderExists(snapshot.MandateProvider) {
+			reasons = append(reasons, ReasonProviderReconcileOnly)
+		}
+	} else {
+		e.mu.Lock()
+		requireApproval := e.requireApproval
+		e.mu.Unlock()
+		request := SelectionRequest{Policy: snapshot.CollectionPolicy, Currency: snapshot.Currency}
+		if snapshot.MandateReference != "" {
+			request.Required = mandateDebitCapabilities
+		}
+		candidate := evaluateCandidate(entry.provider, entry.role, entry.rank, requireApproval, request)
+		capabilities = candidate.Capabilities
+		reasons = append(reasons, candidate.Reasons...)
+	}
+	if !snapshot.Active {
+		reasons = append(reasons, "obligation_inactive")
+	}
+	if snapshot.OutstandingKobo <= 0 {
+		reasons = append(reasons, "no_outstanding_balance")
+	}
+	if !snapshot.MandateActive {
+		reasons = append(reasons, "mandate_inactive")
+	}
+	if snapshot.MandateRemainingKobo <= 0 {
+		reasons = append(reasons, "mandate_ceiling_exhausted")
+	}
+	if !snapshot.CollectionEnabled {
+		reasons = append(reasons, "supplier_collection_disabled")
+	}
+	if snapshot.ComplianceHold {
+		reasons = append(reasons, "compliance_hold")
+	}
+	if snapshot.BuyerPaymentHold {
+		reasons = append(reasons, "buyer_payment_hold")
+	}
+	if !snapshot.ProviderSupported {
+		reasons = append(reasons, "provider_unsupported")
+	}
+	e.mu.Lock()
+	for _, reservation := range e.reservations {
+		if reservation.ObligationID == obligationID && (reservation.State == ReservationProcessing || reservation.State == ReservationCompleted) {
+			reasons = append(reasons, "active_collection_reservation")
+			break
+		}
+	}
+	enabled := e.featureEnabled
+	e.mu.Unlock()
+	if !enabled {
+		reasons = append(reasons, "feature_disabled")
+	}
+	payable := snapshot.OutstandingKobo
+	if payable > snapshot.MandateRemainingKobo {
+		payable = snapshot.MandateRemainingKobo
+	}
+	if snapshot.DisputedBlockedKobo > 0 {
+		payable -= snapshot.DisputedBlockedKobo
+		if payable < 0 {
+			payable = 0
+		}
+		if payable == 0 {
+			reasons = append(reasons, "dispute_blocks_due_amount")
+		}
+	}
+	if snapshot.BuyerPaymentHoldKobo > 0 {
+		payable -= snapshot.BuyerPaymentHoldKobo
+		if payable < 0 {
+			payable = 0
+		}
+		if payable == 0 {
+			reasons = append(reasons, "buyer_payment_claim_blocks_due_amount")
+		}
+	}
+	target := payable
+	if requested > 0 {
+		if requested > payable {
+			reasons = append(reasons, "requested_amount_exceeds_payable_balance")
+		} else {
+			target = requested
+		}
+	}
+	const minPartialKobo ledger.Money = 500_000 // NGN 5,000 minimum partial payment
+	if target > 0 && target < payable && target < minPartialKobo {
+		reasons = append(reasons, "partial_payment_below_minimum")
+	}
+	if capabilities.MaximumAmountKobo > 0 && target > capabilities.MaximumAmountKobo {
+		target = capabilities.MaximumAmountKobo
+	}
+	if target > 0 && target < capabilities.MinimumAmountKobo {
+		reasons = append(reasons, "amount_below_provider_minimum")
+	}
+	return Eligibility{Eligible: len(reasons) == 0, AmountKobo: target, Reasons: reasons}, nil
+}
+
+func (e *Engine) startWithMode(ctx context.Context, obligationID, idempotencyKey string, now time.Time, voluntary bool, requestedAmount ledger.Money) (Attempt, error) {
 	if strings.TrimSpace(idempotencyKey) == "" {
 		return Attempt{}, errors.New("idempotency key is required")
 	}
@@ -370,7 +484,12 @@ func (e *Engine) Start(ctx context.Context, obligationID, idempotencyKey string,
 	if err != nil {
 		return Attempt{}, err
 	}
-	eligibility, err := e.eligibilityForSnapshot(ctx, obligationID, now, snapshot)
+	var eligibility Eligibility
+	if voluntary {
+		eligibility, err = e.voluntaryEligibilityForSnapshot(obligationID, snapshot, requestedAmount)
+	} else {
+		eligibility, err = e.eligibilityForSnapshot(ctx, obligationID, now, snapshot)
+	}
 	if err != nil {
 		return Attempt{}, err
 	}

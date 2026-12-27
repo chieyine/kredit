@@ -47,6 +47,7 @@
 		claimAmount = $state(''),
 		claimReference = $state(''),
 		claimPaidAt = $state(''),
+		payAmount = $state(''),
 		paymentURL = $state('');
 	let disputeAmount = $state(''),
 		disputeReason = $state(''),
@@ -105,6 +106,7 @@
 						mandate: 'bank',
 						'payment-claims': 'payments',
 						'payment-link': 'payments',
+						pay: 'payments',
 						disputes: 'disputes'
 					} as Record<string, string>
 				)[action] ?? 'read'
@@ -161,6 +163,10 @@
 			) {
 				uncertain = '';
 				actionError = '';
+			}
+			if (sale.data.obligation && !payAmount) {
+				const kobo = exactKobo(sale.data.obligation.outstanding_kobo);
+				if (kobo && kobo > 0n) payAmount = (Number(kobo) / 100).toString();
 			}
 			if (sale.data.mandate?.status === 'ACTIVE') {
 				try {
@@ -277,6 +283,27 @@
 				claimAmount = '';
 				claimReference = '';
 				claimPaidAt = '';
+			}
+		);
+	}
+	async function payNow() {
+		if (!view?.obligation || !mayPay) return;
+		const amount = parseNaira(payAmount);
+		if (amount <= 0) {
+			actionError = 'Enter a valid amount to pay.';
+			return;
+		}
+		await perform(
+			'pay',
+			{ amount_kobo: amount },
+			(value) => {
+				const attempt = record(record(value).attempt);
+				if (!text(attempt.id)) throw new Error('Missing payment reference');
+				return attempt;
+			},
+			() => {
+				message = 'Your bank payment request was sent. Check your balance below.';
+				payAmount = '';
 			}
 		);
 	}
@@ -620,8 +647,20 @@
 			</section>
 			{#if mayPay}<section class="payment-options">
 					<h2>Your balance and payments</h2>
-					<p>View the remaining balance, or report a transfer you have already made.</p>
-					<button class="primary" disabled={blocked('payment-link')} onclick={createPaymentLink}
+					{#if view.mandate?.status === 'ACTIVE'}
+						<p>
+							Pay early or on time straight from your linked bank account (full or part payment). No 1% overdue fee when
+							you pay before the due date.
+						</p>
+						<label>Amount to pay (₦)<input bind:value={payAmount} inputmode="decimal" disabled={!!busy} /></label>
+						<p class="field-help">Minimum part payment is ₦5,000 unless clearing a smaller final balance.</p>
+						<button class="primary" disabled={blocked('pay')} onclick={payNow}
+							>{busy === 'pay' ? 'Processing bank payment…' : 'Pay now from linked bank'}</button
+						>
+					{:else}
+						<p>View the remaining balance, or report a transfer you have already made.</p>
+					{/if}
+					<button class="secondary" disabled={blocked('payment-link')} onclick={createPaymentLink}
 						>Get balance link</button
 					>{#if paymentURL}<a href={paymentURL}>Open balance link</a>{/if}
 					<details>
