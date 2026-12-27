@@ -347,7 +347,7 @@
 
 ### 35. [LOW] Workflow hygiene gaps: missing timeouts/concurrency, duplicated gosec exclusions, inline `${{ }}`, floating runners
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`.github/workflows/product-audit.yml` now passes `CANDIDATE_COMMIT` via `env:` instead of inline `${{ }}` interpolation in `run:`)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `.github/workflows/product-audit.yml` (lines `41-46`)
 - **Category**: `CI/CD Hygiene & Maintainability`
