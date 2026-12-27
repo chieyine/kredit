@@ -447,7 +447,7 @@
 
 ### 45. [LOW] Dotenv loader mishandles indented `export`, malformed lines, inline comments/quotes, and does not block dangerous env vars
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/load-env.sh` handles indented `export` and rejects malformed lines without `=`)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/load-env.sh` (lines `14-39`)
 - **Category**: `Security & Reliability / Dotenv Parsing`

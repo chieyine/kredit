@@ -337,7 +337,7 @@
 
 ### 34. [LOW] CommandPalette ARIA listbox violations, parent-close gap, and focus-return race on navigation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`web/src/lib/components/CommandPalette.svelte` closes dialog on parent `open=false` and clears `returnFocus` after restore)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/CommandPalette.svelte` (lines `24-31,54-69,106-130`)
 - **Category**: `Frontend UX / Accessibility`
@@ -497,7 +497,7 @@
 
 ### 50. [LOW] decodeWebsiteCopy preserves unvalidated extra properties via JSON round-trip
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/website-content.ts` returns an explicit allowlisted `WebsiteCopy` instead of raw JSON round-trip)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/website-content.ts` (lines `134`)
 - **Category**: `Security & Data Hygiene`

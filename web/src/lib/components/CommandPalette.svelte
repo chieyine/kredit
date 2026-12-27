@@ -21,11 +21,16 @@
 		if (dialog?.open) dialog.close();
 		open = false;
 		await tick();
-		returnFocus?.focus();
+		const target = returnFocus;
+		returnFocus = null;
+		target?.focus();
 	}
 
 	$effect(() => {
-		if (!open) return;
+		if (!open) {
+			if (dialog?.open) dialog.close();
+			return;
+		}
 		if (!returnFocus) returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		void tick().then(() => {
 			if (!open || !dialog?.isConnected) return;

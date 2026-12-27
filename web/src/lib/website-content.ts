@@ -131,7 +131,35 @@ export function decodeWebsiteCopy(value: unknown): WebsiteCopy {
 		)
 			throw new Error('Check the contact email, phone and address.');
 	}
-	return JSON.parse(JSON.stringify(v));
+	const normalized: WebsiteCopy = {
+		title: v.title,
+		accent: v.accent,
+		introduction: v.introduction,
+		sections: v.sections.map((s) => ({
+			heading: s.heading,
+			body: s.body,
+			...(s.points ? { points: [...s.points] } : {})
+		}))
+	};
+	if (v.guide) {
+		normalized.guide = {
+			description: v.guide.description,
+			category: v.guide.category,
+			keyphrase: v.guide.keyphrase,
+			faq: v.guide.faq.map((f) => ({ heading: f.heading, body: f.body })),
+			sources: v.guide.sources.map((s) => ({ name: s.name, url: s.url, note: s.note })),
+			related: [...v.guide.related]
+		};
+	}
+	if (v.contact) {
+		normalized.contact = {
+			support_email: v.contact.support_email,
+			privacy_email: v.contact.privacy_email,
+			phone: v.contact.phone,
+			address: v.contact.address
+		};
+	}
+	return normalized;
 }
 export function decodeWebsitePublication(value: unknown): WebsitePublication {
 	const v = value as WebsitePublication;

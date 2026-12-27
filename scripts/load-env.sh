@@ -13,8 +13,15 @@ load_env_defaults() {
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		line="${line%$'\r'}"
 		[[ "$line" =~ ^[[:space:]]*$ || "$line" =~ ^[[:space:]]*# ]] && continue
-		line="${line#export }"
-		[[ "$line" == *=* ]] || continue
+		line="${line#"${line%%[![:space:]]*}"}"
+		if [[ "$line" == export[[:space:]]* ]]; then
+			line="${line#export}"
+			line="${line#"${line%%[![:space:]]*}"}"
+		fi
+		[[ "$line" == *=* ]] || {
+			printf 'Invalid environment line in %s (missing =): %s\n' "$env_file" "$line" >&2
+			return 1
+		}
 
 		key="${line%%=*}"
 		value="${line#*=}"
