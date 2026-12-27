@@ -397,7 +397,7 @@
 
 ### 40. [LOW] Review-register generator cites missing audit docs, double-hashes files, overwrites its input non-atomically, and skips clean-tree verification
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/build-review-register.py` now hashes each file once, records `dirty` from `git status --porcelain`, and writes JSON/CSV atomically via temp file + `replace`)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/build-review-register.py` (lines `21, 30-32, 97, 113-114, 132`)
 - **Category**: `Audit Traceability & File Safety`

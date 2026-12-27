@@ -96,12 +96,15 @@ def main() -> int:
     paths = [p for p in files.stdout.decode().split("\0") if p]
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT,
                           capture_output=True, text=True, check=True).stdout.strip()
+    dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout.strip())
     entries = []
     for rel in sorted(paths):
         fp = ROOT / rel
         if not fp.is_file():
             continue
         raw = fp.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
         try:
             lines = raw.decode("utf-8").count("\n") + (0 if raw.endswith(b"\n") or not raw else 1)
         except UnicodeDecodeError:
@@ -110,8 +113,8 @@ def main() -> int:
             "file": rel,
             "bytes": len(raw),
             "lines": lines,
-            "sha256": hashlib.sha256(raw).hexdigest(),
-            "review_depth": depth(rel, hashlib.sha256(raw).hexdigest(), evidence),
+            "sha256": digest,
+            "review_depth": depth(rel, digest, evidence),
             "findings": sorted(set(FINDINGS.get(rel, []))),
         })
     counts: dict[str, int] = {}
@@ -120,6 +123,7 @@ def main() -> int:
     register = {
         "schema": "kredit.file-review/2",
         "commit": head,
+        "dirty": dirty,
         "generator": "scripts/build-review-register.py",
         "audit": "A2 — independent code audit, 21 September 2026",
         "caveat": ("review_depth records how far this audit looked, not a verdict on the "
@@ -130,14 +134,18 @@ def main() -> int:
         "entries": entries,
     }
     out = ROOT / "docs/launch-audit-2026-09-21/file-review-index.json"
-    out.write_text(json.dumps(register, indent=1) + "\n")
+    out_tmp = out.with_suffix(".json.tmp")
+    out_tmp.write_text(json.dumps(register, indent=1) + "\n")
+    out_tmp.replace(out)
     csv_out = ROOT / "docs/launch-audit-2026-09-21/file-review.csv"
-    with csv_out.open("w", newline="") as fh:
+    csv_tmp = csv_out.with_suffix(".csv.tmp")
+    with csv_tmp.open("w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["file", "bytes", "lines", "sha256", "review_depth", "findings"])
         for e in entries:
             w.writerow([e["file"], e["bytes"], e["lines"], e["sha256"],
                         e["review_depth"], " ".join(e["findings"])])
+    csv_tmp.replace(csv_out)
     print(json.dumps(register["counts"], indent=1))
     return 0
 
