@@ -21,7 +21,7 @@ import (
 func TestEnrollmentIsolationAndLateResponseFence(t *testing.T) {
 	dsn := os.Getenv("KREDIT_NATIVE_TEST_DB")
 	if dsn == "" {
-		t.Skip("skipping native bank debit integration test: KREDIT_NATIVE_TEST_DB is not configured")
+		t.Fatal("KREDIT_NATIVE_TEST_DB is required for native bank debit integration tests")
 	}
 	if !strings.Contains(dsn, "/kredit_native_audit?") {
 		t.Fatal("requires the disposable kredit_native_audit database")
@@ -111,7 +111,7 @@ func (p delayedCancellation) CancelMandate(context.Context, string, string) (man
 func TestCancellationStaysPausedWhenBankStillReportsActive(t *testing.T) {
 	dsn := os.Getenv("KREDIT_NATIVE_TEST_DB")
 	if dsn == "" {
-		t.Skip("skipping native bank debit integration test: KREDIT_NATIVE_TEST_DB is not configured")
+		t.Fatal("KREDIT_NATIVE_TEST_DB is required for native bank debit integration tests")
 	}
 	if !strings.Contains(dsn, "/kredit_native_audit?") {
 		t.Fatal("requires disposable audit database")
@@ -160,7 +160,7 @@ func TestCancellationStaysPausedWhenBankStillReportsActive(t *testing.T) {
 func TestInterruptedEnrollmentsAreListedPastMissingDetails(t *testing.T) {
 	dsn := os.Getenv("KREDIT_NATIVE_TEST_DB")
 	if dsn == "" {
-		t.Skip("skipping native bank debit integration test: KREDIT_NATIVE_TEST_DB is not configured")
+		t.Fatal("KREDIT_NATIVE_TEST_DB is required for native bank debit integration tests")
 	}
 	if !strings.Contains(dsn, "/kredit_native_audit?") {
 		t.Fatal("requires the disposable kredit_native_audit database")

@@ -1107,7 +1107,7 @@
 
 ### 111. [LOW] Minor consistency and observability gaps across paymentclaims and schedules
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/paymentclaims/postgres.go` now maps `pgx.ErrNoRows` to `ErrNotFound` in `Confirm` and logs via `slog.Warn` when `ActiveHold` fails closed)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/paymentclaims/postgres.go` (lines `207-220, 255-267`)
 - **Category**: `reliability`

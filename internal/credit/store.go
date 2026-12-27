@@ -399,9 +399,12 @@ func (s *Store) sendWithLegalVersions(requestID, actorID string, versions legalp
 		return View{}, err
 	}
 	canonical := agreementCanonical{FeeTerms: r.FeeTerms.Clone(), SupplierLegalName: r.SupplierLegalName, SupplierTradingName: r.SupplierTradingName, BuyerLegalName: r.BuyerLegalName, BuyerTradingName: r.BuyerTradingName, BuyerBusinessID: r.BuyerBusinessID, GoodsDescription: r.GoodsDescription, InvoiceReference: r.InvoiceReference, InvoiceDocumentHash: r.InvoiceDocumentHash, InvoiceDocumentID: r.InvoiceDocumentID, PrincipalKobo: r.PrincipalKobo, Currency: r.Currency, DueDate: r.DueDate, CollectionPolicy: r.CollectionPolicy, GraceHours: r.GraceHours, CollectionAt: r.CollectionAt, ScheduleType: r.ScheduleType, ScheduleCount: r.ScheduleCount, ScheduleCadence: r.ScheduleCadence, MonthEndPolicy: r.MonthEndPolicy, CustomScheduleItems: append([]ScheduleTerm(nil), r.CustomScheduleItems...), MandateDisclosure: "Automated repayment requires separate bank mandate authorization; each collection is limited to the outstanding accepted amount.", BaseFeeDisclosure: r.FeeTerms.Disclosure(), TermsVersion: versions.Terms, PrivacyVersion: versions.Privacy}
-	data, _ := json.Marshal(canonical)
+	data, err := json.Marshal(canonical)
+	if err != nil {
+		return View{}, fmt.Errorf("marshal canonical agreement: %w", err)
+	}
 	hash := sha256.Sum256(data)
-	agreement := &AgreementVersion{ID: newIdentifier(), CreditRequestID: r.ID, Version: 1, CanonicalJSON: data, CanonicalBytes: append([]byte(nil), data...), DocumentHash: hex.EncodeToString(hash[:]), PrincipalKobo: r.PrincipalKobo, DueDate: r.DueDate, CollectionPolicy: r.CollectionPolicy, GraceHours: r.GraceHours, CollectionAt: r.CollectionAt, TermsVersion: versions.Terms, PrivacyVersion: versions.Privacy, CreatedBy: actorID, CreatedAt: s.now()}
+	agreement := &AgreementVersion{ID: s.newID(), CreditRequestID: r.ID, Version: 1, CanonicalJSON: data, CanonicalBytes: append([]byte(nil), data...), DocumentHash: hex.EncodeToString(hash[:]), PrincipalKobo: r.PrincipalKobo, DueDate: r.DueDate, CollectionPolicy: r.CollectionPolicy, GraceHours: r.GraceHours, CollectionAt: r.CollectionAt, TermsVersion: versions.Terms, PrivacyVersion: versions.Privacy, CreatedBy: actorID, CreatedAt: s.now()}
 	s.agreements[agreement.ID] = agreement
 	r.AgreementVersionID = agreement.ID
 	r.State = Sent
@@ -694,7 +697,7 @@ func (s *Store) recordReceiptLocked(requestID, buyerUserID, state, issueReason, 
 			}
 		}
 	}
-	receipt := &ReceiptConfirmation{ID: newIdentifier(), CreditRequestID: r.ID, BuyerUserID: buyerUserID, State: state, IssueReason: strings.TrimSpace(issueReason), ReceivedAt: s.now()}
+	receipt := &ReceiptConfirmation{ID: s.newID(), CreditRequestID: r.ID, BuyerUserID: buyerUserID, State: state, IssueReason: strings.TrimSpace(issueReason), ReceivedAt: s.now()}
 	if state == "issue_raised" {
 		s.receipts[r.ID] = append(s.receipts[r.ID], receipt)
 		r.ReceiptID = receipt.ID

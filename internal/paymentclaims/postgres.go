@@ -3,6 +3,7 @@ package paymentclaims
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -222,14 +223,17 @@ func (s *PostgresStore) Decide(ctx context.Context, id, actor, decision, reason,
 func (s *PostgresStore) ActiveHold(ctx context.Context, obligationID string, at time.Time) ledger.Money {
 	tx, err := s.beginScoped(ctx)
 	if err != nil {
+		slog.Warn("payment claim hold lookup failed closed", "stage", "begin", "error", err)
 		return ledger.Money(1<<63 - 1)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var total ledger.Money
 	if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount_kobo),0) FROM app.payment_claims WHERE obligation_id=$1::uuid AND state='pending' AND hold_expires_at>$2`, obligationID, at).Scan(&total); err != nil {
+		slog.Warn("payment claim hold lookup failed closed", "stage", "query", "error", err)
 		return ledger.Money(1<<63 - 1)
 	}
 	if err = tx.Commit(ctx); err != nil {
+		slog.Warn("payment claim hold lookup failed closed", "stage", "commit", "error", err)
 		return ledger.Money(1<<63 - 1)
 	}
 	return total
@@ -265,6 +269,9 @@ func (s *PostgresStore) Confirm(ctx context.Context, id, actor, reason string, r
 	}
 	var claim Claim
 	if err = tx.QueryRow(ctx, claimSelect+` WHERE id=$1::uuid FOR UPDATE`, id).Scan(claimFields(&claim)...); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Claim{}, ErrNotFound
+		}
 		return Claim{}, err
 	}
 	if claim.State == Confirmed {

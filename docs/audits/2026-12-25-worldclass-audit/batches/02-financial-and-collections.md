@@ -457,7 +457,7 @@
 
 ### 46. [LOW] Swallowed marshal errors, bypassed s.newID(), unreserved human issue_reason, and partial invoice overwrite in credit.Store
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/credit/store.go` now checks `json.Marshal(canonical)` error and uses `s.newID()` in `sendWithLegalVersions` and `recordReceiptLocked`)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/store.go` (lines `343-347, 386-388, 551, 585, 669-691`)
 - **Category**: `Error Handling & Determinism`
@@ -507,7 +507,7 @@
 
 ### 51. [LOW] bankdebit integration tests silently skip when env var is missing and omit recovery.go RLS coverage
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/providers/bankdebit/enrollment_integration_test.go` now fails loudly with `t.Fatal` instead of `t.Skip` when `KREDIT_NATIVE_TEST_DB` is unset under `//go:build integration`)
 - **Shard**: `06_internal_providers`
 - **File**: `internal/providers/bankdebit/enrollment_integration_test.go` (lines `22-25, 113-116`)
 - **Category**: `Testing & Quality Gates`
