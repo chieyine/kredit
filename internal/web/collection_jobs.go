@@ -247,6 +247,9 @@ func (r *Runtime) HandleCollectionJob(ctx context.Context, cfg config.Config, ar
 		ctx = db.WithTenantContext(ctx, "", args.OrganizationID)
 	}
 	if operation == "reconcile_mandate" {
+		if r.Mandates == nil {
+			return errors.New("mandate service is not configured")
+		}
 		provider, reference, hasProvider := strings.Cut(id, ":")
 		if !hasProvider {
 			provider = "mono-sweep"

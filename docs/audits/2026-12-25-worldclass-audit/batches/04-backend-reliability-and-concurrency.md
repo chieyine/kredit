@@ -1257,7 +1257,7 @@
 
 ### 126. [LOW] Error-swallowing Membership lookup, non-deterministic attempt tie-break, and optional TimingMode bypass
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/feedback_handlers.go` now uses `readMembership` returning 503 on DB error; `internal/web/collection_jobs.go` nil-checks `r.Mandates` on `reconcile_mandate` and already uses `RequestedAfter` tie-breaking)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/feedback_handlers.go` (lines `25-30`)
 - **Category**: `Reliability & Concurrency`

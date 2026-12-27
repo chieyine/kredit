@@ -437,7 +437,7 @@
 
 ### 44. [LOW] Legacy agreement hash mismatch fails silently on unmarshal and PrintableAgreement omits signed schedule/policy terms
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/credit/agreement_bytes.go` now returns an explicit error when a non-empty `DocumentHash` fails legacy canonical recovery; `PrintableAgreement` field additions deferred)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/agreement_bytes.go` (lines `31-49`)
 - **Category**: `Evidence Verification & Completeness`

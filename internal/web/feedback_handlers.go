@@ -7,6 +7,7 @@ import (
 
 	"kredit/internal/audit"
 	"kredit/internal/feedback"
+	"kredit/internal/organizations"
 )
 
 func (s *Server) submitProductFeedback(w http.ResponseWriter, r *http.Request) {
@@ -22,8 +23,12 @@ func (s *Server) submitProductFeedback(w http.ResponseWriter, r *http.Request) {
 	input.Area = strings.TrimSpace(input.Area)
 	input.OrganizationID = strings.TrimSpace(input.OrganizationID)
 	if input.Area == "seller" {
-		membership, found := s.runtime.Organizations.Membership(input.OrganizationID, user.ID)
-		if !found || membership.Status != "active" {
+		membership, membershipErr := s.runtime.readMembership(r.Context(), input.OrganizationID, user.ID)
+		if membershipErr != nil && !errors.Is(membershipErr, organizations.ErrMembershipNotFound) {
+			writeProblem(w, http.StatusServiceUnavailable, "organization_check_unavailable", "We could not verify access to this business. Please try again.")
+			return
+		}
+		if membershipErr != nil || membership.Status != "active" {
 			writeProblem(w, http.StatusForbidden, "organization_forbidden", "you do not have access to this business")
 			return
 		}

@@ -44,7 +44,11 @@ func (a *AgreementVersion) UnmarshalJSON(data []byte) error {
 		if err == nil && matches(original) {
 			a.CanonicalJSON = original
 			a.CanonicalBytes = append([]byte(nil), original...)
+			return nil
 		}
+	}
+	if a.DocumentHash != "" {
+		return errors.New("legacy agreement snapshot does not match the recorded hash")
 	}
 	return nil
 }
