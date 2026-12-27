@@ -56,11 +56,13 @@ type Mandate struct {
 	AuthorizationURL       string    `json:"authorization_url,omitempty"`
 	StartsAt               time.Time `json:"starts_at,omitzero"`
 	EndsAt                 time.Time `json:"ends_at,omitzero"`
-	Variable               bool      `json:"variable"`
-	MultiAccount           bool      `json:"multi_account_recovery"`
-	PartialRecovery        bool      `json:"partial_recovery"`
-	CreatedAt              time.Time `json:"created_at"`
-	ActivatedAt            time.Time `json:"activated_at,omitzero"`
+	// UnusedKobo is what the permission can still promise. Nil when not looked up.
+	UnusedKobo      *int64    `json:"-"`
+	Variable        bool      `json:"variable"`
+	MultiAccount    bool      `json:"multi_account_recovery"`
+	PartialRecovery bool      `json:"partial_recovery"`
+	CreatedAt       time.Time `json:"created_at"`
+	ActivatedAt     time.Time `json:"activated_at,omitzero"`
 }
 
 type Provider interface {
@@ -241,6 +243,11 @@ func (p *PostgresProvider) saveAuthorization(ctx context.Context, input Authoriz
 		actor, reason := "", ""
 		if len(review) == 2 {
 			actor, reason = review[0], review[1]
+			// The permission belongs to the buyer; the decision to accept the
+			// provider's evidence belongs to the reviewer who made it.
+			if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, actor); err != nil {
+				return Mandate{}, err
+			}
 		}
 		if _, err = tx.Exec(ctx, `UPDATE app.mandate_authorization_intents SET state='CONFIRMED',provider_reference=$2,resolved_at=now(),resolved_by=NULLIF($3,'')::uuid,resolution_note=NULLIF($4,'') WHERE id=$1::uuid AND state='STARTED'`, intentID, mandate.ProviderID, actor, reason); err != nil {
 			return Mandate{}, err
@@ -377,11 +384,35 @@ func (p *PostgresProvider) ResolveTradeLineMandate(ctx context.Context, mandateI
 	if err := p.pool.QueryRow(ctx, `SELECT * FROM app.trade_line_mandate($1::uuid,$2::uuid,$3::uuid,$4::uuid)`, mandateID, buyerUserID, buyerBusinessID, supplierOrganizationID).Scan(&mandate.ID, &mandate.Provider, &mandate.ProviderID, &mandate.BusinessID, &mandate.UserID, &mandate.SupplierOrganizationID, &mandate.AmountCeiling, &mandate.Status, &mandate.CreatedAt); err != nil {
 		return Mandate{}, errors.New("mandate not found for buyer business and supplier")
 	}
+	var starts, ends *time.Time
+	var unused int64
+	if err := p.pool.QueryRow(ctx, `SELECT starts_at,ends_at,unused_kobo FROM app.trade_line_mandate_cover($1::uuid,$2::uuid,$3::uuid,$4::uuid)`, mandateID, buyerUserID, buyerBusinessID, supplierOrganizationID).Scan(&starts, &ends, &unused); err != nil {
+		return Mandate{}, errors.New("mandate cover could not be confirmed")
+	}
+	if starts != nil {
+		mandate.StartsAt = *starts
+	}
+	if ends != nil {
+		mandate.EndsAt = *ends
+	}
+	mandate.UnusedKobo = &unused
 	mandate.Status = Status(strings.ToUpper(string(mandate.Status)))
 	if mandate.Status == Active && mandate.ActivatedAt.IsZero() {
 		mandate.ActivatedAt = mandate.CreatedAt
 	}
 	return mandate, nil
+}
+
+// CoversLine reports why this permission cannot back a credit line of the given
+// limit and period, or nil when it can.
+func (m Mandate) CoversLine(limit int64, until, now time.Time) error {
+	if (!m.StartsAt.IsZero() && now.Before(m.StartsAt)) || (!m.EndsAt.IsZero() && (!now.Before(m.EndsAt) || m.EndsAt.Before(until))) {
+		return errors.New("the bank permission does not cover the whole credit-line period")
+	}
+	if m.UnusedKobo != nil && *m.UnusedKobo < limit {
+		return errors.New("the bank permission is already committed to other purchases and cannot cover this limit")
+	}
+	return nil
 }
 
 func (p *PostgresProvider) CancelMandate(ctx context.Context, providerID, reason string) (Mandate, error) {

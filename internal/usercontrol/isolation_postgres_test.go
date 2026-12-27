@@ -4,8 +4,10 @@ package usercontrol
 
 import (
 	"context"
+	"errors"
 	"kredit/internal/db"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,6 +67,33 @@ func TestRecoveryAndPrivacyThroughRestrictedLogin(t *testing.T) {
 	}
 	if _, _, err = s.ReviewRecovery(ctx, id, uuid.NewString(), "approve", "Unauthorized review", recovery.Version); err == nil {
 		t.Fatal("unassigned reviewer accepted")
+	}
+	deliver := s.recoveryDelivery
+	s.SetRecoveryDelivery(func(context.Context, RecoveryRequest, string) error {
+		// The approval is already saved and nothing is locked while sending.
+		if _, err := admin.Exec(ctx, `SELECT id FROM app.account_recovery_requests WHERE id=$1::uuid AND state='COOLING_OFF' FOR UPDATE NOWAIT`, id); err != nil {
+			t.Errorf("delivery held a lock: %v", err)
+		}
+		return errors.New("message provider unavailable")
+	})
+	if _, _, err = s.ReviewRecovery(ctx, id, reviewer, "approve", "Synthetic identity verified", recovery.Version); err == nil {
+		t.Fatal("an undelivered approval was accepted")
+	}
+	if recovery, err = s.Recovery(db.WithTenantContext(ctx, reviewer, ""), id); err != nil || recovery.State != RecoveryPendingReview {
+		t.Fatalf("a failed delivery did not return to review: %+v %v", recovery, err)
+	}
+	s.SetRecoveryDelivery(deliver)
+	recovery, _, err = s.ReviewRecovery(ctx, id, reviewer, "approve", "Synthetic identity verified", recovery.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A crash between saving and sending brings the request back to reviewers.
+	if _, err = admin.Exec(ctx, `UPDATE app.account_recovery_requests SET delivery_state='sending',reviewed_at=now()-interval '6 minutes' WHERE id=$1::uuid`, id); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := s.ListRecoveries(db.WithTenantContext(ctx, reviewer, ""), RecoveryPendingReview)
+	if err != nil || !slices.ContainsFunc(waiting, func(r RecoveryRequest) bool { return r.ID == id }) {
+		t.Fatalf("an undelivered approval disappeared: %v", err)
 	}
 	recovery, token, err := s.ReviewRecovery(ctx, id, reviewer, "approve", "Synthetic identity verified", recovery.Version)
 	if err != nil || token == "" || token != delivered {

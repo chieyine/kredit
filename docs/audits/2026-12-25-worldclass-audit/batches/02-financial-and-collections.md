@@ -77,7 +77,7 @@
 
 ### 8. [HIGH] No RLS or tenant/reference_type scoping on ledger journal tables and GetByReference
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/227_journal_ownership.sql` records the owning business on each journal entry and adds row rules; `internal/ledger/postgres.go` reads by business and reference type)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/ledger/postgres.go` (lines `231-294`)
 - **Category**: `Tenant Isolation & RLS`
@@ -137,7 +137,7 @@
 
 ### 14. [HIGH] Trade-line pilot exposure cap misses cross-supplier exposure (RLS) and sums usage instead of limits
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/224_mandate_capacity.sql` `app.trade_line_cap_allows` sums limits across all suppliers under a lock; `internal/tradelines` uses it)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/tradelines/postgres.go` (lines `70-82`)
 - **Category**: `financial_integrity`
@@ -157,7 +157,7 @@
 
 ### 16. [HIGH] createTradeLine does not enforce unused mandate capacity, allowing over-committed trade lines
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/224_mandate_capacity.sql` checks the unused bank permission on every trade-line change; `createTradeLine` also checks its validity period)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/credit_trade_line_handlers.go` (lines `37-53`)
 - **Category**: `Financial & Ledger Correctness`
@@ -167,7 +167,7 @@
 
 ### 17. [HIGH] Settlement approval skips unregistered-business identity checks and registration calls provider before verifying account name
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/settlement/store.go` checks the holder name before a destination can be used; `internal/onboarding/postgres.go` `ApproveSettlement` checks identity, name and registration in the approval transaction)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/settlement_review_handlers.go` (lines `66-103`)
 - **Category**: `Financial & Ledger Correctness`

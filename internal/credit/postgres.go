@@ -336,7 +336,7 @@ func (*activationTxLedger) PostAdjustment(string, ledger.Money, string, time.Tim
 func (*activationTxLedger) PostFeeWaiver(string, ledger.Money, time.Time, string) (ledger.Transaction, error) {
 	return ledger.Transaction{}, errors.New("unsupported transactional ledger operation")
 }
-func (*activationTxLedger) GetByReference(string) ([]ledger.Transaction, error) {
+func (*activationTxLedger) GetByReferenceContext(context.Context, string, string, string) ([]ledger.Transaction, error) {
 	return nil, errors.New("unsupported transactional ledger operation")
 }
 
@@ -457,6 +457,12 @@ func (s *PostgresStore) recordReceiptTransaction(ctx context.Context, requestID,
 		if _, err = tx.Exec(ctx, `SELECT app.lock_purchase_permission($1::uuid,'receive',$2)`, old.Request.BuyerBusinessID, int64(old.Request.PrincipalKobo)); err != nil {
 			return View{}, nil, err
 		}
+	}
+	// Payments and collections lock the request before its snapshot. Taking the
+	// snapshot first here would deadlock against them.
+	var lockedRequest string
+	if err = tx.QueryRow(ctx, `SELECT id::text FROM app.credit_requests WHERE id=$1::uuid AND supplier_organization_id=$2::uuid AND buyer_business_id=$3::uuid FOR UPDATE`, requestID, old.Request.SupplierOrganizationID, old.Request.BuyerBusinessID).Scan(&lockedRequest); err != nil {
+		return View{}, nil, err
 	}
 	if err = tx.QueryRow(ctx, `SELECT aggregate FROM app.credit_aggregate_snapshots WHERE credit_request_id=$1 AND supplier_organization_id=$2 AND aggregate->'request'->>'buyer_business_id'=$3 FOR UPDATE`, requestID, old.Request.SupplierOrganizationID, old.Request.BuyerBusinessID).Scan(&payload); err != nil {
 		return View{}, nil, err

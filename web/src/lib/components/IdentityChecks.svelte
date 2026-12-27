@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { checkedJSON, record, text, publicError } from '$lib/api/reliable';
-	import { adminPost } from '$lib/admin-client';
+	import { getContext, onMount } from 'svelte';
+	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
+	import { MutationError, MutationIntent } from '$lib/api/mutation';
+	import { checkedJSON, record, text, publicError, errorText } from '$lib/api/reliable';
 	import VerifyIdentity from './VerifyIdentity.svelte';
 	let {
 		review = false,
@@ -31,6 +32,41 @@
 	let values = $state<Record<string, string>>({}),
 		consents = $state<Record<string, boolean>>({}),
 		decisions = $state<Record<string, string>>({});
+	const account = getContext<AccountContext>(ACCOUNT_CONTEXT);
+	const intents: Record<string, MutationIntent> = {};
+	// Support references of unconfirmed requests, by check and action.
+	let unconfirmed = $state<Record<string, string>>({});
+	let unconfirmedUploads = $state<Record<string, { file: File; reference: string }>>({});
+	function checkPath(item: Check) {
+		return `/api/v1/identity/checks/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.id)}`;
+	}
+	// Every action moves the check to a new version before the provider is
+	// called, so a request saved against an older version is already settled.
+	function intentFor(item: Check, action: string) {
+		const scope = `${account.userID}:identity:${item.id}:v${item.version}:${action}`;
+		return (intents[scope] ??= new MutationIntent(scope, checkPath(item)));
+	}
+	function showUnconfirmed() {
+		const actions = review
+			? ['approve', 'reject', 'retry']
+			: ['phone_start', 'phone_verify', 'business_lookup', 'renew'];
+		const found: Record<string, string> = {};
+		for (const item of items)
+			for (const action of actions) {
+				const intent = intentFor(item, action);
+				if (intent.unresolved) found[`${item.id}:${action}`] = intent.recoveryReference || 'Reference unavailable';
+			}
+		unconfirmed = found;
+	}
+	function unconfirmedReference(item: Check) {
+		return Object.entries(unconfirmed).find(([key]) => key.startsWith(`${item.id}:`))?.[1] ?? '';
+	}
+	function actionLabel(item: Check, action: string, label: string) {
+		return unconfirmed[`${item.id}:${action}`] ? 'Retry the same request' : label;
+	}
+	function reviewAction(item: Check) {
+		return item.state === 'failed' ? 'retry' : (decisions[item.id] ?? 'approve');
+	}
 	async function load() {
 		loading = true;
 		error = '';
@@ -67,6 +103,7 @@
 			});
 			items = result.items;
 			consentVersion = result.consent;
+			showUnconfirmed();
 		} catch (cause) {
 			error = publicError(cause, 'Verification checks could not be loaded.');
 		} finally {
@@ -79,26 +116,52 @@
 		error = '';
 		message = '';
 		try {
-			await adminPost(`/api/v1/identity/checks/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.id)}`, {
+			const lookup = action === 'phone_start' || action === 'business_lookup';
+			const details = {
 				action,
 				expected_version: item.version,
-				value: review ? '' : (values[action === 'phone_verify' ? item.id + ':otp' : item.id] ?? ''),
-				evidence: review ? (values[item.id] ?? '') : '',
-				consent_version: consents[item.id] ? consentVersion : ''
-			});
+				consent_version: lookup && consents[item.id] ? consentVersion : ''
+			};
+			await intentFor(item, action).run(
+				{
+					...details,
+					value: action === 'phone_verify' ? (values[item.id + ':otp'] ?? '') : lookup ? (values[item.id] ?? '') : '',
+					evidence: review ? (values[item.id] ?? '') : ''
+				},
+				(value) => {
+					if (record(value).saved !== true) throw new Error('The check was not confirmed.');
+				},
+				'POST',
+				{
+					// A phone number or code could be guessed from a stored digest.
+					storedDetails: details,
+					guardedByRecord: true,
+					settledCodes: [
+						'verification_incomplete',
+						'verification_account_unavailable',
+						'verification_action_unavailable'
+					]
+				}
+			);
 			values[item.id] = '';
 			values[item.id + ':otp'] = '';
 			message = 'Check saved. Refresh your business verification status to apply the result.';
 			await load();
 		} catch (cause) {
-			error = publicError(cause, 'Verification was not confirmed. Refresh before trying again.');
+			if (cause instanceof MutationError && cause.outcome === 'rejected' && cause.code) {
+				// The saved check says what happened. A code cannot be used twice.
+				values[item.id + ':otp'] = '';
+				await load();
+			}
+			error = errorText(cause, 'Verification was not confirmed. Refresh before trying again.');
+			showUnconfirmed();
 		} finally {
 			busy = false;
 		}
 	}
 
 	function documentPath(item: Check) {
-		return `/api/v1/identity/checks/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.id)}/document`;
+		return `${checkPath(item)}/document`;
 	}
 	async function upload(item: Check, file: File | undefined) {
 		if (!file || busy) return;
@@ -108,6 +171,8 @@
 		}
 		busy = true;
 		error = '';
+		message = '';
+		let intent: MutationIntent | null = null;
 		try {
 			const content = await new Promise<string>((resolve, reject) => {
 				const reader = new FileReader();
@@ -115,11 +180,26 @@
 				reader.onerror = () => reject(new Error('The file could not be read.'));
 				reader.readAsDataURL(file);
 			});
-			await adminPost(documentPath(item), { file_name: file.name, content_type: file.type, content_base64: content });
+			// One unconfirmed upload must not block a different file for this check.
+			const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())), (b) =>
+				b.toString(16).padStart(2, '0')
+			).join('');
+			intent = new MutationIntent(`${account.userID}:identity:${item.id}:document:${hash}`, documentPath(item));
+			await intent.run(
+				{ file_name: file.name, content_type: file.type, content_base64: content },
+				(value) => text(record(record(value).document).id),
+				'POST',
+				// A later upload of the same file only replaces the attachment with itself.
+				{ guardedByRecord: true, settledCodes: ['account_unavailable', 'attachment_incomplete'] }
+			);
+			delete unconfirmedUploads[item.id];
 			message = 'Document saved. It must pass its safety check before review.';
 			await load();
 		} catch (cause) {
-			error = publicError(cause, 'Document upload was not confirmed.');
+			if (intent?.unresolved) unconfirmedUploads[item.id] = { file, reference: intent.recoveryReference };
+			else delete unconfirmedUploads[item.id];
+			if (cause instanceof MutationError && cause.outcome === 'rejected' && cause.code) await load();
+			error = errorText(cause, 'Document upload was not confirmed.');
 		} finally {
 			busy = false;
 		}
@@ -175,6 +255,19 @@
 						onchange={(event) => void upload(item, event.currentTarget.files?.[0])}
 					/></label
 				>{/if}
+			{#if unconfirmedUploads[item.id]}<p role="status">
+					The upload of {unconfirmedUploads[item.id].file.name} is unconfirmed. Retry the same file, or refresh the saved
+					checks. <a href="/contact">Contact support</a> with this reference:
+					<code>{unconfirmedUploads[item.id].reference || 'Reference unavailable'}</code>.
+				</p>
+				<button disabled={busy} onclick={() => upload(item, unconfirmedUploads[item.id].file)}
+					>Retry the same upload</button
+				>{/if}
+			{#if unconfirmedReference(item)}<p role="status">
+					The last request is unconfirmed. Retry it with the same details, or refresh the saved checks. Changed details
+					are sent as a new request. <a href="/contact">Contact support</a> with this reference:
+					<code>{unconfirmedReference(item)}</code>.
+				</p>{/if}
 			{#if item.operation}<p>
 					The last request is awaiting confirmation. Phone codes expire after five minutes; you can then request a new
 					code. For a business lookup, support must review the saved request.
@@ -183,7 +276,7 @@
 				{#if review}<form
 						onsubmit={(event) => {
 							event.preventDefault();
-							void act(item, item.state === 'failed' ? 'retry' : (decisions[item.id] ?? 'approve'));
+							void act(item, reviewAction(item));
 						}}
 					>
 						{#if item.state === 'failed'}<p>
@@ -209,11 +302,11 @@
 							current.
 						</p>
 						<button disabled={busy || (Boolean(item.operation) && decisions[item.id] !== 'retry')}
-							>Record decision</button
+							>{actionLabel(item, reviewAction(item), 'Record decision')}</button
 						>
 					</form>
 				{:else if item.state === 'expired'}<button disabled={busy} onclick={() => act(item, 'renew')}
-						>Renew this check</button
+						>{actionLabel(item, 'renew', 'Renew this check')}</button
 					>{:else if item.kind === 'person'}<form
 						onsubmit={(event) => {
 							event.preventDefault();
@@ -231,7 +324,7 @@
 						><label
 							><input type="checkbox" bind:checked={consents[item.id]} required />I authorise Mono to retrieve my
 							NIN-linked identity for Kredit’s account checks.</label
-						><button disabled={busy}>Send verification code</button>
+						><button disabled={busy}>{actionLabel(item, 'phone_start', 'Send verification code')}</button>
 					</form>
 					<form
 						onsubmit={(event) => {
@@ -247,7 +340,7 @@
 								required
 								pattern={'[0-9]{4,8}'}
 							/></label
-						><button disabled={busy}>Verify code</button>
+						><button disabled={busy}>{actionLabel(item, 'phone_verify', 'Verify code')}</button>
 					</form>
 				{:else if item.kind === 'business'}<form
 						onsubmit={(event) => {
@@ -258,7 +351,9 @@
 						<label>CAC registration number<input bind:value={values[item.id]} required maxlength="40" /></label><label
 							><input type="checkbox" bind:checked={consents[item.id]} required />I authorise Kredit to check this
 							business’s registration through Mono.</label
-						><button disabled={busy || Boolean(item.operation)}>Check registration</button>
+						><button disabled={busy || Boolean(item.operation)}
+							>{actionLabel(item, 'business_lookup', 'Check registration')}</button
+						>
 					</form>
 				{:else}<p>
 						Support will review your authority to act for this business. Upload the signed authority document above.
@@ -283,5 +378,8 @@
 	}
 	p {
 		line-height: 1.6;
+	}
+	code {
+		overflow-wrap: anywhere;
 	}
 </style>

@@ -2,9 +2,7 @@ package buyers
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -176,13 +174,15 @@ type invitationRecord struct {
 	targetValue    string
 	tokenHash      string
 	lookupAttempts int
+	lookupWindow   time.Time
 }
 
 type Store struct {
 	imports             map[string]memoryImport
 	acceptMu            sync.Mutex
 	mu                  sync.RWMutex
-	tokenHashKey        []byte
+	keys                buyerKeys
+	keyErr              error
 	identity            identity.IdentityProvider
 	invitations         map[string]*invitationRecord
 	persons             map[string]*Person
@@ -212,7 +212,7 @@ type Service interface {
 	SetInvitationGuard(func(CreateInvitationInput) error)
 	SetAcceptanceGuard(func(AcceptInput) error)
 	CountBusinesses() int
-	CreateInvitation(string, string, CreateInvitationInput) (CreateInvitationResult, error)
+	CreateInvitation(context.Context, string, string, CreateInvitationInput) (CreateInvitationResult, error)
 	Preview(string) (InvitationPreview, error)
 	InvitationTarget(string) (string, string, error)
 	Accept(context.Context, string, string, AcceptInput) (Portal, error)
@@ -264,11 +264,10 @@ func (s *Store) CountBusinesses() int {
 }
 
 func NewStore(tokenHashKey string, provider identity.IdentityProvider) *Store {
-	if tokenHashKey == "" {
-		tokenHashKey = "development-only-change-me"
-	}
+	keys, err := newBuyerKeys(tokenHashKey)
 	return &Store{
-		tokenHashKey:        []byte(tokenHashKey),
+		keys:                keys,
+		keyErr:              err,
 		imports:             make(map[string]memoryImport),
 		identity:            provider,
 		invitations:         make(map[string]*invitationRecord),
@@ -285,11 +284,17 @@ func NewStore(tokenHashKey string, provider identity.IdentityProvider) *Store {
 	}
 }
 
-func (s *Store) CreateInvitation(actorUserID, organizationID string, input CreateInvitationInput) (CreateInvitationResult, error) {
+func (s *Store) CreateInvitation(ctx context.Context, actorUserID, organizationID string, input CreateInvitationInput) (CreateInvitationResult, error) {
 	if actorUserID == "" || organizationID == "" {
 		return CreateInvitationResult{}, errors.New("actor and organization are required")
 	}
 	if err := validateInvitationInput(input); err != nil {
+		return CreateInvitationResult{}, err
+	}
+	if s.keyErr != nil {
+		return CreateInvitationResult{}, s.keyErr
+	}
+	if err := ctx.Err(); err != nil {
 		return CreateInvitationResult{}, err
 	}
 	s.mu.RLock()
@@ -342,19 +347,45 @@ func (s *Store) Preview(rawToken string) (InvitationPreview, error) {
 	if err != nil {
 		return InvitationPreview{}, err
 	}
-	record.lookupAttempts++
-	if record.lookupAttempts > 10 {
-		return InvitationPreview{}, errors.New("invitation lookup rate limit exceeded")
+	if err := s.recordLookupLocked(record); err != nil {
+		return InvitationPreview{}, err
 	}
 	invitation := record.Invitation
 	return InvitationPreview{ID: invitation.ID, OrganizationID: invitation.OrganizationID, TargetType: invitation.TargetType, ProposedLegalName: invitation.ProposedLegalName, ProposedTradingName: invitation.ProposedTradingName, ProposedBusinessType: invitation.ProposedBusinessType, ProposedAddress: invitation.ProposedAddress, ProposedIndustry: invitation.ProposedIndustry, Status: invitation.Status, ExpiresAt: invitation.ExpiresAt}, nil
 }
 
+// An invitation link may be opened this many times in one window. A window,
+// not a lifetime total, because reloading the page or asking for another code
+// is normal and must not lock a customer out for the week the link lasts.
+const (
+	invitationLookupLimit  = 20
+	invitationLookupWindow = 15 * time.Minute
+)
+
+var (
+	ErrLookupLimit         = errors.New("this invitation has been opened too many times; wait a few minutes and try again")
+	ErrBusinessUnavailable = errors.New("this business is suspended, closed or no longer managed by you; contact support before continuing")
+)
+
+func (s *Store) recordLookupLocked(record *invitationRecord) error {
+	if now := s.now(); now.Sub(record.lookupWindow) > invitationLookupWindow {
+		record.lookupWindow, record.lookupAttempts = now, 0
+	}
+	if record.lookupAttempts >= invitationLookupLimit {
+		return ErrLookupLimit
+	}
+	record.lookupAttempts++
+	return nil
+}
+
 func (s *Store) InvitationTarget(rawToken string) (string, string, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	record, err := s.lookupLocked(rawToken)
 	if err != nil {
+		return "", "", err
+	}
+	if err := s.recordLookupLocked(record); err != nil {
 		return "", "", err
 	}
 	if record.Invitation.Status != "pending" {
@@ -587,6 +618,23 @@ func validateInvitationInput(input CreateInvitationInput) error {
 	if strings.TrimSpace(input.LegalName) == "" || strings.TrimSpace(input.BusinessType) == "" || strings.TrimSpace(input.BusinessAddress) == "" || strings.TrimSpace(input.Industry) == "" {
 		return errors.New("buyer legal name, business type, address, and industry are required")
 	}
+	target := normalizeTarget(input.Target)
+	if input.TargetType == "email" && !importEmail.MatchString(target) {
+		return errors.New("enter a valid email address")
+	}
+	if input.TargetType == "phone" && !importPhone.MatchString(target) {
+		return errors.New("enter a Nigerian phone number starting with +234")
+	}
+	switch strings.TrimSpace(input.BusinessType) {
+	case "unregistered_business", "registered_business", "sole_proprietor", "limited_company", "partnership":
+	default:
+		return errors.New("choose a listed business type")
+	}
+	for _, value := range []string{input.Target, input.LegalName, input.TradingName, input.BusinessAddress, input.Industry} {
+		if len(value) > 500 || strings.ContainsRune(value, 0) {
+			return errors.New("customer details must be plain text of at most 500 characters")
+		}
+	}
 	return nil
 }
 
@@ -609,9 +657,7 @@ func defaultValue(value, fallback string) string {
 }
 
 func (s *Store) hashToken(token string) string {
-	mac := hmac.New(sha256.New, s.tokenHashKey)
-	_, _ = mac.Write([]byte(token))
-	return hex.EncodeToString(mac.Sum(nil))
+	return hex.EncodeToString(s.keys.hashToken(token))
 }
 
 func randomToken() (string, error) {

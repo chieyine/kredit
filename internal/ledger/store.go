@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,7 +59,7 @@ type Service interface {
 	PostAdjustment(referenceID string, amount Money, adjustmentType string, effectiveAt time.Time, idempotencyKey string) (Transaction, error)
 	PostFeeWaiver(referenceID string, amount Money, effectiveAt time.Time, idempotencyKey string) (Transaction, error)
 	PostActivation(obligationID string, principal Money, effectiveAt time.Time, idempotencyKey string) (Transaction, error)
-	GetByReference(referenceID string) ([]Transaction, error)
+	GetByReferenceContext(ctx context.Context, organizationID, referenceType, referenceID string) ([]Transaction, error)
 }
 
 type Store struct {
@@ -212,15 +213,23 @@ func sameTransactionIntent(existing, requested Transaction) bool {
 	return true
 }
 
-// GetByReference returns the journal for one reference in chronological order.
+var errJournalScope = errors.New("a business, a record type and a reference are required to read the journal")
+
+// GetByReferenceContext returns the journal for one reference in chronological order.
 // Map iteration is unordered, so the result is sorted before it is returned:
 // VerifyChain and every statement rebuild depend on a stable sequence.
-func (s *Store) GetByReference(referenceID string) ([]Transaction, error) {
+//
+// The development journal holds one process's data and does not record owners,
+// so the business is required but not matched.
+func (s *Store) GetByReferenceContext(_ context.Context, organizationID, referenceType, referenceID string) ([]Transaction, error) {
+	if organizationID == "" || referenceType == "" || referenceID == "" {
+		return nil, errJournalScope
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := make([]Transaction, 0)
 	for _, transaction := range s.transactions {
-		if transaction.ReferenceID == referenceID {
+		if transaction.ReferenceType == referenceType && transaction.ReferenceID == referenceID {
 			result = append(result, cloneTransaction(transaction))
 		}
 	}

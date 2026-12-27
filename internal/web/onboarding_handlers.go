@@ -307,17 +307,21 @@ func (s *Server) updateSupplierSettlement(w http.ResponseWriter, r *http.Request
 	if businessName == "" {
 		businessName = organization.TradingName
 	}
-	result, err := settlement.Register(r.Context(), s.runtime.Database.Raw(), s.config.SettingsEncryptionKey, s.runtime.Settlement, settlement.Input{OrganizationID: orgID, BankCode: in.BankCode, AccountNumber: in.AccountNumber, BusinessName: businessName, Email: user.Email, Phone: user.Phone})
+	// An unregistered trader is paid into their own account. The name is checked
+	// before the provider is asked to create a destination wherever it can be.
+	var acceptName func(string) bool
+	if organization.BusinessType == "unregistered_business" {
+		acceptName = func(name string) bool { return identity.NamesMatch(profile.AuthorizedRepresentativeName, name) }
+	}
+	result, err := settlement.Register(r.Context(), s.runtime.Database.Raw(), s.config.SettingsEncryptionKey, s.runtime.Settlement, settlement.Input{AcceptName: acceptName, OrganizationID: orgID, BankCode: in.BankCode, AccountNumber: in.AccountNumber, BusinessName: businessName, Email: user.Email, Phone: user.Phone})
 	in.AccountNumber = ""
+	if errors.Is(err, settlement.ErrNameMismatch) {
+		writeProblem(w, 422, "owner_bank_mismatch", "Complete your personal identity check and use a bank account in that same full name. A mismatched account cannot receive your sales payments.")
+		return
+	}
 	if err != nil {
 		writeProblem(w, 409, "bank_registration_unconfirmed", "The bank registration is unconfirmed. Contact support before submitting a different account.")
 		return
-	}
-	if organization, exists := s.runtime.Organizations.Get(orgID); exists && organization.BusinessType == "unregistered_business" {
-		if profile.KYBState != "approved" || profile.KYBReasonCode != "owner_identity_approved" || !identity.NamesMatch(profile.AuthorizedRepresentativeName, result.AccountName) {
-			writeProblem(w, 422, "owner_bank_mismatch", "Complete your personal identity check and use a bank account in that same full name. A mismatched account cannot receive your sales payments.")
-			return
-		}
 	}
 	p, sum, err := s.runtime.Onboarding.UpdateSettlement(orgID, user.ID, onboarding.SettlementInput{ExpectedVersion: in.ExpectedVersion, Provider: s.runtime.Settlement.Name(), ProviderReference: result.ProviderReference, BankName: bankName, AccountName: result.AccountName, AccountLast4: result.AccountLast4})
 

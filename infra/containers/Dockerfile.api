@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
-FROM golang:1.26.10-alpine AS build
+FROM golang:1.26.10-alpine@sha256:87c65a688975c0b1d4585d204874c45ca78354670e3a5f11368c5a492303d696 AS build
 WORKDIR /src
 # TARGETARCH is provided automatically by BuildKit so images build correctly
 # on amd64 and arm64 hosts alike.
@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags='-s -w' -o /out/kredit-reconcile ./cmd/reconcile && \
     go build -trimpath -ldflags='-s -w' -o /out/kredit-backup ./cmd/backup-r2
 
-FROM gcr.io/distroless/static-debian12:nonroot AS runtime-base
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime-base
 WORKDIR /app
 COPY --from=build /out/kredit-api /app/kredit-api
 COPY --from=build /out/kredit-worker /app/kredit-worker
@@ -58,7 +58,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags='-s -w' -o /out/kredit-provider-simulator ./cmd/provider-simulator
 
-FROM gcr.io/distroless/static-debian12:nonroot AS simulator
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS simulator
 COPY --from=build-simulator /out/kredit-provider-simulator /app/kredit-provider-simulator
 USER nonroot:nonroot
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/app/kredit-provider-simulator", "-healthcheck"]

@@ -40,10 +40,19 @@ func Register(ctx context.Context, pool *pgxpool.Pool, key string, provider Prov
 			return Destination{}, err
 		}
 
-		if state == "REGISTERED" {
+		if state == "REGISTERED" || state == "MISMATCHED" {
 			var result Destination
 			if json.Unmarshal(raw, &result) != nil || ValidateDestination(in, result) != nil {
 				return Destination{}, ErrUnknown
+			}
+			if err := in.CheckName(result.AccountName); err != nil {
+				return Destination{}, err
+			}
+			// The seller's checked name was corrected and now matches.
+			if state == "MISMATCHED" {
+				if _, err := tx.Exec(ctx, `UPDATE app.settlement_registrations SET state='REGISTERED',updated_at=now() WHERE id=$1 AND state='MISMATCHED'`, in.Reference); err != nil {
+					return Destination{}, ErrUnknown
+				}
 			}
 			return result, tx.Commit(ctx)
 		}
@@ -60,29 +69,57 @@ func Register(ctx context.Context, pool *pgxpool.Pool, key string, provider Prov
 		return Destination{}, ErrUnknown
 	}
 	result, err := provider.CreateDestination(ctx, in)
+	if errors.Is(err, ErrNameMismatch) {
+		// The provider refused before creating anything, so a different account
+		// may be submitted at once.
+		if saveErr := finishRegistration(ctx, pool, in, "READY", nil); saveErr != nil {
+			return Destination{}, saveErr
+		}
+		return Destination{}, err
+	}
 	if err != nil {
 		return Destination{}, ErrUnknown
 	}
 	if err = ValidateDestination(in, result); err != nil {
 		return Destination{}, err
 	}
-	raw, _ := json.Marshal(result)
-	tx, err = pool.Begin(ctx)
+	raw, err := json.Marshal(result)
 	if err != nil {
 		return Destination{}, ErrUnknown
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_organization_id',$1,true)`, in.OrganizationID); err != nil {
-		return Destination{}, ErrUnknown
+	// Some providers only reveal the holder's name after creating the
+	// destination. It is kept as evidence but cannot be used or approved.
+	nameErr := in.CheckName(result.AccountName)
+	state := "REGISTERED"
+	if nameErr != nil {
+		state = "MISMATCHED"
 	}
-	tag, err = tx.Exec(ctx, `UPDATE app.settlement_registrations SET state='REGISTERED',result=$2::jsonb,updated_at=now() WHERE id=$1 AND state='STARTED'`, in.Reference, raw)
-	if err != nil || tag.RowsAffected() != 1 {
-		return Destination{}, ErrUnknown
+	if err := finishRegistration(ctx, pool, in, state, raw); err != nil {
+		return Destination{}, err
 	}
-	if err = tx.Commit(ctx); err != nil {
-		return Destination{}, ErrUnknown
+	if nameErr != nil {
+		return Destination{}, nameErr
 	}
 	return result, nil
+}
+
+func finishRegistration(ctx context.Context, pool *pgxpool.Pool, in Input, state string, result []byte) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return ErrUnknown
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_organization_id',$1,true)`, in.OrganizationID); err != nil {
+		return ErrUnknown
+	}
+	tag, err := tx.Exec(ctx, `UPDATE app.settlement_registrations SET state=$2,result=$3::jsonb,updated_at=now() WHERE id=$1 AND state='STARTED'`, in.Reference, state, result)
+	if err != nil || tag.RowsAffected() != 1 {
+		return ErrUnknown
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return ErrUnknown
+	}
+	return nil
 }
 
 // RegistrationID binds the complete account to its original provider registration.

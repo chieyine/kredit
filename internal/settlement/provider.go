@@ -20,7 +20,23 @@ type Input struct {
 	OrganizationID string `json:"organization_id"`
 	BankCode       string `json:"bank_code"`
 	AccountNumber  string `json:"account_number"`
+	// AcceptName, when set, decides whether the account's registered holder may
+	// receive this seller's money. It is never sent to a provider.
+	AcceptName func(string) bool `json:"-"`
 }
+
+// ErrNameMismatch means the account belongs to somebody else.
+var ErrNameMismatch = errors.New("the bank account is registered in a different name")
+
+// CheckName is called by providers that can read the holder's name before they
+// create a destination, so a mismatched account is never registered with them.
+func (in Input) CheckName(name string) error {
+	if in.AcceptName != nil && !in.AcceptName(name) {
+		return ErrNameMismatch
+	}
+	return nil
+}
+
 type Destination struct {
 	ProviderReference string `json:"provider_reference"`
 	BankCode          string `json:"bank_code"`

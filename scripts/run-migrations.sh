@@ -11,7 +11,8 @@ if [[ ! -d "$migrations_dir" ]]; then
   exit 1
 fi
 
-if [[ -f "$root_dir/scripts/load-env.sh" && -f "$root_dir/.env" ]]; then
+# A stray local .env must not choose the database in a deployed environment.
+if [[ "${APP_ENV:-}" != production && "${APP_ENV:-}" != staging && -f "$root_dir/scripts/load-env.sh" && -f "$root_dir/.env" ]]; then
   source "$root_dir/scripts/load-env.sh"
   load_env_defaults "$root_dir/.env"
 fi

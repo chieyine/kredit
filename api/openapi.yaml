@@ -2,7 +2,13 @@ openapi: 3.1.0
 info:
   title: Kredit API
   version: 0.1.0
-  description: Contract-first API for Kredit production v1.
+  description: >-
+    Contract-first API for Kredit production v1. Every error uses
+    application/problem+json. Money is a whole number of kobo; numbers stay within
+    the range that JavaScript represents exactly, and larger totals are strings.
+  license:
+    name: Proprietary
+    url: https://kredit.ng/legal/terms
 servers:
   - url: /api/v1
 security:
@@ -51,18 +57,25 @@ paths:
                 - shipments
                 - credit_notes
         '400':
+          $ref: '#/components/responses/Problem'
           description: Malformed path or payload
         '401':
+          $ref: '#/components/responses/Problem'
           description: Authentication required
         '403':
+          $ref: '#/components/responses/Problem'
           description: Current authority or CSRF check failed
         '404':
+          $ref: '#/components/responses/Problem'
           description: The resource is not visible to the current actor
         '409':
+          $ref: '#/components/responses/Problem'
           description: Conflicting evidence or a closed operation
         '422':
+          $ref: '#/components/responses/Problem'
           description: Invalid domain input
         '503':
+          $ref: '#/components/responses/Problem'
           description: The operation could not be confirmed; refresh before retrying
   /organizations/{organizationID}/credit-requests/{requestID}/line-items:
     parameters:
@@ -102,18 +115,25 @@ paths:
                 - status
                 - count
         '400':
+          $ref: '#/components/responses/Problem'
           description: Malformed path or payload
         '401':
+          $ref: '#/components/responses/Problem'
           description: Authentication required
         '403':
+          $ref: '#/components/responses/Problem'
           description: Current authority or CSRF check failed
         '404':
+          $ref: '#/components/responses/Problem'
           description: The resource is not visible to the current actor
         '409':
+          $ref: '#/components/responses/Problem'
           description: Conflicting evidence or a closed operation
         '422':
+          $ref: '#/components/responses/Problem'
           description: Invalid domain input
         '503':
+          $ref: '#/components/responses/Problem'
           description: The operation could not be confirmed; refresh before retrying
       requestBody:
         required: true
@@ -183,18 +203,25 @@ paths:
               schema:
                 type: object
         '400':
+          $ref: '#/components/responses/Problem'
           description: Malformed path or payload
         '401':
+          $ref: '#/components/responses/Problem'
           description: Authentication required
         '403':
+          $ref: '#/components/responses/Problem'
           description: Current authority or CSRF check failed
         '404':
+          $ref: '#/components/responses/Problem'
           description: The resource is not visible to the current actor
         '409':
+          $ref: '#/components/responses/Problem'
           description: Conflicting evidence or a closed operation
         '422':
+          $ref: '#/components/responses/Problem'
           description: Invalid domain input
         '503':
+          $ref: '#/components/responses/Problem'
           description: The operation could not be confirmed; refresh before retrying
       requestBody:
         required: true
@@ -261,18 +288,25 @@ paths:
               schema:
                 type: object
         '400':
+          $ref: '#/components/responses/Problem'
           description: Malformed path or payload
         '401':
+          $ref: '#/components/responses/Problem'
           description: Authentication required
         '403':
+          $ref: '#/components/responses/Problem'
           description: Current authority or CSRF check failed
         '404':
+          $ref: '#/components/responses/Problem'
           description: The resource is not visible to the current actor
         '409':
+          $ref: '#/components/responses/Problem'
           description: Conflicting evidence or a closed operation
         '422':
+          $ref: '#/components/responses/Problem'
           description: Invalid domain input
         '503':
+          $ref: '#/components/responses/Problem'
           description: The operation could not be confirmed; refresh before retrying
       requestBody:
         required: true
@@ -325,18 +359,25 @@ paths:
               schema:
                 type: object
         '400':
+          $ref: '#/components/responses/Problem'
           description: Malformed path or payload
         '401':
+          $ref: '#/components/responses/Problem'
           description: Authentication required
         '403':
+          $ref: '#/components/responses/Problem'
           description: Current authority or CSRF check failed
         '404':
+          $ref: '#/components/responses/Problem'
           description: The resource is not visible to the current actor
         '409':
+          $ref: '#/components/responses/Problem'
           description: Conflicting evidence or a closed operation
         '422':
+          $ref: '#/components/responses/Problem'
           description: Invalid domain input
         '503':
+          $ref: '#/components/responses/Problem'
           description: The operation could not be confirmed; refresh before retrying
       requestBody:
         required: true
@@ -403,18 +444,25 @@ paths:
                 - id
                 - status
         '400':
+          $ref: '#/components/responses/Problem'
           description: Malformed path or payload
         '401':
+          $ref: '#/components/responses/Problem'
           description: Authentication required
         '403':
+          $ref: '#/components/responses/Problem'
           description: Current authority or CSRF check failed
         '404':
+          $ref: '#/components/responses/Problem'
           description: The resource is not visible to the current actor
         '409':
+          $ref: '#/components/responses/Problem'
           description: Conflicting evidence or a closed operation
         '422':
+          $ref: '#/components/responses/Problem'
           description: Invalid domain input
         '503':
+          $ref: '#/components/responses/Problem'
           description: The operation could not be confirmed; refresh before retrying
       parameters:
       - $ref: '#/components/parameters/RequiredIdempotencyKey'
@@ -444,18 +492,25 @@ paths:
               schema:
                 type: object
         '400':
+          $ref: '#/components/responses/Problem'
           description: Malformed path or payload
         '401':
+          $ref: '#/components/responses/Problem'
           description: Authentication required
         '403':
+          $ref: '#/components/responses/Problem'
           description: Current authority or CSRF check failed
         '404':
+          $ref: '#/components/responses/Problem'
           description: The resource is not visible to the current actor
         '409':
+          $ref: '#/components/responses/Problem'
           description: Conflicting evidence or a closed operation
         '422':
+          $ref: '#/components/responses/Problem'
           description: Invalid domain input
         '503':
+          $ref: '#/components/responses/Problem'
           description: The operation could not be confirmed; refresh before retrying
       requestBody:
         required: true
@@ -480,6 +535,7 @@ paths:
                       amount_kobo:
                         type: integer
                         format: int64
+                        maximum: 9007199254740991
                       date:
                         type: string
                         format: date-time
@@ -503,11 +559,11 @@ paths:
       responses:
         '200':
           description: Persisted result. Completed rows mean invitations exist, not proof of message delivery or accepted trade.
-        '403': {description: Current authorized business membership required}
-        '404': {description: Import unavailable to this business}
-        '409': {description: Changed file payload or invalid batch transition}
-        '422': {description: Invalid contact roster}
-        '503': {description: Database or confirmed result unavailable; recover saved progress before retry}
+        '403': {$ref: '#/components/responses/Problem', description: Current authorized business membership required}
+        '404': {$ref: '#/components/responses/Problem', description: Import unavailable to this business}
+        '409': {$ref: '#/components/responses/Problem', description: Changed file payload or invalid batch transition}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid contact roster}
+        '503': {$ref: '#/components/responses/Problem', description: Database or confirmed result unavailable; recover saved progress before retry}
     post:
       operationId: saveDistributorImport
       summary: Validate and save an encrypted distributor roster
@@ -529,11 +585,11 @@ paths:
       responses:
         '201':
           description: Persisted result. Completed rows mean invitations exist, not proof of message delivery or accepted trade.
-        '403': {description: Current authorized business membership required}
-        '404': {description: Import unavailable to this business}
-        '409': {description: Changed file payload or invalid batch transition}
-        '422': {description: Invalid contact roster}
-        '503': {description: Database or confirmed result unavailable; recover saved progress before retry}
+        '403': {$ref: '#/components/responses/Problem', description: Current authorized business membership required}
+        '404': {$ref: '#/components/responses/Problem', description: Import unavailable to this business}
+        '409': {$ref: '#/components/responses/Problem', description: Changed file payload or invalid batch transition}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid contact roster}
+        '503': {$ref: '#/components/responses/Problem', description: Database or confirmed result unavailable; recover saved progress before retry}
   /organizations/{organizationID}/distributor-imports/{batchID}:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -545,11 +601,11 @@ paths:
       responses:
         '200':
           description: Persisted result. Completed rows mean invitations exist, not proof of message delivery or accepted trade.
-        '403': {description: Current authorized business membership required}
-        '404': {description: Import unavailable to this business}
-        '409': {description: Changed file payload or invalid batch transition}
-        '422': {description: Invalid contact roster}
-        '503': {description: Database or confirmed result unavailable; recover saved progress before retry}
+        '403': {$ref: '#/components/responses/Problem', description: Current authorized business membership required}
+        '404': {$ref: '#/components/responses/Problem', description: Import unavailable to this business}
+        '409': {$ref: '#/components/responses/Problem', description: Changed file payload or invalid batch transition}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid contact roster}
+        '503': {$ref: '#/components/responses/Problem', description: Database or confirmed result unavailable; recover saved progress before retry}
     post:
       operationId: transitionDistributorImport
       summary: Approve or cancel remaining invitations
@@ -566,11 +622,11 @@ paths:
       responses:
         '200':
           description: Persisted result. Completed rows mean invitations exist, not proof of message delivery or accepted trade.
-        '403': {description: Current authorized business membership required}
-        '404': {description: Import unavailable to this business}
-        '409': {description: Changed file payload or invalid batch transition}
-        '422': {description: Invalid contact roster}
-        '503': {description: Database or confirmed result unavailable; recover saved progress before retry}
+        '403': {$ref: '#/components/responses/Problem', description: Current authorized business membership required}
+        '404': {$ref: '#/components/responses/Problem', description: Import unavailable to this business}
+        '409': {$ref: '#/components/responses/Problem', description: Changed file payload or invalid batch transition}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid contact roster}
+        '503': {$ref: '#/components/responses/Problem', description: Database or confirmed result unavailable; recover saved progress before retry}
   /organizations/{organizationID}/distributor-imports/{batchID}/rows/{rowNumber}:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -583,11 +639,11 @@ paths:
       responses:
         '202':
           description: Persisted result. Completed rows mean invitations exist, not proof of message delivery or accepted trade.
-        '403': {description: Current authorized business membership required}
-        '404': {description: Import unavailable to this business}
-        '409': {description: Changed file payload or invalid batch transition}
-        '422': {description: Invalid contact roster}
-        '503': {description: Database or confirmed result unavailable; recover saved progress before retry}
+        '403': {$ref: '#/components/responses/Problem', description: Current authorized business membership required}
+        '404': {$ref: '#/components/responses/Problem', description: Import unavailable to this business}
+        '409': {$ref: '#/components/responses/Problem', description: Changed file payload or invalid batch transition}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid contact roster}
+        '503': {$ref: '#/components/responses/Problem', description: Database or confirmed result unavailable; recover saved progress before retry}
   /buyer/businesses:
     get:
       operationId: listPurchasingBusinesses
@@ -604,7 +660,8 @@ paths:
                   businesses:
                     type: array
                     items: {$ref: '#/components/schemas/BuyerBusiness'}
-        '503': {description: Business profiles could not be read}
+        '503': {$ref: '#/components/responses/Problem', description: Business profiles could not be read}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/distributor-invitations:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -635,7 +692,7 @@ paths:
                         business_id: {type: string}
                         trades: {type: integer, minimum: 0}
                         zero_balance_obligations: {type: integer, minimum: 0}
-        '403': {description: Current business membership required}
+        '403': {$ref: '#/components/responses/Problem', description: Current business membership required}
   /buyer/bank-authorization/{reference}:
     parameters:
       - {name: reference, in: path, required: true, schema: {type: string}}
@@ -644,8 +701,8 @@ paths:
       summary: Read the original provider's enrollment instructions for an owned mandate
       responses:
         '200': {description: "Enrollment, mandate and supported bank choices"}
-        '404': {description: Bank permission not visible to this buyer}
-        '409': {description: Provider response unconfirmed}
+        '404': {$ref: '#/components/responses/Problem', description: Bank permission not visible to this buyer}
+        '409': {$ref: '#/components/responses/Problem', description: Provider response unconfirmed}
     post:
       operationId: completeBuyerBankEnrollment
       summary: Submit bank details and explicit consent to the original provider
@@ -668,7 +725,7 @@ paths:
                 consent: {type: boolean, const: true}
       responses:
         '200': {description: Enrollment state returned; submission does not establish approval}
-        '409': {description: "Permission closed, submissions paused or response unconfirmed"}
+        '409': {$ref: '#/components/responses/Problem', description: "Permission closed, submissions paused or response unconfirmed"}
   /buyer/mandates/{mandateID}/refresh:
     parameters:
       - {name: mandateID, in: path, required: true, schema: {type: string}}
@@ -679,7 +736,7 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '200': {description: Current bank permission status}
-        '409': {description: Bank response could not be confirmed}
+        '409': {$ref: '#/components/responses/Problem', description: Bank response could not be confirmed}
   /webhooks/paystack/{account}:
     parameters:
       - {name: account, in: path, required: true, schema: {type: string}}
@@ -690,8 +747,8 @@ paths:
       description: Requires a valid x-paystack-signature; session authentication is not used.
       responses:
         '200': {description: Event accepted or ignored as unsupported}
-        '401': {description: Invalid provider signature}
-        '503': {description: Account unavailable or event could not be saved}
+        '401': {$ref: '#/components/responses/Problem', description: Invalid provider signature}
+        '503': {$ref: '#/components/responses/Problem', description: Account unavailable or event could not be saved}
   /webhooks/bank/{account}:
     parameters:
       - {name: account, in: path, required: true, schema: {type: string}}
@@ -702,8 +759,8 @@ paths:
       description: Requires the configured provider's signature validation; session authentication is not used.
       responses:
         '200': {description: Event accepted or ignored as unsupported}
-        '401': {description: Invalid provider signature}
-        '503': {description: Account unavailable or event could not be saved}
+        '401': {$ref: '#/components/responses/Problem', description: Invalid provider signature}
+        '503': {$ref: '#/components/responses/Problem', description: Account unavailable or event could not be saved}
   /dsa/code/{code}:
     get:
       operationId: lookupDSACode
@@ -713,7 +770,7 @@ paths:
         - {name: code, in: path, required: true, schema: {type: string, maxLength: 40}}
       responses:
         '200': {description: Active agent code and display name only}
-        '404': {description: Referral code unavailable}
+        '404': {$ref: '#/components/responses/Problem', description: Referral code unavailable}
   /organizations/{organizationID}/dsa:
     post:
       operationId: confirmDSAReferral
@@ -734,8 +791,8 @@ paths:
                 consent: {type: boolean, const: true}
       responses:
         '200': {description: Attribution saved or identical confirmation replayed}
-        '403': {description: Authentication or current MFA required}
-        '409': {description: "Ineligible, duplicate or conflicting attribution"}
+        '403': {$ref: '#/components/responses/Problem', description: Authentication or current MFA required}
+        '409': {$ref: '#/components/responses/Problem', description: "Ineligible, duplicate or conflicting attribution"}
   /dsa:
     get:
       operationId: readDSA
@@ -752,7 +809,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/DSAOverview'}
-        '403': {description: Current authority required}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required}
     post:
       operationId: changeDSA
       summary: Own referral profile and rewards
@@ -767,8 +824,8 @@ paths:
               $ref: '#/components/schemas/DSAAction'
       responses:
         '200': {description: "Saved result, or prepared payout ID"}
-        '403': {description: Current authority or recent MFA required}
-        '409': {description: "Invalid state, version, reward eligibility or evidence"}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or recent MFA required}
+        '409': {$ref: '#/components/responses/Problem', description: "Invalid state, version, reward eligibility or evidence"}
   /ops/dsa:
     get:
       operationId: readOpsDSA
@@ -785,7 +842,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/DSAOverview'}
-        '403': {description: Current authority required}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required}
     post:
       operationId: changeOpsDSA
       summary: Super Admin referral actions
@@ -800,8 +857,8 @@ paths:
               $ref: '#/components/schemas/DSAAction'
       responses:
         '200': {description: "Saved result, or prepared payout ID"}
-        '403': {description: Current authority or recent MFA required}
-        '409': {description: "Invalid state, version, reward eligibility or evidence"}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or recent MFA required}
+        '409': {$ref: '#/components/responses/Problem', description: "Invalid state, version, reward eligibility or evidence"}
   /organizations/{organizationID}/fee-authorizations:
     parameters:
       - name: organizationID
@@ -814,9 +871,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
     post:
       operationId: changeSupplierFeeAuthorization
       summary: Start, authorize, pause or request resumption of fee bank permission
@@ -832,9 +889,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /organizations/{organizationID}/fee-operations:
     parameters:
       - name: organizationID
@@ -847,9 +904,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /ops/fee-authorizations/{organizationID}:
     parameters:
       - name: organizationID
@@ -862,9 +919,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
     post:
       operationId: changeAdminFeeAuthorization
       summary: Review fee permission evidence
@@ -880,9 +937,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /ops/fee-operations/{organizationID}:
     parameters:
       - name: organizationID
@@ -895,9 +952,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
     post:
       operationId: recordFeeBankOperation
       summary: Record verified fee bank movements or review a saved debit
@@ -913,9 +970,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /identity/checks:
     get:
       operationId: listNativeIdentityChecks
@@ -923,9 +980,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /identity/checks/{provider}/{caseID}:
     parameters:
       - name: provider
@@ -951,9 +1008,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /identity/checks/{provider}/{caseID}/document:
     parameters:
       - name: provider
@@ -970,9 +1027,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
     post:
       operationId: attachNativeIdentityDocument
       summary: Upload up to 2 MB of private identity evidence for scanning
@@ -988,9 +1045,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /ops/seller-settlements:
     get:
       operationId: listAdminSellerSettlements
@@ -998,9 +1055,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /organizations/{organizationID}/seller-settlements:
     parameters:
       - name: organizationID
@@ -1013,9 +1070,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /ops/seller-settlements/{organizationID}/{attemptID}:
     parameters:
       - name: organizationID
@@ -1041,9 +1098,9 @@ paths:
       responses:
         '200': {description: Saved result or scoped records}
         '202': {description: Evidence saved and awaiting its safety check}
-        '403': {description: Current authority or security verification required}
-        '409': {description: Saved state or provider evidence requires review}
-        '503': {description: Service unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority or security verification required}
+        '409': {$ref: '#/components/responses/Problem', description: Saved state or provider evidence requires review}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable}
   /organizations/{organizationID}/fee-invoices:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1052,16 +1109,24 @@ paths:
       summary: Read the latest 100 itemised platform fee bills
       description: Requires financial-read permission for the business. Credits, received funds, completed refunds and remaining balances are separate amounts in NGN kobo.
       responses:
-        '200': {description: Invoices with immutable line amounts and current credits and receipts}
-        '403': {description: Business financial access required}
-        '503': {description: Billing records unavailable}
+        '200':
+          description: Invoices with immutable line amounts and current credits and receipts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invoices]
+                properties:
+                  invoices: {type: [array, 'null'], items: {$ref: '#/components/schemas/FeeInvoice'}}
+        '403': {$ref: '#/components/responses/Problem', description: Business financial access required}
+        '503': {$ref: '#/components/responses/Problem', description: Billing records unavailable}
   /ops/billing-review:
     get:
       operationId: listInvoiceBillingReviews
       summary: Super-admin queue of requested arrangements and recently issued bills
       responses:
         '200': {description: Pending businesses and latest invoice identifiers}
-        '403': {description: Platform owner required}
+        '403': {$ref: '#/components/responses/Problem', description: Platform owner required}
   /ops/billing-review/{organizationID}:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1085,8 +1150,8 @@ paths:
                 payment_instructions: {type: string, minLength: 20, maxLength: 2000}
       responses:
         '200': {description: Profile and readiness updated with approval and notification evidence}
-        '403': {description: Owner authority or recent MFA required}
-        '409': {description: Arrangement changed or is not an invoice arrangement}
+        '403': {$ref: '#/components/responses/Problem', description: Owner authority or recent MFA required}
+        '409': {$ref: '#/components/responses/Problem', description: Arrangement changed or is not an invoice arrangement}
   /ops/fee-invoices/{organizationID}:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1095,7 +1160,7 @@ paths:
       summary: Super-admin view of the business fee bills
       responses:
         '200': {description: Latest 100 bills including lines and balances}
-        '403': {description: Platform owner required}
+        '403': {$ref: '#/components/responses/Problem', description: Platform owner required}
   /ops/fee-invoices/{organizationID}/{invoiceID}/receipts:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1117,13 +1182,13 @@ paths:
               properties:
                 direction: {type: string, enum: [received, refunded], default: received}
                 bank_reference: {type: string, minLength: 3, maxLength: 200}
-                amount_kobo: {type: integer, format: int64, minimum: 1}
+                amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
                 received_at: {type: string, format: date-time}
                 evidence: {type: string, minLength: 20, maxLength: 2000}
       responses:
         '200': {description: "Current invoice after atomic bank record, ledger and audit commit"}
-        '403': {description: Owner authority or recent MFA required}
-        '409': {description: "Invalid or duplicate bank evidence, or amount exceeds balance"}
+        '403': {$ref: '#/components/responses/Problem', description: Owner authority or recent MFA required}
+        '409': {$ref: '#/components/responses/Problem', description: "Invalid or duplicate bank evidence, or amount exceeds balance"}
   /ops/setup:
     get:
       operationId: ownerLaunchSetup
@@ -1131,15 +1196,15 @@ paths:
       description: Requires platform owner access and recent MFA. Applied configuration is not proof of provider approval or successful live operation.
       responses:
         '200': {description: "Tasks, saved versions, process heartbeats and configuration gates"}
-        '403': {description: Super-admin access or recent MFA required}
-        '503': {description: Saved configuration or service status unavailable}
+        '403': {$ref: '#/components/responses/Problem', description: Super-admin access or recent MFA required}
+        '503': {$ref: '#/components/responses/Problem', description: Saved configuration or service status unavailable}
   /ops/message-submissions:
     get:
       operationId: listUncertainMessageSubmissions
       summary: List native message sends held after uncertain results
       responses:
         '200': {description: "Up to 100 held submissions, without message contents or recipients"}
-        '403': {description: Provider operations permission required}
+        '403': {$ref: '#/components/responses/Problem', description: Provider operations permission required}
   /ops/message-submissions/{submissionID}/resolve:
     parameters:
       - {name: submissionID, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{64}$'}}
@@ -1162,7 +1227,7 @@ paths:
                 reason: {type: string, minLength: 8, maxLength: 2000}
       responses:
         '200': {description: Resolution recorded and delivery remains unconfirmed}
-        '409': {description: Send still active or record changed}
+        '409': {$ref: '#/components/responses/Problem', description: Send still active or record changed}
   /organizations/{organizationID}/onboarding/settlement/banks:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1171,14 +1236,15 @@ paths:
       summary: Read banks from the configured registration provider
       responses:
         '200': {description: Bank codes and names}
-        '503': {description: Provider or bank list unavailable}
+        '503': {$ref: '#/components/responses/Problem', description: Provider or bank list unavailable}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/settlement-review:
     get:
       operationId: listSettlementOwnershipReviews
       summary: Super-admin review of registered destinations and interrupted registrations
       responses:
         '200': {description: Masked destinations and held registrations}
-        '403': {description: Platform owner required}
+        '403': {$ref: '#/components/responses/Problem', description: Platform owner required}
   /ops/settlement-review/{organizationID}:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1202,7 +1268,7 @@ paths:
                 reason: {type: string, minLength: 20, maxLength: 2000}
       responses:
         '200': {description: Versioned ownership decision recorded}
-        '409': {description: Profile changed or provider evidence missing}
+        '409': {$ref: '#/components/responses/Problem', description: Profile changed or provider evidence missing}
   /ops/settlement-registrations/{organizationID}/{registrationID}/retry:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1224,7 +1290,7 @@ paths:
                 reason: {type: string, minLength: 20, maxLength: 2000}
       responses:
         '200': {description: Retry permission recorded in the audit trail}
-        '409': {description: Registration active or already resolved}
+        '409': {$ref: '#/components/responses/Problem', description: Registration active or already resolved}
   /webhooks/meta:
     get:
       security: []
@@ -1232,7 +1298,7 @@ paths:
       summary: Meta subscription challenge using the configured verification token
       responses:
         '200': {description: Plain-text challenge}
-        '403': {description: Verification token did not match}
+        '403': {$ref: '#/components/responses/Problem', description: Verification token did not match}
     post:
       security: []
       operationId: receiveMetaWebhook
@@ -1240,15 +1306,15 @@ paths:
       description: X-Hub-Signature-256 authenticates the raw body. Delivery statuses must match the original encrypted route, phone account and recipient. Inbound replies do not execute financial commands.
       responses:
         '200': {description: Authenticated event handled}
-        '403': {description: Signature invalid}
-        '503': {description: Evidence cannot yet be linked or processing unavailable; retry required}
+        '403': {$ref: '#/components/responses/Problem', description: Signature invalid}
+        '503': {$ref: '#/components/responses/Problem', description: Evidence cannot yet be linked or processing unavailable; retry required}
   /ops/mandate-authorizations:
     get:
       operationId: listMandateAuthorizationAttempts
       summary: List interrupted provider requests for authorized operators
       responses:
         '200': {description: Saved attempt identifiers and original subject references}
-        '403': {description: Provider operations permission required}
+        '403': {$ref: '#/components/responses/Problem', description: Provider operations permission required}
   /ops/mandate-authorizations/{attemptID}:
     parameters:
       - name: attemptID
@@ -1274,14 +1340,14 @@ paths:
                 reason: {type: string, minLength: 20, maxLength: 2000}
       responses:
         '200': {description: Resolution saved}
-        '409': {description: Original request still running or provider evidence unconfirmed}
+        '409': {$ref: '#/components/responses/Problem', description: Original request still running or provider evidence unconfirmed}
   /ops/verification-requests:
     get:
       operationId: listBuyerVerificationAttempts
       summary: List interrupted provider requests for authorized operators
       responses:
         '200': {description: Saved attempt identifiers and original subject references}
-        '403': {description: Provider operations permission required}
+        '403': {$ref: '#/components/responses/Problem', description: Provider operations permission required}
   /ops/verification-requests/{attemptID}:
     parameters:
       - name: attemptID
@@ -1307,7 +1373,7 @@ paths:
                 reason: {type: string, minLength: 20, maxLength: 2000}
       responses:
         '200': {description: Resolution saved}
-        '409': {description: Original request still running or provider evidence unconfirmed}
+        '409': {$ref: '#/components/responses/Problem', description: Original request still running or provider evidence unconfirmed}
   /buyer/me/verification/refresh:
     parameters:
       - name: business_id
@@ -1320,7 +1386,8 @@ paths:
       description: Authenticated account and CSRF required. Pending verification does not permit accepting a sale.
       responses:
         '200': {description: Current buyer portal and verification status}
-        '503': {description: Details remain saved; verification is pending or needs provider review}
+        '503': {$ref: '#/components/responses/Problem', description: Details remain saved; verification is pending or needs provider review}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/invoice:
     parameters:
       - name: requestID
@@ -1332,8 +1399,8 @@ paths:
       summary: Open the clean invoice attached to this buyer's sent sale
       responses:
         '200': {description: Audited signed download URL valid for five minutes}
-        '404': {description: Sale or matching invoice not found}
-        '409': {description: File has not passed its safety scan}
+        '404': {$ref: '#/components/responses/Problem', description: Sale or matching invoice not found}
+        '409': {$ref: '#/components/responses/Problem', description: File has not passed its safety scan}
   /buyer/disputes/{disputeID}/documents:
     parameters:
       - name: disputeID
@@ -1359,7 +1426,7 @@ paths:
                 content_base64: {type: string, contentEncoding: base64}
       responses:
         '202': {description: Saved document and current scan state}
-        '422': {description: Invalid file}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid file}
   /buyer/disputes/{disputeID}/documents/{documentID}:
     parameters:
       - name: disputeID
@@ -1376,8 +1443,8 @@ paths:
       description: Unsubmitted scan status is visible only to its uploader. Downloads require a clean file attached to the dispute and are audited.
       responses:
         '200': {description: Document metadata or signed download URL valid for five minutes}
-        '404': {description: File is outside this dispute or not visible to this actor}
-        '409': {description: Evidence attachment or clean scan required}
+        '404': {$ref: '#/components/responses/Problem', description: File is outside this dispute or not visible to this actor}
+        '409': {$ref: '#/components/responses/Problem', description: Evidence attachment or clean scan required}
   /buyer/disputes/{disputeID}/documents/{documentID}/download:
     parameters:
       - name: disputeID
@@ -1394,8 +1461,8 @@ paths:
       description: Unsubmitted scan status is visible only to its uploader. Downloads require a clean file attached to the dispute and are audited.
       responses:
         '200': {description: Document metadata or signed download URL valid for five minutes}
-        '404': {description: File is outside this dispute or not visible to this actor}
-        '409': {description: Evidence attachment or clean scan required}
+        '404': {$ref: '#/components/responses/Problem', description: File is outside this dispute or not visible to this actor}
+        '409': {$ref: '#/components/responses/Problem', description: Evidence attachment or clean scan required}
   /organizations/{organizationID}/disputes/{disputeID}/documents:
     parameters:
       - name: disputeID
@@ -1425,7 +1492,7 @@ paths:
                 content_base64: {type: string, contentEncoding: base64}
       responses:
         '202': {description: Saved document and current scan state}
-        '422': {description: Invalid file}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid file}
   /organizations/{organizationID}/disputes/{disputeID}/documents/{documentID}:
     parameters:
       - name: disputeID
@@ -1446,8 +1513,8 @@ paths:
       description: Unsubmitted scan status is visible only to its uploader. Downloads require a clean file attached to the dispute and are audited.
       responses:
         '200': {description: Document metadata or signed download URL valid for five minutes}
-        '404': {description: File is outside this dispute or not visible to this actor}
-        '409': {description: Evidence attachment or clean scan required}
+        '404': {$ref: '#/components/responses/Problem', description: File is outside this dispute or not visible to this actor}
+        '409': {$ref: '#/components/responses/Problem', description: Evidence attachment or clean scan required}
   /organizations/{organizationID}/disputes/{disputeID}/documents/{documentID}/download:
     parameters:
       - name: disputeID
@@ -1468,8 +1535,8 @@ paths:
       description: Unsubmitted scan status is visible only to its uploader. Downloads require a clean file attached to the dispute and are audited.
       responses:
         '200': {description: Document metadata or signed download URL valid for five minutes}
-        '404': {description: File is outside this dispute or not visible to this actor}
-        '409': {description: Evidence attachment or clean scan required}
+        '404': {$ref: '#/components/responses/Problem', description: File is outside this dispute or not visible to this actor}
+        '409': {$ref: '#/components/responses/Problem', description: Evidence attachment or clean scan required}
   /ops/disputes/{disputeID}/documents/{documentID}:
     parameters:
       - name: disputeID
@@ -1486,8 +1553,8 @@ paths:
       description: Unsubmitted scan status is visible only to its uploader. Downloads require a clean file attached to the dispute and are audited.
       responses:
         '200': {description: Document metadata or signed download URL valid for five minutes}
-        '404': {description: File is outside this dispute or not visible to this actor}
-        '409': {description: Evidence attachment or clean scan required}
+        '404': {$ref: '#/components/responses/Problem', description: File is outside this dispute or not visible to this actor}
+        '409': {$ref: '#/components/responses/Problem', description: Evidence attachment or clean scan required}
   /ops/disputes/{disputeID}/documents/{documentID}/download:
     parameters:
       - name: disputeID
@@ -1504,8 +1571,8 @@ paths:
       description: Unsubmitted scan status is visible only to its uploader. Downloads require a clean file attached to the dispute and are audited.
       responses:
         '200': {description: Document metadata or signed download URL valid for five minutes}
-        '404': {description: File is outside this dispute or not visible to this actor}
-        '409': {description: Evidence attachment or clean scan required}
+        '404': {$ref: '#/components/responses/Problem', description: File is outside this dispute or not visible to this actor}
+        '409': {$ref: '#/components/responses/Problem', description: Evidence attachment or clean scan required}
   /ops/customer-registrations:
     get:
       operationId: listCustomerRegistrations
@@ -1514,6 +1581,7 @@ paths:
         '200':
           description: Pending attempt identifiers, business identifiers and creation timestamps; no identity numbers
         '403':
+          $ref: '#/components/responses/Problem'
           description: Provider operations permission and elevated identity required
   /ops/customer-registrations/{attemptID}:
     post:
@@ -1540,8 +1608,10 @@ paths:
         '200':
           description: Resolution saved; linking requires provider identity to match original intent
         '409':
+          $ref: '#/components/responses/Problem'
           description: Attempt still running, identity mismatch, ownership change or conflicting resolution
         '503':
+          $ref: '#/components/responses/Problem'
           description: Provider lookup or durable completion unavailable; preserve the original attempt
   /website-guides:
     get:
@@ -1560,7 +1630,8 @@ paths:
                   publications:
                     type: object
                     additionalProperties: { $ref: '#/components/schemas/WebsitePublication' }
-        '503': { description: Publication store unavailable }
+        '503': {$ref: '#/components/responses/Problem', description: Publication store unavailable}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /website/{page}:
     parameters:
       - { name: page, in: path, required: true, schema: { type: string, pattern: "^(home|faq|pricing|terms|privacy|complaints|contact|guide-[a-z0-9-]+)$" } }
@@ -1581,8 +1652,8 @@ paths:
                     oneOf:
                       - { $ref: '#/components/schemas/WebsitePublication' }
                       - { type: 'null' }
-        '404': { description: Unsupported page }
-        '503': { description: Publication store unavailable }
+        '404': {$ref: '#/components/responses/Problem', description: Unsupported page}
+        '503': {$ref: '#/components/responses/Problem', description: Publication store unavailable}
   /ops/website/{page}:
     parameters:
       - { name: page, in: path, required: true, schema: { type: string, pattern: "^(home|faq|pricing|terms|privacy|complaints|contact|guide-[a-z0-9-]+)$" } }
@@ -1595,10 +1666,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WebsiteEditorRecord' }
-        '401': { description: Sign-in required }
-        '403': { description: Owner role and fresh MFA required }
-        '404': { description: Unsupported page }
-        '503': { description: Editor unavailable }
+        '401': {$ref: '#/components/responses/Problem', description: Sign-in required}
+        '403': {$ref: '#/components/responses/Problem', description: Owner role and fresh MFA required}
+        '404': {$ref: '#/components/responses/Problem', description: Unsupported page}
+        '503': {$ref: '#/components/responses/Problem', description: Editor unavailable}
     post:
       operationId: changeWebsiteCopy
       summary: Save a draft, publish reviewed copy or restore the current publication as a draft
@@ -1624,13 +1695,13 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WebsiteEditorRecord' }
-        '400': { description: Invalid action or edit version }
-        '401': { description: Sign-in required }
-        '403': { description: "Owner role, fresh MFA and CSRF required" }
-        '404': { description: Unsupported page }
-        '409': { description: Saved copy changed or publishing unsaved content }
-        '422': { description: Invalid copy or missing saved publication }
-        '503': { description: Editor unavailable }
+        '400': {$ref: '#/components/responses/Problem', description: Invalid action or edit version}
+        '401': {$ref: '#/components/responses/Problem', description: Sign-in required}
+        '403': {$ref: '#/components/responses/Problem', description: "Owner role, fresh MFA and CSRF required"}
+        '404': {$ref: '#/components/responses/Problem', description: Unsupported page}
+        '409': {$ref: '#/components/responses/Problem', description: Saved copy changed or publishing unsaved content}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid copy or missing saved publication}
+        '503': {$ref: '#/components/responses/Problem', description: Editor unavailable}
   /organizations/{organizationID}/credit-terms/preview:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -1671,11 +1742,11 @@ paths:
                   timezone: {type: string, const: Africa/Lagos}
                   cutoff: {type: string, const: '23:59'}
                   timing_mode: {type: string, enum: [lagos_end_of_day, lagos_explicit]}
-        '400': {description: Invalid input.}
-        '401': {description: Sign-in required.}
-        '403': {description: Organization access or CSRF check failed.}
-        '422': {description: Invalid date or grace period.}
-        '503': {description: Service unavailable.}
+        '400': {$ref: '#/components/responses/Problem', description: Invalid input.}
+        '401': {$ref: '#/components/responses/Problem', description: Sign-in required.}
+        '403': {$ref: '#/components/responses/Problem', description: Organization access or CSRF check failed.}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid date or grace period.}
+        '503': {$ref: '#/components/responses/Problem', description: Service unavailable.}
   /platform/capabilities:
     get:
       security: []
@@ -1687,8 +1758,8 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '400': { description: "Invalid request" }
-        '503': { description: "Service unavailable" }
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid request"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/capabilities:
     get:
       operationId: adminCapabilities
@@ -1699,9 +1770,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/platform-settings:
     get:
       operationId: getPlatformSettings
@@ -1714,9 +1785,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '401': { description: "Sign-in required" }
-        '403': { description: "Platform owner role required" }
-        '503': { description: "Service unavailable" }
+        '401': {$ref: '#/components/responses/Problem', description: "Sign-in required"}
+        '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
     post:
       operationId: updatePlatformSetting
       summary: Propose or apply an updated platform setting
@@ -1731,11 +1802,11 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '409': { description: "Setting changed since it was reviewed" }
-        '400': { description: "Invalid setting key, type, or value" }
-        '401': { description: "Sign-in required" }
-        '403': { description: "Platform owner role required" }
-        '503': { description: "Service unavailable" }
+        '409': {$ref: '#/components/responses/Problem', description: "Setting changed since it was reviewed"}
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid setting key, type, or value"}
+        '401': {$ref: '#/components/responses/Problem', description: "Sign-in required"}
+        '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/platform-settings/history:
     get:
       operationId: getPlatformSettingsHistory
@@ -1748,9 +1819,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '401': { description: "Sign-in required" }
-        '403': { description: "Platform owner role required" }
-        '503': { description: "Service unavailable" }
+        '401': {$ref: '#/components/responses/Problem', description: "Sign-in required"}
+        '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/governance:
     get:
       operationId: getPlatformGovernance
@@ -1761,9 +1832,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '401': { description: "Sign-in required" }
-        '403': { description: "Platform owner role required" }
-        '503': { description: "Service unavailable" }
+        '401': {$ref: '#/components/responses/Problem', description: "Sign-in required"}
+        '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
     post:
       operationId: setPlatformGovernance
       summary: Transition platform governance mode
@@ -1778,10 +1849,10 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '400': { description: "Invalid governance transition or reason" }
-        '401': { description: "Sign-in required" }
-        '403': { description: "Platform owner role required" }
-        '503': { description: "Service unavailable" }
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid governance transition or reason"}
+        '401': {$ref: '#/components/responses/Problem', description: "Sign-in required"}
+        '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/solo-owner/approve:
     post:
       operationId: soloOwnerSelfApprove
@@ -1797,10 +1868,10 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '400': { description: "Invalid proposal target or decision" }
-        '401': { description: "Sign-in required" }
-        '403': { description: "Solo-owner mode and platform owner role required" }
-        '503': { description: "Service unavailable" }
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid proposal target or decision"}
+        '401': {$ref: '#/components/responses/Problem', description: "Sign-in required"}
+        '403': {$ref: '#/components/responses/Problem', description: "Solo-owner mode and platform owner role required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/ownership/transfer:
     post:
       operationId: transferPlatformOwnership
@@ -1816,10 +1887,10 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '400': { description: "Invalid target user, reason, or confirmation" }
-        '401': { description: "Sign-in required" }
-        '403': { description: "Platform owner role required" }
-        '503': { description: "Service unavailable" }
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid target user, reason, or confirmation"}
+        '401': {$ref: '#/components/responses/Problem', description: "Sign-in required"}
+        '403': {$ref: '#/components/responses/Problem', description: "Platform owner role required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Service unavailable"}
   /ops/approval-inbox:
     get:
       operationId: adminApprovalInbox
@@ -1833,9 +1904,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/review-assignments:
     post:
       parameters:
@@ -1855,9 +1926,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/admin-changes:
     get:
       operationId: listAdminChanges
@@ -1871,9 +1942,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
     post:
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
@@ -1892,9 +1963,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/admin-changes/{changeID}/decision:
     post:
       operationId: decideAdminChange
@@ -1915,9 +1986,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/change-context:
     get:
       operationId: adminChangeContext
@@ -1930,9 +2001,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/change-history:
     get:
       operationId: adminChangeHistory
@@ -1948,9 +2019,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/business-policies/preview:
     post:
       operationId: previewBusinessPolicy
@@ -1968,9 +2039,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/attention:
     get:
       operationId: adminAttention
@@ -1981,9 +2052,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /ops/attention/details:
     get:
       operationId: adminAttentionDetails
@@ -1994,9 +2065,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /buyer/amendments:
     get:
       operationId: buyerScheduleAmendments
@@ -2011,9 +2082,9 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
   /buyer/amendments/{changeID}/decision:
     post:
       operationId: decideBuyerAmendment
@@ -2034,9 +2105,18 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        '403': { description: "Role, buyer identity, or recent verification required" }
-        '409': { description: "Stale, expired, conflicted, or invalid proposal" }
-        '503': { description: "Persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Role, buyer identity, or recent verification required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale, expired, conflicted, or invalid proposal"}
+        '503': {$ref: '#/components/responses/Problem', description: "Persistence unavailable"}
+  /health:
+    get:
+      security: []
+      operationId: healthAlias
+      summary: Older address of the liveness probe
+      responses:
+        '200':
+          description: Same answer as /healthz.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /healthz:
     get:
       security: []
@@ -2049,6 +2129,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+        '4XX': {$ref: '#/components/responses/Problem'}
   /readyz:
     get:
       security: []
@@ -2067,6 +2148,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '4XX': {$ref: '#/components/responses/Problem'}
   /meta:
     get:
       security: []
@@ -2079,6 +2161,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MetaResponse'
+        '4XX': {$ref: '#/components/responses/Problem'}
   /auth/otp/challenges:
     post:
       security: []
@@ -2134,6 +2217,7 @@ paths:
       responses:
         '204':
           description: Session revoked.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /secure-link:
     get:
       security: []
@@ -2147,6 +2231,7 @@ paths:
         '200':
           description: Link verified and safe internal destination returned.
         '410':
+          $ref: '#/components/responses/Problem'
           description: Link is invalid or expired.
   /me:
     get:
@@ -2172,6 +2257,7 @@ paths:
       responses:
         '200':
           description: TOTP secret and provisioning URI.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /mfa/totp/verify:
     post:
       operationId: verifyTOTP
@@ -2185,6 +2271,7 @@ paths:
       responses:
         '200':
           description: Session elevated to AAL2.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations:
     get:
       operationId: listOrganizations
@@ -2192,6 +2279,7 @@ paths:
       responses:
         '200':
           description: Organizations.
+        '4XX': {$ref: '#/components/responses/Problem'}
     post:
       operationId: createOrganization
       summary: Create a supplier organization
@@ -2204,6 +2292,7 @@ paths:
       responses:
         '201':
           description: Organization and owner membership created.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2213,6 +2302,7 @@ paths:
       responses:
         '200':
           description: Organization and current membership.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/audit-events:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2222,6 +2312,7 @@ paths:
       responses:
         '200':
           description: Audit events.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2231,6 +2322,7 @@ paths:
       responses:
         '200':
           description: Permission-filtered profile, current versions, and readiness requirements.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/contacts/challenges:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2243,7 +2335,9 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/OnboardingContactRequest' }
-      responses: { '202': { description: Verification challenge created. } }
+      responses:
+        '202': { description: Verification challenge created. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/contacts/verify:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2256,7 +2350,9 @@ paths:
         content:
           application/json:
             schema: { $ref: '#/components/schemas/OnboardingContactVerifyRequest' }
-      responses: { '200': { description: Contact evidence and readiness updated. } }
+      responses:
+        '200': { description: Contact evidence and readiness updated. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/representative:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2265,7 +2361,9 @@ paths:
       operationId: updateSupplierRepresentative
       summary: Save the authorised representative after recent MFA
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/OnboardingRepresentativeRequest' } } } }
-      responses: { '200': { description: Representative saved. } }
+      responses:
+        '200': { description: Representative saved. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/kyb:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2274,7 +2372,9 @@ paths:
       operationId: submitSupplierKYB
       summary: Submit a provider-hosted KYB reference after recent MFA
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProviderReferenceRequest' } } } }
-      responses: { '200': { description: Provider review state recorded. } }
+      responses:
+        '200': { description: Provider review state recorded. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/kyb/reconcile:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2284,8 +2384,8 @@ paths:
       summary: Poll the identity provider and apply its authoritative KYB state after recent MFA
       responses:
         '200': { description: "Provider status reconciled idempotently." }
-        '409': { description: "KYB has not been submitted or the provider state is unsupported." }
-        '503': { description: "Provider lookup is temporarily unavailable." }
+        '409': {$ref: '#/components/responses/Problem', description: "KYB has not been submitted or the provider state is unsupported."}
+        '503': {$ref: '#/components/responses/Problem', description: "Provider lookup is temporarily unavailable."}
   /organizations/{organizationID}/onboarding/settlement:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2294,7 +2394,9 @@ paths:
       operationId: updateSupplierSettlement
       summary: Register a business bank account through the configured provider after recent MFA
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SettlementRequest' } } } }
-      responses: { '200': { description: Settlement verification state recorded without full bank details. } }
+      responses:
+        '200': { description: Settlement verification state recorded without full bank details. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/billing:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2303,7 +2405,9 @@ paths:
       operationId: updateSupplierBilling
       summary: Configure the supplier billing method after recent MFA
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BillingRequest' } } } }
-      responses: { '200': { description: Billing instruction recorded. } }
+      responses:
+        '200': { description: Billing instruction recorded. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/credit-policy:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2312,7 +2416,9 @@ paths:
       operationId: updateSupplierDefaultCreditPolicy
       summary: Configure safe defaults for new supplier credit
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DefaultCreditPolicyRequest' } } } }
-      responses: { '200': { description: Default policy recorded. } }
+      responses:
+        '200': { description: Default policy recorded. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/onboarding/consents:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2321,7 +2427,9 @@ paths:
       operationId: acceptSupplierOnboardingConsents
       summary: Accept the current supplier terms and privacy versions as owner
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SupplierConsentRequest' } } } }
-      responses: { '200': { description: Versioned consent evidence recorded. } }
+      responses:
+        '200': { description: Versioned consent evidence recorded. }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/documents:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2345,6 +2453,7 @@ paths:
                 content_base64: {type: string}
       responses:
         '202': {description: "Document accepted for scanning"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/documents/upload-slot:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2368,6 +2477,7 @@ paths:
                 size_bytes: {type: integer, format: int64, minimum: 1, maximum: 26214400}
       responses:
         '201': {description: "Upload slot created"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/documents/{documentID}/complete:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2382,6 +2492,7 @@ paths:
       summary: Verify a direct upload and enqueue it for malware scanning
       responses:
         '202': {description: "Upload verified and awaiting scan"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/documents/{documentID}/download:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2394,6 +2505,7 @@ paths:
       summary: Get a short-lived signed document URL
       responses:
         '200': {description: "Signed document URL"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/support-cases:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2402,6 +2514,7 @@ paths:
       summary: List support cases for an organisation
       responses:
         '200': {description: "Support cases"}
+        '4XX': {$ref: '#/components/responses/Problem'}
     post:
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
@@ -2421,6 +2534,7 @@ paths:
                 break_glass: {type: boolean}
       responses:
         '201': {description: "Support case opened"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/support-cases/{caseID}:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2445,6 +2559,7 @@ paths:
                 note: {type: string}
       responses:
         '200': {description: "Support case updated"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/relationships/consents:
     get:
       operationId: listBuyerConsents
@@ -2470,7 +2585,8 @@ paths:
                         id: {type: string, format: uuid}
                         legal_name: {type: string}
                         trading_name: {type: string}
-        '503': {description: Consent history or supplier directory could not be verified}
+        '503': {$ref: '#/components/responses/Problem', description: Consent history or supplier directory could not be verified}
+        '4XX': {$ref: '#/components/responses/Problem'}
     post:
       operationId: recordBuyerConsent
       summary: Record a versioned buyer relationship consent decision
@@ -2489,6 +2605,7 @@ paths:
                 granted: {type: boolean}
       responses:
         '201': {description: "Consent recorded"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/buyer-invitations:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -2510,6 +2627,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BuyerInvitationCreatedResponse'
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer-invitations/{token}:
     parameters:
       - $ref: '#/components/parameters/InvitationToken'
@@ -2521,6 +2639,7 @@ paths:
         '200':
           description: Safe invitation preview.
         '404':
+          $ref: '#/components/responses/Problem'
           description: Invalid or expired invitation.
   /buyer-invitations/{token}/otp:
     parameters:
@@ -2532,6 +2651,7 @@ paths:
       responses:
         '202':
           description: Buyer verification challenge created.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer-invitations/{token}/accept:
     parameters:
       - $ref: '#/components/parameters/InvitationToken'
@@ -2554,6 +2674,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BuyerPortalResponse'
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/me:
     parameters:
       - name: business_id
@@ -2570,6 +2691,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BuyerPortalResponse'
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests:
     get:
       operationId: listBuyerCreditRequests
@@ -2580,6 +2702,7 @@ paths:
       responses:
         '200':
           description: Buyer-visible credit requests.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests:
     post:
       operationId: createCreditRequest
@@ -2596,22 +2719,27 @@ paths:
       responses:
         '201':
           description: Credit request created.
+        '4XX': {$ref: '#/components/responses/Problem'}
     get:
       operationId: listCreditRequests
+      summary: "List the business's credit sales"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200':
           description: Credit requests.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}:
     get:
       operationId: getSupplierCreditRequest
+      summary: Read one credit sale as its seller
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Complete supplier-visible credit request and evidence timeline.
+        '4XX': {$ref: '#/components/responses/Problem'}
     patch:
       operationId: updateDraftCreditRequest
       summary: Amend a draft before an immutable agreement version is created
@@ -2628,9 +2756,11 @@ paths:
       responses:
         '200':
           description: Draft terms updated with optimistic version checking.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/send:
     post:
       operationId: sendCreditRequest
+      summary: Send a drafted credit sale to the buyer
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -2638,6 +2768,7 @@ paths:
       responses:
         '200':
           description: Agreement version created and request sent.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/cancel:
     post:
       operationId: cancelCreditRequest
@@ -2649,9 +2780,11 @@ paths:
       responses:
         '200':
           description: Request cancelled without deleting its history.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/release:
     post:
       operationId: releaseGoods
+      summary: Record that the goods were released to the buyer
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
@@ -2659,22 +2792,27 @@ paths:
       responses:
         '200':
           description: Goods release evidence recorded.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}:
     get:
       operationId: getBuyerCreditRequest
+      summary: Read one credit sale as its buyer
       parameters:
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Buyer credit review.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/agreement:
     get:
       operationId: getBuyerAgreement
+      summary: Read the agreement text the buyer is asked to accept
       parameters:
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Immutable agreement version presented to the buyer.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/agreement-document:
     get:
       operationId: getBuyerAgreementDocument
@@ -2696,6 +2834,7 @@ paths:
   /buyer/credit-requests/{requestID}/mandate:
     post:
       operationId: authorizeCreditMandate
+      summary: "Start or reuse the buyer's bank permission for a sale"
       parameters:
         - $ref: '#/components/parameters/RequestID'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2706,13 +2845,15 @@ paths:
             schema:
               type: object
               properties:
-                amount_ceiling_kobo: {type: integer, format: int64, minimum: 1}
+                amount_ceiling_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
       responses:
         '200':
           description: Existing suitable mandate or pending hosted authorization. The mandate is active only after provider confirmation.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/accept:
     post:
       operationId: acceptCreditRequest
+      summary: Accept the exact version of a credit sale
       parameters:
         - $ref: '#/components/parameters/RequestID'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2725,6 +2866,7 @@ paths:
       responses:
         '200':
           description: Credit agreement accepted.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/decline:
     post:
       operationId: declineCreditRequest
@@ -2735,18 +2877,22 @@ paths:
       responses:
         '200':
           description: Request declined and retained as factual history.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/receipt:
     post:
       operationId: recordReceipt
+      summary: Record that the buyer received the goods
       parameters:
         - $ref: '#/components/parameters/RequestID'
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200':
           description: Receipt confirmation recorded; confirmed receipts activate the obligation.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/payments:
     post:
       operationId: recordPayment
+      summary: Record a payment the seller received directly
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
@@ -2760,17 +2906,21 @@ paths:
       responses:
         '201':
           description: Payment recognized and allocated.
+        '4XX': {$ref: '#/components/responses/Problem'}
     get:
       operationId: listPayments
+      summary: List payments on a sale for its seller
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Payment history and authoritative cached outstanding amount.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/payments/{paymentID}/reverse:
     post:
       operationId: reversePayment
+      summary: Reverse a recorded payment with a reason
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -2779,15 +2929,30 @@ paths:
       responses:
         '200':
           description: Reversal event recorded.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/reconciliation:
     get:
       operationId: reconcilePayments
+      summary: "Compare a sale's payments with its ledger balance"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
-          description: Rebuilt outstanding balance and related ledger transactions.
+          description: Saved balance, the balance its history supports, and related ledger transactions. Nothing is changed.
+        '4XX': {$ref: '#/components/responses/Problem'}
+  /organizations/{organizationID}/credit-requests/{requestID}/reconciliation/rebuild:
+    post:
+      operationId: rebuildPaymentBalance
+      summary: Correct a saved balance from its payment and adjustment history
+      parameters:
+        - $ref: '#/components/parameters/RequiredIdempotencyKey'
+        - $ref: '#/components/parameters/OrganizationID'
+        - $ref: '#/components/parameters/RequestID'
+      responses:
+        '200':
+          description: Balance now matches its history. The change is audited.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/agreement-document:
     get:
       operationId: getSupplierAgreementDocument
@@ -2810,11 +2975,13 @@ paths:
   /buyer/credit-requests/{requestID}/payments:
     get:
       operationId: listBuyerPayments
+      summary: List payments on a sale for its buyer
       parameters:
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Buyer-visible factual payment history.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/obligations/{obligationID}:
     get:
       operationId: getBuyerObligation
@@ -2826,7 +2993,7 @@ paths:
           schema: {type: string, format: uuid}
       responses:
         '200': {description: "Obligation, schedule, payments, disputes, and payment claims."}
-        '404': {description: "Obligation not found for the current buyer."}
+        '404': {$ref: '#/components/responses/Problem', description: "Obligation not found for the current buyer."}
   /buyer/credit-requests/{requestID}/payment-claims:
     post:
       operationId: createBuyerPaymentClaim
@@ -2844,6 +3011,7 @@ paths:
         '201':
           description: Payment claim opened for supplier review.
         '409':
+          $ref: '#/components/responses/Problem'
           description: Feature disabled, invalid amount, or ineligible obligation.
   /buyer/mandates/{mandateID}/cancel:
     post:
@@ -2866,6 +3034,7 @@ paths:
                 reason: {type: string, minLength: 1, maxLength: 500}
       responses:
         '200': {description: "Mandate cancelled and dependent resources suspended."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/mandates/{mandateID}/restore:
     post:
       operationId: restoreBuyerMandate
@@ -2878,6 +3047,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '201': {description: "Fresh mandate authorization created and attached."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/payment-claims:
     get:
       operationId: listBuyerPaymentClaims
@@ -2888,26 +3058,32 @@ paths:
       responses:
         '200':
           description: Buyer-visible payment claims.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/payment-claims:
     get:
       operationId: listPaymentClaims
+      summary: "List the buyer's payment reports on one sale"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Supplier-visible claims for the obligation.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/payment-claims:
     get:
       operationId: listOrganizationPaymentClaims
+      summary: List payment reports across the business
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200':
           description: All payment claims awaiting or retaining supplier decisions.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/payment-claims/{claimID}/decide:
     post:
       operationId: decidePaymentClaim
+      summary: "Confirm or reject a buyer's payment report"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - name: claimID
@@ -2924,6 +3100,7 @@ paths:
       responses:
         '200':
           description: Claim confirmed and recognized as a payment, or rejected.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /public/receipts/{token}:
     get:
       security: []
@@ -2938,6 +3115,7 @@ paths:
         '200':
           description: Minimal public receipt projection.
         '410':
+          $ref: '#/components/responses/Problem'
           description: Receipt token is invalid or expired.
   /buyer/credit-requests/{requestID}/payment-link:
     post:
@@ -2948,6 +3126,7 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '201': {description: "Short-lived payment URL created."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /public/payment-intents/{token}:
     get:
       security: []
@@ -2960,10 +3139,11 @@ paths:
           schema: {type: string}
       responses:
         '200': {description: "Exact outstanding amount and approved next action."}
-        '410': {description: "Payment token is invalid or expired."}
+        '410': {$ref: '#/components/responses/Problem', description: "Payment token is invalid or expired."}
   /organizations/{organizationID}/credit-requests/{requestID}/schedule:
     post:
       operationId: createRepaymentSchedule
+      summary: "Refuse to replace an accepted schedule (retired)"
       deprecated: true
       description: Accepted repayment schedules are immutable. Date changes require the separate admin proposal and buyer-accepted amendment workflow; this endpoint cannot replace accepted schedules.
       parameters:
@@ -2978,26 +3158,32 @@ paths:
               $ref: '#/components/schemas/ScheduleInput'
       responses:
         '409':
+          $ref: '#/components/responses/Problem'
           description: accepted_schedule_locked; existing accepted terms cannot be replaced.
     get:
       operationId: getRepaymentSchedule
+      summary: "Read a sale's repayment dates as its seller"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Schedule and item states.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/schedule:
     get:
       operationId: getBuyerRepaymentSchedule
+      summary: "Read a sale's repayment dates as its buyer"
       parameters:
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Buyer-visible repayment schedule.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/trade-lines:
     post:
       operationId: createTradeLine
+      summary: Offer a customer a reusable credit limit
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -3010,22 +3196,27 @@ paths:
       responses:
         '201':
           description: Trade line created.
+        '4XX': {$ref: '#/components/responses/Problem'}
     get:
       operationId: listTradeLines
+      summary: "List the business's credit limits"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200':
           description: Supplier trade lines.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/trade-lines/{lineID}:
     get:
       operationId: getTradeLine
+      summary: Read one credit limit
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/LineID'
       responses:
         '200':
           description: Trade-line limit, exposure, mandate state, and drawdowns.
+        '4XX': {$ref: '#/components/responses/Problem'}
     patch:
       operationId: reduceTradeLineLimit
       summary: Reduce unused trade-line limit with optimistic concurrency
@@ -3042,13 +3233,14 @@ paths:
               required: [expected_version, approved_limit_kobo]
               properties:
                 expected_version: {type: integer, format: int64, minimum: 1}
-                approved_limit_kobo: {type: integer, format: int64, minimum: 1}
+                approved_limit_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
       responses:
         '200': {description: "Unused limit reduced without changing active obligations."}
-        '409': {description: "Version conflict, exposure floor, or increase requiring fresh acceptance."}
+        '409': {$ref: '#/components/responses/Problem', description: "Version conflict, exposure floor, or increase requiring fresh acceptance."}
   /organizations/{organizationID}/trade-lines/{lineID}/drawdowns:
     post:
       operationId: reserveDrawdown
+      summary: Reserve part of a credit limit for a new order
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/LineID'
@@ -3062,9 +3254,11 @@ paths:
       responses:
         '201':
           description: Drawdown reservation created.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/trade-lines/{lineID}/drawdowns/{drawdownID}/confirm:
     post:
       operationId: confirmTradeLineDrawdown
+      summary: Buyer accepts an order on a credit limit
       parameters:
         - $ref: '#/components/parameters/LineID'
         - $ref: '#/components/parameters/DrawdownID'
@@ -3081,9 +3275,11 @@ paths:
       responses:
         '200':
           description: Buyer confirmed the immutable specific drawdown terms.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/trade-lines/{lineID}/drawdowns/{drawdownID}/release:
     post:
       operationId: releaseTradeLineDrawdownGoods
+      summary: Record that goods for a credit-limit order were released
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/LineID'
@@ -3103,9 +3299,11 @@ paths:
       responses:
         '200':
           description: Confirmed drawdown records supplier release evidence.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/trade-lines/{lineID}/drawdowns/{drawdownID}/cancel:
     post:
       operationId: cancelTradeLineDrawdown
+      summary: Cancel an order on a credit limit before release
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/LineID'
@@ -3113,9 +3311,11 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200': {description: "Pending drawdown cancelled and reserved capacity released."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/trade-lines/{lineID}/drawdowns/{drawdownID}/receipt:
     post:
       operationId: recordTradeLineDrawdownReceipt
+      summary: Buyer records receipt of a credit-limit order
       parameters:
         - $ref: '#/components/parameters/LineID'
         - $ref: '#/components/parameters/DrawdownID'
@@ -3132,6 +3332,7 @@ paths:
                 issue_reason: {type: string}
       responses:
         '200': {description: "Receipt recorded; no-issue creates the obligation internally, while an issue blocks activation."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/trade-lines/{lineID}/drawdowns/{drawdownID}/cancel:
     post:
       operationId: cancelBuyerDrawdown
@@ -3142,13 +3343,16 @@ paths:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '200': {description: "Pending reservation cancelled safely."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/trade-lines/{lineID}/statement:
     get:
       operationId: getBuyerTradeLineStatement
+      summary: Read a credit limit statement as its buyer
       parameters:
         - $ref: '#/components/parameters/LineID'
       responses:
         '200': {description: "Buyer-owned trade line with immutable drawdown terms and evidence."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/trade-lines/{lineID}/drawdowns/{drawdownID}/agreement-document:
     get:
       operationId: getBuyerDrawdownAgreementDocument
@@ -3162,7 +3366,7 @@ paths:
           content:
             text/html:
               schema: {type: string}
-        '409': {description: "Stored terms no longer match the agreement hash."}
+        '409': {$ref: '#/components/responses/Problem', description: "Stored terms no longer match the agreement hash."}
   /organizations/{organizationID}/trade-lines/{lineID}/drawdowns/{drawdownID}/agreement-document:
     get:
       operationId: getSupplierDrawdownAgreementDocument
@@ -3177,10 +3381,11 @@ paths:
           content:
             text/html:
               schema: {type: string}
-        '409': {description: "Stored terms no longer match the agreement hash."}
+        '409': {$ref: '#/components/responses/Problem', description: "Stored terms no longer match the agreement hash."}
   /organizations/{organizationID}/trade-lines/{lineID}/suspend:
     post:
       operationId: suspendTradeLine
+      summary: Stop new orders on a credit limit
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -3188,9 +3393,11 @@ paths:
       responses:
         '200':
           description: Trade line suspended.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/trade-lines/{lineID}/resume:
     post:
       operationId: resumeTradeLine
+      summary: Allow new orders on a suspended credit limit
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -3198,27 +3405,33 @@ paths:
       responses:
         '200':
           description: Trade line resumed.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/trade-lines/{lineID}/statement:
     get:
       operationId: getTradeLineStatement
+      summary: Read a credit limit statement as its seller
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/LineID'
       responses:
         '200':
           description: Recurring trade-line statement with exposure and drawdowns.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/collection/eligibility:
     get:
       operationId: collectionEligibility
+      summary: "Check whether a bank debit is allowed now, and why not"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Collection eligibility and explicit reason codes.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/collection:
     post:
       operationId: startCollection
+      summary: Request a bank debit for an amount that is due
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
@@ -3232,18 +3445,22 @@ paths:
       responses:
         '202':
           description: Collection provider submission started.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/collections:
     get:
       operationId: listCollections
+      summary: List bank debit attempts on a sale
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
       responses:
         '200':
           description: Collection attempt history.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/collections/{attemptID}/retry:
     post:
       operationId: retryCollection
+      summary: Try a finally failed bank debit again
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -3251,9 +3468,11 @@ paths:
       responses:
         '202':
           description: Retry submitted.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/collections/{attemptID}/reconcile:
     post:
       operationId: reconcileCollection
+      summary: Ask the provider for the result of a bank debit
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -3261,9 +3480,14 @@ paths:
       responses:
         '200':
           description: Provider state reconciled.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /webhooks/mono:
+    servers:
+      - {url: /api/v1}
+      - {url: /, description: Address registered with the provider before the API prefix existed}
     post:
       operationId: receiveMonoWebhook
+      summary: Verify and durably enqueue a Mono callback
       security: []
       description: Authenticate the Mono shared-secret header, discard sensitive fields, and durably enqueue reconciliation. Also available at /webhooks/mono outside the API prefix.
       parameters:
@@ -3278,11 +3502,12 @@ paths:
             schema: {type: object, additionalProperties: true}
       responses:
         '200': {description: "Receipt saved for asynchronous processing."}
-        '401': {description: "Invalid authentication or payload."}
-        '503': {description: "Disabled or unavailable; retry delivery."}
+        '401': {$ref: '#/components/responses/Problem', description: "Invalid authentication or payload."}
+        '503': {$ref: '#/components/responses/Problem', description: "Disabled or unavailable; retry delivery."}
   /buyer/businesses/{businessID}/repayment-customer:
     post:
       operationId: createRepaymentCustomer
+      summary: "Register the buyer's business as a bank customer"
       description: Register a business bank customer using its legal business name and a consenting shareholder’s BVN. Requires recent MFA, CSRF, and an idempotency key. BVN is sent directly to the provider and is never persisted or returned. Registration is not verification or trade-credit acceptance.
       parameters:
         - name: businessID
@@ -3306,14 +3531,15 @@ paths:
       responses:
         '201': {description: "Registered; only registration status returned."}
         '200': {description: "Already registered."}
-        '403': {description: "Recent MFA or CSRF required."}
-        '404': {description: "Business not owned by the authenticated user."}
-        '409': {description: "Provider registration not confirmed."}
-        '503': {description: "Bank provider not configured."}
+        '403': {$ref: '#/components/responses/Problem', description: "Recent MFA or CSRF required."}
+        '404': {$ref: '#/components/responses/Problem', description: "Business not owned by the authenticated user."}
+        '409': {$ref: '#/components/responses/Problem', description: "Provider registration not confirmed."}
+        '503': {$ref: '#/components/responses/Problem', description: "Bank provider not configured."}
   /webhooks/collection/{provider}:
     post:
       security: []
       operationId: collectionWebhook
+      summary: Verify and durably enqueue a collection provider callback
       parameters:
         - name: provider
           in: path
@@ -3328,6 +3554,7 @@ paths:
       responses:
         '202':
           description: Callback authenticated as a reconciliation signal; no financial state is accepted from callback fields.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/schedule-items/{itemID}/collection-notice/acknowledge:
     post:
       operationId: acknowledgeCollectionNotice
@@ -3349,13 +3576,14 @@ paths:
                 notification_id: {type: string, format: uuid, description: Delivered notification shown for the current payment date and amount.}
       responses:
         '204': {description: "Notice acknowledged idempotently."}
-        '400': {description: "A valid notification ID is required."}
-        '409': {description: "Notice is no longer current, delivered, or eligible for acknowledgement. Refresh the sale."}
-        '503': {description: "Acknowledgement could not be saved."}
-        '404': {description: "Schedule item is not owned by the authenticated buyer."}
+        '400': {$ref: '#/components/responses/Problem', description: "A valid notification ID is required."}
+        '409': {$ref: '#/components/responses/Problem', description: "Notice is no longer current, delivered, or eligible for acknowledgement. Refresh the sale."}
+        '503': {$ref: '#/components/responses/Problem', description: "Acknowledgement could not be saved."}
+        '404': {$ref: '#/components/responses/Problem', description: "Schedule item is not owned by the authenticated buyer."}
   /organizations/{organizationID}/credit-requests/{requestID}/disputes:
     post:
       operationId: openDispute
+      summary: Open a dispute on a sale as its seller
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -3369,9 +3597,11 @@ paths:
       responses:
         '201':
           description: Dispute opened.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/credit-requests/{requestID}/disputes:
     post:
       operationId: openBuyerDispute
+      summary: Open a dispute on a sale as its buyer
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/RequestID'
@@ -3384,26 +3614,32 @@ paths:
       responses:
         '201':
           description: Buyer dispute opened.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/disputes:
     get:
       operationId: listDisputes
+      summary: "List the business's disputes"
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200':
           description: Supplier dispute queue.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/disputes/{disputeID}:
     get:
       operationId: getDispute
+      summary: Read one dispute
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/DisputeID'
       responses:
         '200':
           description: Dispute, evidence, and decision timeline.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/disputes/{disputeID}/evidence:
     post:
       operationId: addDisputeEvidence
+      summary: Add a statement or evidence to an open dispute
       parameters:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
         - $ref: '#/components/parameters/OrganizationID'
@@ -3417,9 +3653,11 @@ paths:
       responses:
         '201':
           description: Evidence appended.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/disputes/{disputeID}/decide:
     post:
       operationId: decideDispute
+      summary: Record a decision on a dispute
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/DisputeID'
@@ -3433,9 +3671,11 @@ paths:
       responses:
         '200':
           description: Dispute decision and append-only decision record.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/credit-requests/{requestID}/write-off:
     post:
       operationId: writeOffObligation
+      summary: Write off an unpaid balance with a reason
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
         - $ref: '#/components/parameters/RequestID'
@@ -3449,14 +3689,17 @@ paths:
       responses:
         '200':
           description: Audited write-off action.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/operations:
     get:
       operationId: listOperationActions
+      summary: List recorded financial operations for the business
       parameters:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200':
           description: Audited operational action history.
+        '4XX': {$ref: '#/components/responses/Problem'}
   /webhooks/notifications/{channel}:
     post:
       security: []
@@ -3478,9 +3721,9 @@ paths:
               additionalProperties: true
       responses:
         '200': { description: "Provider event acknowledged" }
-        '400': { description: "Invalid provider envelope" }
-        '401': { description: "Connector disabled, or required authentication invalid" }
-        '409': { description: "Conflicting connector receipt or matching sent message unavailable" }
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid provider envelope"}
+        '401': {$ref: '#/components/responses/Problem', description: "Connector disabled, or required authentication invalid"}
+        '409': {$ref: '#/components/responses/Problem', description: "Conflicting connector receipt or matching sent message unavailable"}
   /pricing:
     get:
       operationId: publicPricing
@@ -3493,15 +3736,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FeeTerms'
-        '503': { description: "Pricing unavailable" }
+        '503': {$ref: '#/components/responses/Problem', description: "Pricing unavailable"}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/business-policies:
     get:
       operationId: businessPolicies
       summary: Current settings, field definitions, last 100 changes and immutable decision history
       responses:
         '200': { description: "Current revision, catalog, deployment boundaries and history; no secrets" }
-        '403': { description: "Platform administrator role and MFA required" }
-        '503': { description: "Policy persistence unavailable" }
+        '403': {$ref: '#/components/responses/Problem', description: "Platform administrator role and MFA required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Policy persistence unavailable"}
     post:
       operationId: proposeBusinessPolicy
       summary: Propose a complete policy snapshot for independent approval
@@ -3523,11 +3767,12 @@ paths:
                 effective_at: { type: string, format: date-time }
       responses:
         '201': { description: "Proposal recorded without changing active settings" }
-        '403': { description: "Platform administrator role, fresh MFA and CSRF required" }
-        '409': { description: "Invalid values, conflicting identifier, stale revision or outstanding change" }
+        '403': {$ref: '#/components/responses/Problem', description: "Platform administrator role, fresh MFA and CSRF required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Invalid values, conflicting identifier, stale revision or outstanding change"}
   /ops/business-policies/{changeID}/decision:
     post:
       operationId: decideBusinessPolicy
+      summary: Approve or reject a proposed business setting
       parameters:
         - name: changeID
           in: path
@@ -3547,19 +3792,41 @@ paths:
                 reason: { type: string, minLength: 8, maxLength: 2000 }
       responses:
         '200': { description: "Decision recorded; approved policy becomes effective at its scheduled time" }
-        '403': { description: "Platform administrator role, fresh MFA and CSRF required" }
-        '409': { description: "Self approval, outdated proposal, expired date or invalid transition" }
+        '403': {$ref: '#/components/responses/Problem', description: "Platform administrator role, fresh MFA and CSRF required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Self approval, outdated proposal, expired date or invalid transition"}
   /ops/financial-reconciliation:
     get:
       operationId: financialReviews
       summary: Open financial differences with ownership and immutable review history
       responses:
-        '200': { description: "Open reconciliation cases with first/last observed times, monetary values as decimal kobo strings, actor_id and can_takeover" }
-        '403': { description: "Provider operations permission and MFA required" }
-        '503': { description: "Financial records unavailable" }
+        '200':
+          description: Open reconciliation cases, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cases, actor_id, can_takeover]
+                properties:
+                  actor_id: {type: string, format: uuid}
+                  can_takeover: {type: boolean}
+                  cases:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, state, expected, actual, first_seen_at, history]
+                      properties:
+                        id: {type: string, format: uuid}
+                        state: {type: string, const: OPEN}
+                        expected: {type: string, pattern: '^-?[0-9]+$', description: Decimal kobo}
+                        actual: {type: string, pattern: '^-?[0-9]+$', description: Decimal kobo}
+                        first_seen_at: {type: string, format: date-time}
+                        history: {type: array, items: {type: object}}
+        '403': {$ref: '#/components/responses/Problem', description: "Provider operations permission and MFA required"}
+        '503': {$ref: '#/components/responses/Problem', description: "Financial records unavailable"}
   /ops/financial-reconciliation/{caseID}/decision:
     post:
       operationId: decideFinancialReview
+      summary: "Claim, release, take over or resolve a financial difference"
       parameters:
         - name: caseID
           in: path
@@ -3578,12 +3845,13 @@ paths:
                 reason: { type: string, minLength: 8, maxLength: 2000 }
       responses:
         '200': { description: "Review claimed, released, taken over by the platform owner, or resolved with immutable evidence" }
-        '403': { description: "Provider operations permission, MFA and CSRF required" }
-        '409': { description: "Ownership conflict or financial records still disagree" }
+        '403': {$ref: '#/components/responses/Problem', description: "Provider operations permission, MFA and CSRF required"}
+        '409': {$ref: '#/components/responses/Problem', description: "Ownership conflict or financial records still disagree"}
   /webhooks/messaging/whatsapp:
     post:
       security: []
       operationId: whatsappWebhook
+      summary: Receive a signed WhatsApp connector callback
       requestBody:
         required: true
         content:
@@ -3594,17 +3862,22 @@ paths:
         '200':
           description: Event recorded. `understood` says whether the text parsed into a command; financial actions require secure confirmation.
         '401':
+          $ref: '#/components/responses/Problem'
           description: The webhook signature is not valid.
         '409':
+          $ref: '#/components/responses/Problem'
           description: The event identifier was already used for a different message.
         '503':
+          $ref: '#/components/responses/Problem'
           description: The event could not be recorded; the provider should retry.
   /me/notifications:
     get:
       operationId: myNotifications
+      summary: "List the signed-in person's notifications"
       responses:
         '200':
           description: Current user's notification delivery history.
+        '4XX': {$ref: '#/components/responses/Problem'}
 
   /organizations/{organizationID}/reports/receivables:
     get:
@@ -3614,6 +3887,7 @@ paths:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200': { description: "Receivables report" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/provider-status:
     get:
       operationId: providerStatus
@@ -3622,6 +3896,7 @@ paths:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200': { description: "Provider capability status" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/readiness:
     get:
       operationId: readinessStatus
@@ -3635,6 +3910,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ReadinessReport'
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/metrics:
     get:
       operationId: metricsStatus
@@ -3644,6 +3920,7 @@ paths:
         - bearerAuth: []
       responses:
         '200': { description: "Metrics snapshot" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/metrics/prometheus:
     get:
       operationId: metricsPrometheus
@@ -3658,13 +3935,14 @@ paths:
             text/plain:
               schema:
                 type: string
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/overview:
     get:
       operationId: operationsOverview
       summary: Read platform operations health counters
       responses:
         '200': { description: "Privacy-safe operations overview" }
-        '403': { description: "Platform role or step-up authentication required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Platform role or step-up authentication required"}
   /ops/analytics/scorecard:
     get:
       operationId: operationsAnalyticsScorecard
@@ -3681,8 +3959,8 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200': { description: "KPI definitions, values, freshness, funnel and source reconciliation" }
-        '400': { description: "Invalid date window or organization filter" }
-        '403': { description: "Compliance review role and step-up authentication required" }
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid date window or organization filter"}
+        '403': {$ref: '#/components/responses/Problem', description: "Compliance review role and step-up authentication required"}
   /me/product-feedback:
     post:
       operationId: submitProductFeedback
@@ -3704,9 +3982,9 @@ paths:
                 answer: { type: string, enum: ['yes', partly, 'no'] }
       responses:
         '201': { description: "Feedback answer recorded" }
-        '400': { description: "Invalid feedback answer" }
-        '401': { description: "Authentication required" }
-        '403': { description: "CSRF or supplier organisation access failed" }
+        '400': {$ref: '#/components/responses/Problem', description: "Invalid feedback answer"}
+        '401': {$ref: '#/components/responses/Problem', description: "Authentication required"}
+        '403': {$ref: '#/components/responses/Problem', description: "CSRF or supplier organisation access failed"}
   /ops/jobs:
     get:
       operationId: operationsJobs
@@ -3715,7 +3993,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "Job activity without encoded payloads" }
-        '403': { description: "Provider operations role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Provider operations role required"}
   /ops/provider-events:
     get:
       operationId: operationsProviderEvents
@@ -3724,7 +4002,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "Provider events without raw payloads" }
-        '403': { description: "Provider operations role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Provider operations role required"}
   /ops/commands/preview:
     post:
       operationId: previewOperationsCommand
@@ -3736,8 +4014,8 @@ paths:
             schema: { $ref: '#/components/schemas/OperationsCommandInput' }
       responses:
         '200': { description: "Current target version and non-mutating impact preview" }
-        '403': { description: "Platform permission and step-up authentication required" }
-        '422': { description: "Target or command is invalid" }
+        '403': {$ref: '#/components/responses/Problem', description: "Platform permission and step-up authentication required"}
+        '422': {$ref: '#/components/responses/Problem', description: "Target or command is invalid"}
   /ops/commands:
     post:
       operationId: executeOperationsCommand
@@ -3751,8 +4029,8 @@ paths:
             schema: { $ref: '#/components/schemas/OperationsCommandInput' }
       responses:
         '200': { description: "Immutable applied command and provider-safe result" }
-        '409': { description: "Version conflict or unsafe provider transition" }
-        '403': { description: "Permission, CSRF, or recent MFA required" }
+        '409': {$ref: '#/components/responses/Problem', description: "Version conflict or unsafe provider transition"}
+        '403': {$ref: '#/components/responses/Problem', description: "Permission, CSRF, or recent MFA required"}
   /ops/diagnostics:
     get:
       operationId: operationsDiagnostics
@@ -3763,7 +4041,7 @@ paths:
           schema: { type: integer, minimum: 5, maximum: 1440, default: 60 }
       responses:
         '200': { description: "Redacted operational diagnostics for the selected window" }
-        '403': { description: "Provider operations role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Provider operations role required"}
   /ops/search:
     get:
       operationId: operationsSearch
@@ -3775,8 +4053,8 @@ paths:
           schema: { type: string, minLength: 4, maxLength: 128 }
       responses:
         '200': { description: "Permission-scoped reference matches; request_receipt exposes only receipt ID, reference and HTTP receipt state, never a payment confirmation or saved body" }
-        '400': { description: "Search reference is invalid" }
-        '403': { description: "Support search role required" }
+        '400': {$ref: '#/components/responses/Problem', description: "Search reference is invalid"}
+        '403': {$ref: '#/components/responses/Problem', description: "Support search role required"}
   /ops/users:
     get:
       operationId: operationsUsers
@@ -3788,7 +4066,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "User directory with account state and organization count" }
-        '403': { description: "Support search role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Support search role required"}
   /ops/organizations:
     get:
       operationId: operationsOrganizations
@@ -3800,7 +4078,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "Business directory with status and outstanding balance" }
-        '403': { description: "Support search role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Support search role required"}
   /ops/money:
     get:
       operationId: operationsMoney
@@ -3809,7 +4087,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "Reconciled money summary and recent activity" }
-        '403': { description: "Compliance review role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Compliance review role required"}
   /ops/cases:
     get:
       operationId: operationsCases
@@ -3821,7 +4099,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "Support case queue" }
-        '403': { description: "Case management role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Case management role required"}
   /ops/audit:
     get:
       operationId: operationsAudit
@@ -3833,7 +4111,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "Privacy-filtered audit events" }
-        '403': { description: "Compliance review role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Compliance review role required"}
   /ops/cases/{caseID}:
     get:
       operationId: operationsCase
@@ -3845,8 +4123,8 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200': { description: "Support case and timeline" }
-        '403': { description: "Case management role required" }
-        '404': { description: "Support case not found" }
+        '403': {$ref: '#/components/responses/Problem', description: "Case management role required"}
+        '404': {$ref: '#/components/responses/Problem', description: "Support case not found"}
     patch:
       operationId: transitionOperationsCase
       summary: Move a platform support case to its next state
@@ -3868,7 +4146,7 @@ paths:
                 note: { type: string, minLength: 4, maxLength: 2000 }
       responses:
         '200': { description: "Updated case and appended timeline event" }
-        '403': { description: "Recent MFA, CSRF, and case management role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Recent MFA, CSRF, and case management role required"}
   /ops/disputes:
     get:
       operationId: operationsDisputes
@@ -3880,7 +4158,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
       responses:
         '200': { description: "Dispute review queue" }
-        '403': { description: "Dispute review role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Dispute review role required"}
   /ops/disputes/{disputeID}:
     get:
       operationId: operationsDispute
@@ -3892,8 +4170,8 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200': { description: "Dispute review record" }
-        '403': { description: "Dispute review role required" }
-        '404': { description: "Dispute not found" }
+        '403': {$ref: '#/components/responses/Problem', description: "Dispute review role required"}
+        '404': {$ref: '#/components/responses/Problem', description: "Dispute not found"}
   /ops/disputes/{disputeID}/decide:
     post:
       operationId: decideOperationsDispute
@@ -3913,20 +4191,20 @@ paths:
               required: [outcome, valid_principal_kobo, adjustment_kobo, remaining_disputed_kobo, reason]
               properties:
                 outcome: { type: string, enum: [FULL_ADJUSTMENT, PARTIAL_ADJUSTMENT, REJECTED] }
-                valid_principal_kobo: { type: integer, format: int64, minimum: 0 }
-                adjustment_kobo: { type: integer, format: int64, minimum: 0 }
-                remaining_disputed_kobo: { type: integer, format: int64, minimum: 0 }
+                valid_principal_kobo: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+                adjustment_kobo: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
+                remaining_disputed_kobo: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
                 reason: { type: string, minLength: 8, maxLength: 2000 }
       responses:
         '200': { description: "Updated dispute and decision" }
-        '403': { description: "Recent MFA, CSRF, and dispute review role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Recent MFA, CSRF, and dispute review role required"}
   /ops/team:
     get:
       operationId: operationsTeam
       summary: List active platform role assignments
       responses:
         '200': { description: "Active admin team and access expiry" }
-        '403': { description: "Platform administrator role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Platform administrator role required"}
   /ops/team/{userID}/roles:
     post:
       operationId: grantOperationsRole
@@ -3950,7 +4228,7 @@ paths:
                 expires_at: { type: string, format: date-time }
       responses:
         '200': { description: "Active platform role assignment" }
-        '403': { description: "Recent MFA, CSRF, and platform administrator role required" }
+        '403': {$ref: '#/components/responses/Problem', description: "Recent MFA, CSRF, and platform administrator role required"}
   /ops/team/roles/{assignmentID}:
     delete:
       operationId: revokeOperationsRole
@@ -3972,7 +4250,7 @@ paths:
                 reason: { type: string, minLength: 8, maxLength: 1000 }
       responses:
         '200': { description: "Platform role revoked" }
-        '409': { description: "Last administrator cannot remove their own access" }
+        '409': {$ref: '#/components/responses/Problem', description: "Last administrator cannot remove their own access"}
   /organizations/{organizationID}/reports/ageing:
     get:
       operationId: reportAgeing
@@ -3981,6 +4259,7 @@ paths:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200': { description: "Ageing report" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/reports/fees:
     get:
       operationId: reportFees
@@ -3990,7 +4269,8 @@ paths:
       responses:
         '200':
           description: Base and collection fees, waived_fees_kobo, and total_fees_kobo net of waivers. Invalid waivers exceeding accrued fees fail the report; by_obligation contains the same breakdown.
-        '503': {description: "Fee balances could not be loaded reliably."}
+        '503': {$ref: '#/components/responses/Problem', description: "Fee balances could not be loaded reliably."}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/reports/exports:
     post:
       operationId: exportReceivables
@@ -4000,6 +4280,7 @@ paths:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200': { description: "CSV export" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/history:
     get:
       operationId: buyerHistory
@@ -4020,9 +4301,9 @@ paths:
                   verified_since: {type: [string, 'null'], format: date-time, description: Omitted until an authoritative identity-verification date is available; agreement activation is not verification.}
                   active_obligations: {type: integer}
                   completed_obligations: {type: integer}
-                  total_completed_principal_kobo: {type: integer}
-                  current_active_principal_kobo: {type: integer}
-                  largest_completed_amount_kobo: {type: integer}
+                  total_completed_principal_kobo: {type: integer, maximum: 9007199254740991}
+                  current_active_principal_kobo: {type: integer, maximum: 9007199254740991}
+                  largest_completed_amount_kobo: {type: integer, maximum: 9007199254740991}
                   on_time_count: {type: integer}
                   on_time_percentage: {type: number}
                   late_payment_count: {type: integer}
@@ -4033,6 +4314,7 @@ paths:
                   obligations: {type: array, items: {type: object, additionalProperties: true}}
                   shareable: {type: boolean}
                   score: {type: [number, 'null']}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/customers/{buyerUserID}/history:
     get:
       operationId: supplierCustomerHistory
@@ -4046,6 +4328,7 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: "Supplier-scoped factual history" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/customers/{buyerUserID}/statement:
     get:
       operationId: supplierCustomerStatement
@@ -4059,12 +4342,14 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: "Customer statement" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/history/corrections:
     post:
       operationId: openHistoryCorrection
       summary: Request correction of an inaccurate fact
       responses:
         '201': { description: "Correction request" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/corrections:
     get:
       operationId: listCorrections
@@ -4073,6 +4358,7 @@ paths:
         - $ref: '#/components/parameters/OrganizationID'
       responses:
         '200': { description: "Correction requests" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/corrections/{correctionID}/decide:
     post:
       operationId: decideCorrection
@@ -4086,6 +4372,7 @@ paths:
           schema: { type: string }
       responses:
         '200': { description: "Correction decision" }
+        '4XX': {$ref: '#/components/responses/Problem'}
 
   /organizations/{organizationID}/payments:
     parameters:
@@ -4095,6 +4382,7 @@ paths:
       summary: List payments across an organisation's obligations
       responses:
         '200': { description: "Organisation payments" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/collections:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -4103,14 +4391,15 @@ paths:
       summary: List collection attempts across an organisation
       responses:
         '200': { description: "Organisation collection attempts" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/provider-work:
     get:
       operationId: providerWork
       summary: Read provider configuration and work needing attention
       responses:
         '200': { description: "Configuration states, full queue counts, and oldest 100 pending records; requires provider operations authority" }
-        '403': { description: "Insufficient platform authority" }
-        '503': { description: "Provider work could not be read" }
+        '403': {$ref: '#/components/responses/Problem', description: "Insufficient platform authority"}
+        '503': {$ref: '#/components/responses/Problem', description: "Provider work could not be read"}
   /organizations/{organizationID}/due:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -4119,6 +4408,7 @@ paths:
       summary: Read unpaid schedule amounts due within seven days, including overdue amounts
       responses:
         '200': { description: "Due amounts capped at the obligation balance, current due date, and observation time; requires organization financial read access" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/overdue:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -4127,6 +4417,7 @@ paths:
       summary: List overdue repayment obligations
       responses:
         '200': { description: "Overdue obligations" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /organizations/{organizationID}/customers:
     parameters:
       - $ref: '#/components/parameters/OrganizationID'
@@ -4146,7 +4437,8 @@ paths:
                   customers:
                     type: array
                     items: {$ref: '#/components/schemas/CustomerBalance'}
-        '503': {description: Customer balances could not be confirmed}
+        '503': {$ref: '#/components/responses/Problem', description: Customer balances could not be confirmed}
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/mandates:
     get:
       operationId: listBuyerMandates
@@ -4156,6 +4448,7 @@ paths:
         - { name: organization, in: query, description: Workspace linked to the owned purchasing profile, schema: { type: string } }
       responses:
         '200': { description: "Buyer mandates" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/trade-lines:
     get:
       operationId: listBuyerTradeLines
@@ -4165,6 +4458,7 @@ paths:
         - { name: organization, in: query, description: Workspace linked to the owned purchasing profile, schema: { type: string } }
       responses:
         '200': { description: "Buyer trade lines" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/disputes:
     get:
       operationId: listBuyerDisputes
@@ -4174,6 +4468,7 @@ paths:
         - { name: organization, in: query, description: Workspace linked to the owned purchasing profile, schema: { type: string } }
       responses:
         '200': { description: "Buyer disputes" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /buyer/disputes/{disputeID}:
     parameters:
       - $ref: '#/components/parameters/DisputeID'
@@ -4182,7 +4477,7 @@ paths:
       summary: Read an authenticated buyer's dispute, evidence, and decisions
       responses:
         '200': { description: "Buyer dispute timeline" }
-        '404': { description: "Dispute is absent or belongs to another buyer" }
+        '404': {$ref: '#/components/responses/Problem', description: "Dispute is absent or belongs to another buyer"}
   /buyer/disputes/{disputeID}/evidence:
     parameters:
       - $ref: '#/components/parameters/DisputeID'
@@ -4198,7 +4493,7 @@ paths:
               $ref: '#/components/schemas/EvidenceInput'
       responses:
         '201': { description: "Evidence appended" }
-        '404': { description: "Dispute is absent or belongs to another buyer" }
+        '404': {$ref: '#/components/responses/Problem', description: "Dispute is absent or belongs to another buyer"}
 
   /me/notification-preferences:
     get:
@@ -4206,6 +4501,7 @@ paths:
       summary: Read the authenticated user's required and optional communication choices
       responses:
         '200': { description: "Notification preferences" }
+        '4XX': {$ref: '#/components/responses/Problem'}
     put:
       operationId: updateNotificationPreferences
       summary: Update future optional-message routing and quiet hours
@@ -4230,7 +4526,7 @@ paths:
                 disable_required: { type: boolean, description: Always rejected when true. }
       responses:
         '200': { description: "Preferences updated" }
-        '409': { description: "Required messages cannot be disabled or the version is stale" }
+        '409': {$ref: '#/components/responses/Problem', description: "Required messages cannot be disabled or the version is stale"}
   /me/recovery-codes/regenerate:
     post:
       operationId: regenerateRecoveryCodes
@@ -4239,6 +4535,7 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '200': { description: "Recovery codes shown once" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /account-recovery/requests:
     post:
       security: []
@@ -4258,6 +4555,7 @@ paths:
                 channel: { type: string, enum: [email, phone] }
       responses:
         '202': { description: "The same response is returned whether or not an account exists" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /account-recovery/requests/{requestID}/evidence:
     post:
       security: []
@@ -4268,6 +4566,7 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '200': { description: "Evidence accepted" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /account-recovery/requests/{requestID}/complete:
     post:
       security: []
@@ -4278,12 +4577,14 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '200': { description: "Recovery completed and existing sessions revoked" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /me/privacy-requests:
     get:
       operationId: listMyPrivacyRequests
       summary: List the authenticated user's privacy requests
       responses:
         '200': { description: "Privacy requests" }
+        '4XX': {$ref: '#/components/responses/Problem'}
     post:
       operationId: createPrivacyRequest
       summary: Submit an identity-bound privacy-rights request
@@ -4291,6 +4592,7 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '201': { description: "Privacy request received" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /me/privacy-requests/{requestID}/export:
     get:
       operationId: downloadPrivacyExport
@@ -4299,9 +4601,9 @@ paths:
         - { name: requestID, in: path, required: true, schema: { type: string } }
       responses:
         '200': { description: "Protected authoritative JSON export" }
-        '404': { description: "Export missing, expired, or belongs to another user" }
-        '403': { description: Fresh MFA required }
-        '503': { description: Export persistence unavailable }
+        '404': {$ref: '#/components/responses/Problem', description: "Export missing, expired, or belongs to another user"}
+        '403': {$ref: '#/components/responses/Problem', description: Fresh MFA required}
+        '503': {$ref: '#/components/responses/Problem', description: Export persistence unavailable}
   /me/account-recovery/{requestID}/cancel:
     post:
       operationId: cancelAccountRecovery
@@ -4311,12 +4613,14 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '204': { description: "Recovery cancelled" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/account-recovery:
     get:
       operationId: listRecoveryReviews
       summary: List recovery cases for authorized independent review
       responses:
         '200': { description: "Recovery review queue" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/account-recovery/{requestID}/review:
     post:
       operationId: reviewAccountRecovery
@@ -4326,12 +4630,14 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '200': { description: "Recovery review recorded" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/privacy-requests:
     get:
       operationId: listPrivacyReviews
       summary: List privacy requests for authorized compliance review
       responses:
         '200': { description: "Privacy review queue" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/privacy-requests/{requestID}/decide:
     post:
       operationId: decidePrivacyRequest
@@ -4341,6 +4647,7 @@ paths:
         - $ref: '#/components/parameters/RequiredIdempotencyKey'
       responses:
         '200': { description: "Privacy decision recorded" }
+        '4XX': {$ref: '#/components/responses/Problem'}
   /ops/privacy-requests/{requestID}/complete:
     post:
       operationId: completePrivacyRequest
@@ -4363,8 +4670,8 @@ paths:
                 reason: { type: string, minLength: 8, maxLength: 2000, description: Required for solo-owner completion. }
       responses:
         '200': { description: "Privacy request completed" }
-        '403': { description: Authorized reviewer and fresh MFA required }
-        '409': { description: Review version or governance does not permit completion }
+        '403': {$ref: '#/components/responses/Problem', description: Authorized reviewer and fresh MFA required}
+        '409': {$ref: '#/components/responses/Problem', description: Review version or governance does not permit completion}
 
   /organizations/{organizationID}/consumer-sales:
     parameters:
@@ -4383,7 +4690,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchaseList'}
-        '403': {description: Current authority required.}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required.}
     post:
       operationId: createOrganizationConsumerSale
       summary: Create consumer purchase
@@ -4401,8 +4708,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchase'}
-        '409': {description: "Stale version, invalid transition, or unconfirmed result."}
-        '422': {description: Invalid or unavailable offer terms.}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale version, invalid transition, or unconfirmed result."}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid or unavailable offer terms.}
   /organizations/{organizationID}/consumer-sales/summary:
     parameters:
       - {name: organizationID, in: path, required: true, schema: {type: string, format: uuid}}
@@ -4422,8 +4729,8 @@ paths:
                   items:
                     type: array
                     items: {$ref: '#/components/schemas/ConsumerSaleSummary'}
-        '403': {description: Current business owner required.}
-        '503': {description: The complete snapshot could not be confirmed.}
+        '403': {$ref: '#/components/responses/Problem', description: Current business owner required.}
+        '503': {$ref: '#/components/responses/Problem', description: The complete snapshot could not be confirmed.}
   /organizations/{organizationID}/consumer-sales/{saleID}:
     parameters:
       - name: organizationID
@@ -4443,7 +4750,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchase'}
-        '403': {description: Current authority required.}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required.}
     post:
       operationId: actionOrganizationConsumerSale
       summary: Action consumer purchase
@@ -4461,8 +4768,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchase'}
-        '409': {description: "Stale version, invalid transition, or unconfirmed result."}
-        '422': {description: Invalid or unavailable offer terms.}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale version, invalid transition, or unconfirmed result."}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid or unavailable offer terms.}
   /buyer/purchases:
     get:
       operationId: listBuyerPurchases
@@ -4475,7 +4782,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchaseList'}
-        '403': {description: Current authority required.}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required.}
   /buyer/purchases/{saleID}:
     parameters:
       - name: saleID
@@ -4491,7 +4798,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchase'}
-        '403': {description: Current authority required.}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required.}
     post:
       operationId: actionBuyerPurchase
       summary: Action consumer purchase
@@ -4509,8 +4816,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchase'}
-        '409': {description: "Stale version, invalid transition, or unconfirmed result."}
-        '422': {description: Invalid or unavailable offer terms.}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale version, invalid transition, or unconfirmed result."}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid or unavailable offer terms.}
   /ops/consumer-sales:
     get:
       operationId: listOpsConsumerSales
@@ -4523,7 +4830,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchaseList'}
-        '403': {description: Current authority required.}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required.}
   /ops/consumer-sales/{saleID}:
     parameters:
       - name: saleID
@@ -4539,7 +4846,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchase'}
-        '403': {description: Current authority required.}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required.}
     post:
       operationId: actionOpsConsumerSale
       summary: Action consumer purchase
@@ -4557,8 +4864,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerPurchase'}
-        '409': {description: "Stale version, invalid transition, or unconfirmed result."}
-        '422': {description: Invalid or unavailable offer terms.}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale version, invalid transition, or unconfirmed result."}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid or unavailable offer terms.}
   /ops/organizations/{organizationID}/consumer-settings:
     parameters:
       - name: organizationID
@@ -4574,7 +4881,7 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerSettings'}
-        '403': {description: Current authority required.}
+        '403': {$ref: '#/components/responses/Problem', description: Current authority required.}
     post:
       operationId: updateOpsConsumerSettings
       summary: Settings consumer purchase
@@ -4592,8 +4899,8 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/ConsumerSettings'}
-        '409': {description: "Stale version, invalid transition, or unconfirmed result."}
-        '422': {description: Invalid or unavailable offer terms.}
+        '409': {$ref: '#/components/responses/Problem', description: "Stale version, invalid transition, or unconfirmed result."}
+        '422': {$ref: '#/components/responses/Problem', description: Invalid or unavailable offer terms.}
   /organizations/{organizationID}/consumer-bank:
     parameters:
       - {$ref: '#/components/parameters/OrganizationID'}
@@ -4614,7 +4921,7 @@ paths:
                 account_number: {type: string, pattern: '^[0-9]{10}$'}
       responses:
         '200': {description: Registered account matched and saved.}
-        '409': {description: The account could not be matched.}
+        '409': {$ref: '#/components/responses/Problem', description: The account could not be matched.}
 components:
   securitySchemes:
     sessionCookie:
@@ -4658,49 +4965,49 @@ components:
       required: true
       schema:
         type: string
-        minLength: 1
-    UserID:
-      name: userID
-      in: path
-      required: true
-      schema:
-        type: string
+        format: uuid
     RequestID:
       name: requestID
       in: path
       required: true
       schema:
         type: string
+        format: uuid
     PaymentID:
       name: paymentID
       in: path
       required: true
       schema:
         type: string
+        format: uuid
     LineID:
       name: lineID
       in: path
       required: true
       schema:
         type: string
+        format: uuid
     DrawdownID:
       name: drawdownID
       in: path
       required: true
       schema:
         type: string
+        format: uuid
     AttemptID:
       name: attemptID
       in: path
       required: true
       schema:
         type: string
+        format: uuid
     DisputeID:
       name: disputeID
       in: path
       required: true
       schema:
         type: string
+        format: uuid
     InvitationToken:
       name: token
       in: path
@@ -4708,7 +5015,42 @@ components:
       schema:
         type: string
         minLength: 64
+  responses:
+    Problem:
+      description: The request was refused or could not be completed; code says why.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
   schemas:
+    KoboAmount:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 9007199254740991
+      description: A whole number of kobo that JavaScript can represent exactly.
+    FeeInvoice:
+      type: object
+      required: [id, organization_id, business_name, issued_at, due_at, period_end, currency, total_kobo, outstanding_kobo, lines]
+      properties:
+        id: {type: string, format: uuid}
+        organization_id: {type: string, format: uuid}
+        business_name: {type: string}
+        business_address: {type: string}
+        payment_instructions: {type: string}
+        issued_at: {type: string, format: date-time}
+        due_at: {type: string, format: date-time}
+        period_end: {type: string, format: date-time}
+        currency: {type: string, const: NGN}
+        total_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        credit_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        provider_received_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        received_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        refunded_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        deducted_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        outstanding_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        credit_balance_kobo: {$ref: '#/components/schemas/KoboAmount'}
+        lines: {type: [array, 'null'], items: {type: object}}
     DistributorImportContact:
       type: object
       required: [source_reference, target, target_type, legal_name, business_type, business_address, industry]
@@ -4745,10 +5087,10 @@ components:
           type: object
           required: [earned_kobo, matured_kobo, paid_kobo, reserved_kobo, next_available_at]
           properties:
-            earned_kobo: {type: integer, format: int64, description: Net rewards including reversal entries.}
-            matured_kobo: {type: integer, format: int64, description: Net rewards whose availability time has passed.}
-            paid_kobo: {type: integer, format: int64, minimum: 0}
-            reserved_kobo: {type: integer, format: int64, minimum: 0}
+            earned_kobo: {type: integer, format: int64, description: Net rewards including reversal entries., maximum: 9007199254740991}
+            matured_kobo: {type: integer, format: int64, description: Net rewards whose availability time has passed., maximum: 9007199254740991}
+            paid_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+            reserved_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
             next_available_at: {type: [string, 'null'], format: date-time}
         agents: {type: array, maxItems: 100, items: {type: object}}
         referrals: {type: array, maxItems: 100, items: {type: object}}
@@ -4789,7 +5131,7 @@ components:
         item: {type: string, minLength: 3, maxLength: 500}
         quantity: {type: integer, minimum: 1, maximum: 10000}
         total_kobo: {type: integer, format: int64, minimum: 100, maximum: 2500000000}
-        deposit_kobo: {type: integer, format: int64, minimum: 0}
+        deposit_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
         deposit_date: {type: string, description: Required before first_date when a deposit is specified.}
         first_date: {type: string, format: date}
         count: {type: integer, minimum: 1, maximum: 60}
@@ -4813,8 +5155,8 @@ components:
             type: object
             properties:
               date: {type: string, format: date}
-              amount_kobo: {type: integer, format: int64}
-              paid_kobo: {type: integer, format: int64}
+              amount_kobo: {type: integer, format: int64, maximum: 9007199254740991}
+              paid_kobo: {type: integer, format: int64, maximum: 9007199254740991}
     ConsumerOffer:
       type: object
       required: [target_type, target, terms]
@@ -4832,7 +5174,7 @@ components:
         full_name: {type: string, maxLength: 200}
         delivery_address: {type: string, minLength: 10, maxLength: 1000}
         consent: {type: boolean, description: Explicit agreement acceptance and adult self-declaration.}
-        amount_kobo: {type: integer, format: int64, minimum: 1}
+        amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         reference: {type: string, maxLength: 200}
         related_id: {type: string, description: Original receipt or unresolved claim ID where required.}
         note: {type: string, maxLength: 2000}
@@ -4857,11 +5199,11 @@ components:
         received_at: {type: [string, 'null'], format: date-time}
         delivery_due_at: {type: [string, 'null'], format: date-time}
         case_state: {type: string, enum: ['', requested, rejected, escalated, approved]}
-        paid_kobo: {type: integer, format: int64}
-        refunded_kobo: {type: integer, format: int64}
-        reduction_kobo: {type: integer, format: int64}
-        outstanding_kobo: {type: integer, format: int64}
-        refund_due_kobo: {type: integer, format: int64}
+        paid_kobo: {type: integer, format: int64, maximum: 9007199254740991}
+        refunded_kobo: {type: integer, format: int64, maximum: 9007199254740991}
+        reduction_kobo: {type: integer, format: int64, maximum: 9007199254740991}
+        outstanding_kobo: {type: integer, format: int64, maximum: 9007199254740991}
+        refund_due_kobo: {type: integer, format: int64, maximum: 9007199254740991}
         release_eligible: {type: boolean}
         events:
           type: array
@@ -4870,7 +5212,7 @@ components:
             properties:
               id: {type: string, format: uuid}
               action: {type: string}
-              amount_kobo: {type: integer, format: int64}
+              amount_kobo: {type: integer, format: int64, maximum: 9007199254740991}
               reference: {type: string}
               related_id: {type: string}
               note: {type: string}
@@ -4882,8 +5224,8 @@ components:
             type: object
             properties:
               date: {type: string, format: date}
-              amount_kobo: {type: integer, format: int64}
-              paid_kobo: {type: integer, format: int64}
+              amount_kobo: {type: integer, format: int64, maximum: 9007199254740991}
+              paid_kobo: {type: integer, format: int64, maximum: 9007199254740991}
     CustomerBalance:
       type: object
       required: [id, buyer_user_id, buyer_business_id, legal_name, trading_name, state, request_count, outstanding_kobo, overdue_kobo]
@@ -4921,7 +5263,7 @@ components:
           required: [item, total_kobo]
           properties:
             item: {type: string}
-            total_kobo: {type: integer, format: int64, minimum: 0}
+            total_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
         schedule_progress:
           type: array
           items:
@@ -4929,12 +5271,12 @@ components:
             required: [date, amount_kobo, paid_kobo]
             properties:
               date: {type: string, format: date}
-              amount_kobo: {type: integer, format: int64, minimum: 0}
-              paid_kobo: {type: integer, format: int64, minimum: 0}
-        paid_kobo: {type: integer, format: int64, minimum: 0}
-        refunded_kobo: {type: integer, format: int64, minimum: 0}
-        outstanding_kobo: {type: integer, format: int64, minimum: 0}
-        refund_due_kobo: {type: integer, format: int64, minimum: 0}
+              amount_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+              paid_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        paid_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        refunded_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        outstanding_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        refund_due_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
         release_eligible: {type: boolean}
         pending_claim_count: {type: integer, format: int64, minimum: 0}
     ConsumerPurchaseList:
@@ -4973,7 +5315,7 @@ components:
         provider: {type: string}
         direction: {type: string, enum: [received, returned]}
         bank_reference: {type: string, maxLength: 200}
-        amount_kobo: {type: integer, minimum: 1}
+        amount_kobo: {type: integer, minimum: 1, maximum: 9007199254740991}
         received_at: {type: string, format: date-time}
         evidence: {type: string, minLength: 20, maxLength: 2000}
     NativeIdentityCommand:
@@ -4997,7 +5339,7 @@ components:
       required: [reference, amount_kobo, direction, occurred_at, evidence]
       properties:
         reference: {type: string, maxLength: 160}
-        amount_kobo: {type: integer, minimum: 1}
+        amount_kobo: {type: integer, minimum: 1, maximum: 9007199254740991}
         direction: {type: string, enum: [paid, returned]}
         occurred_at: {type: string, format: date-time}
         evidence: {type: string, minLength: 20, maxLength: 2000}
@@ -5075,7 +5417,7 @@ components:
           additionalProperties: false
           required: [amount_kobo, dates]
           properties:
-            amount_kobo: { type: integer, format: int64, minimum: 0 }
+            amount_kobo: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991 }
             dates:
               type: array
               maxItems: 60
@@ -5205,7 +5547,7 @@ components:
       required: [expected_version, credit_limit_kobo, payment_days, grace_hours]
       properties:
         expected_version: { type: integer, format: int64, minimum: 1 }
-        credit_limit_kobo: { type: integer, format: int64, minimum: 1 }
+        credit_limit_kobo: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }
         payment_days: { type: integer, minimum: 1, maximum: 365 }
         grace_hours: { type: integer, minimum: 0, maximum: 720 }
     SupplierConsentRequest:
@@ -5226,7 +5568,7 @@ components:
         buyer_business_id: {type: string}
         buyer_legal_name: {type: string}
         buyer_trading_name: {type: string}
-        principal_kobo: {type: integer, format: int64, minimum: 1}
+        principal_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         goods_description: {type: string}
         invoice_reference: {type: string}
         invoice_document_id: {type: string, format: uuid}
@@ -5246,7 +5588,7 @@ components:
             type: object
             required: [amount_kobo, due_date]
             properties:
-              amount_kobo: {type: integer, format: int64, minimum: 1}
+              amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
               due_date: {type: string, format: date}
     CreditAcceptRequest:
       type: object
@@ -5261,7 +5603,7 @@ components:
       properties:
         collection_policy: {type: string, enum: [STANDARD, GRACE, IMMEDIATE]}
         expected_version: {type: integer, format: int64, minimum: 1}
-        principal_kobo: {type: integer, format: int64, minimum: 1}
+        principal_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         goods_description: {type: string}
         invoice_reference: {type: string}
         invoice_document_id: {type: string, format: uuid}
@@ -5281,14 +5623,14 @@ components:
             type: object
             required: [amount_kobo, due_date]
             properties:
-              amount_kobo: {type: integer, format: int64, minimum: 1}
+              amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
               due_date: {type: string, format: date}
     PaymentInput:
       type: object
       required: [amount_kobo]
       properties:
         source_type: {type: string, enum: [integrated_voluntary, supplier_recorded_transfer, buyer_payment_claim, cash_recorded, adjustment], description: kredit_collection is reserved for verified provider processing and rejected on this endpoint.}
-        amount_kobo: {type: integer, format: int64, minimum: 1}
+        amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         currency: {type: string, enum: [NGN]}
         provider: {type: string}
         provider_reference: {type: string}
@@ -5299,7 +5641,7 @@ components:
       type: object
       required: [amount_kobo, paid_at, transfer_reference]
       properties:
-        amount_kobo: {type: integer, format: int64, minimum: 1}
+        amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         paid_at: {type: string, format: date-time}
         source_account_masked: {type: string, maxLength: 64}
         transfer_reference: {type: string, minLength: 1, maxLength: 200}
@@ -5316,7 +5658,7 @@ components:
       properties:
         schedule_type: {type: string, enum: [equal, custom]}
         count: {type: integer, minimum: 1, maximum: 60}
-        instalment_amount_kobo: {type: integer, format: int64, minimum: 1}
+        instalment_amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         start_date: {type: string, format: date-time}
         due_hour: {type: integer, minimum: 0, maximum: 23}
         due_minute: {type: integer, minimum: 0, maximum: 59}
@@ -5331,7 +5673,7 @@ components:
             type: object
             required: [amount_kobo, due_date]
             properties:
-              amount_kobo: {type: integer, format: int64, minimum: 1}
+              amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
               due_date: {type: string, format: date-time}
     TradeLineInput:
       type: object
@@ -5339,7 +5681,7 @@ components:
       properties:
         buyer_user_id: {type: string}
         buyer_business_id: {type: string}
-        approved_limit_kobo: {type: integer, format: int64, minimum: 1}
+        approved_limit_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         cadence: {type: string}
         default_grace_hours: {type: integer, minimum: 0, maximum: 720}
         start_at: {type: string, format: date-time}
@@ -5350,7 +5692,7 @@ components:
       type: object
       required: [principal_kobo, goods_description, due_date, collection_at]
       properties:
-        principal_kobo: {type: integer, format: int64, minimum: 1}
+        principal_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         goods_description: {type: string}
         invoice_reference: {type: string}
         invoice_document_hash: {type: string}
@@ -5371,31 +5713,12 @@ components:
         external_reference: {type: string}
         state: {type: string, enum: [succeeded, partial, failed, pending]}
         provider_collection_id: {type: string}
-        succeeded_amount_kobo: {type: integer, format: int64, minimum: 0}
+        succeeded_amount_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
         failure_code: {type: string}
         retryable: {type: boolean}
         settlement_state: {type: string, enum: [settled, settlement_pending, reversed]}
         settlement_reference: {type: string}
         signature: {type: string, description: 'Lowercase hex HMAC-SHA256 of this object as compact JSON, with every field present in the documented order and an empty signature. See docs/platform-improvements/PROVIDER-CONTRACTS.md.'}
-    ProviderStatus:
-      type: object
-      required: [name, feature_enabled, capabilities, health]
-      properties:
-        name: {type: string}
-        feature_enabled: {type: boolean}
-        capabilities:
-          type: object
-          additionalProperties: {type: boolean}
-        health:
-          type: object
-          required: [state, healthy, consecutive_failures]
-          properties:
-            state: {type: string, enum: [closed, open, half_open]}
-            healthy: {type: boolean}
-            consecutive_failures: {type: integer, minimum: 0}
-            last_error: {type: string}
-            last_failure_at: {type: string, format: date-time}
-            open_until: {type: string, format: date-time}
     ReadinessReport:
       type: object
       required: [generated_at, environment, ready, gates, missing, pilot_limits]
@@ -5418,7 +5741,7 @@ components:
       type: object
       required: [disputed_amount_kobo, reason]
       properties:
-        disputed_amount_kobo: {type: integer, format: int64, minimum: 1}
+        disputed_amount_kobo: {type: integer, format: int64, minimum: 1, maximum: 9007199254740991}
         reason: {type: string}
         explanation: {type: string}
         collection_effect: {type: string, const: CONTESTED_ONLY, description: New disputes always hold the contested amount. Legacy effect values cannot change that behavior.}
@@ -5432,9 +5755,9 @@ components:
       required: [outcome, reason]
       properties:
         outcome: {type: string, enum: [upheld, rejected, partial, withdrawn]}
-        valid_principal_kobo: {type: integer, format: int64, minimum: 0}
-        adjustment_kobo: {type: integer, format: int64, minimum: 0}
-        remaining_disputed_kobo: {type: integer, format: int64, minimum: 0}
+        valid_principal_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        adjustment_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
+        remaining_disputed_kobo: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991}
         reason: {type: string}
     OperationInput:
       description: Individual and cumulative corrections must stay below the effective correction threshold (at most 1000000 kobo). Larger corrections use the separate durable admin-change approval workflow.
@@ -5611,24 +5934,6 @@ components:
         version:
           type: integer
           format: int64
-    Membership:
-      type: object
-      required: [id, organization_id, user_id, role, status, created_at]
-      properties:
-        id:
-          type: string
-        organization_id:
-          type: string
-        user_id:
-          type: string
-        role:
-          type: string
-          enum: [owner]
-        status:
-          type: string
-        created_at:
-          type: string
-          format: date-time
     OrganizationRequest:
       type: object
       required: [legal_name, business_type, business_address, industry]

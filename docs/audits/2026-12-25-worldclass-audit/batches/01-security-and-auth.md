@@ -67,7 +67,7 @@
 
 ### 7. [HIGH] Hardcoded fallback crypto key, HMAC/AES key reuse without domain separation, and missing AES-GCM AAD
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/buyers/crypto.go` derives separate HKDF keys per purpose, binds each sealed value to its row and refuses to run without a key; older values still open)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `41-46, 589-616`)
 - **Category**: `Security & Auth / Cryptography`
@@ -207,7 +207,7 @@
 
 ### 21. [HIGH] HTTP GET reconcilePayments mutates authoritative balances without CSRF, step-up, or write permission
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/web/credit_payment_handlers.go` GET only compares balances; the rebuild is a separate POST with finance permission, CSRF, step-up, idempotency key and audit event)
 - **Shard**: `02_internal_web_core`
 - **File**: `internal/web/credit_payment_handlers.go` (lines `91-135`)
 - **Category**: `Security & Auth / Financial Correctness`

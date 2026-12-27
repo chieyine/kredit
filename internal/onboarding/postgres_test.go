@@ -2,7 +2,9 @@ package onboarding
 
 import (
 	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,6 +32,7 @@ func TestPostgresOnboardingPersistsVersionsMasksSettlementAndReconcilesExpiry(t 
 	}
 	defer func() {
 		_, _ = pool.Exec(ctx, `DELETE FROM app.organizations WHERE id=$1`, orgID)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.platform_role_assignments WHERE user_id=$1`, userID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.users WHERE id=$1`, userID)
 	}()
 	store := NewPostgresStore(pool)
@@ -43,6 +46,9 @@ func TestPostgresOnboardingPersistsVersionsMasksSettlementAndReconcilesExpiry(t 
 	}
 	p, _, err = store.UpdateSettlement(orgID, userID, SettlementInput{ExpectedVersion: p.Version, Provider: "provider", ProviderReference: "opaque-provider-reference", BankName: "Demo Bank", AccountName: "Onboarding Test Ltd", AccountLast4: "9876"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_owner',$1::uuid,'Synthetic reviewer')`, userID); err != nil {
 		t.Fatal(err)
 	}
 	p, _, err = store.RecordSettlementDecision(orgID, userID, "verified", "")
@@ -97,4 +103,75 @@ func containsText(value, part string) bool {
 		}
 	}
 	return false
+}
+
+func TestSettlementApprovalNeedsIdentityAndRegistration(t *testing.T) {
+	if os.Getenv("KREDIT_INTEGRATION") != "1" || os.Getenv("DATABASE_URL") == "" {
+		t.Skip("KREDIT_INTEGRATION=1 and DATABASE_URL are required")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user, org := uuid.NewString(), uuid.NewString()
+	exec(`INSERT INTO app.users(id,normalized_email,status) VALUES($1,$2,'active')`, user, "settlement-"+user+"@example.test")
+	exec(`INSERT INTO app.organizations(id,legal_name,business_type,business_address,industry,status) VALUES($1,'Ada Stores','unregistered_business','Lagos','testing','onboarding')`, org)
+	exec(`INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'platform_owner',$1::uuid,'Synthetic reviewer')`, user)
+	defer func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM app.settlement_registrations WHERE organization_id=$1`, org)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.organizations WHERE id=$1`, org)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.platform_role_assignments WHERE user_id=$1`, user)
+		_, _ = pool.Exec(ctx, `DELETE FROM app.users WHERE id=$1`, user)
+	}()
+	store := NewPostgresStore(pool)
+	p, err := store.Ensure(org, user, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, _, err = store.UpdateRepresentative(org, user, RepresentativeInput{ExpectedVersion: p.Version, Name: "Ada Trader", Title: "Owner"}); err != nil {
+		t.Fatal(err)
+	}
+	evidence := SettlementEvidence{Provider: "provider", ConnectionIdentity: strings.Repeat("a", 64)}
+	submit := func(holder string) {
+		t.Helper()
+		if p, _, err = store.UpdateSettlement(org, user, SettlementInput{ExpectedVersion: p.Version, Provider: "provider", ProviderReference: "destination", BankName: "Demo Bank", AccountName: holder, AccountLast4: "9876"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(want error) {
+		t.Helper()
+		if _, _, err := store.ApproveSettlement(org, user, "destination", p.Version, evidence, "Reviewed ownership evidence"); !errors.Is(err, want) {
+			t.Fatalf("approval: got %v, want %v", err, want)
+		}
+		if saved, _, err := NewPostgresStore(pool).Get(org); err != nil || saved.SettlementState != "pending_verification" {
+			t.Fatalf("a refused approval was saved: %s %v", saved.SettlementState, err)
+		}
+	}
+	submit("Ada Trader")
+	refused(ErrSettlementIdentity) // no identity check yet
+	if p, _, err = store.SubmitKYB(org, user, "kyb-reference", p.Version); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, err = store.RecordKYBDecision(org, user, "approved", "owner_identity_approved", time.Now().UTC().Add(24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	refused(ErrSettlementEvidence) // no provider registration
+	exec(`INSERT INTO app.settlement_registrations(id,organization_id,provider,connection_identity,bank_code,account_last4,state,result) VALUES($1,$2::uuid,'provider',$3,'058','9876','REGISTERED','{"provider_reference":"destination","account_name":"Ada Trader"}')`, strings.Repeat("b", 32)+strings.ReplaceAll(org, "-", ""), org, evidence.ConnectionIdentity)
+	exec(`UPDATE app.settlement_registrations SET state='MISMATCHED' WHERE organization_id=$1::uuid`, org)
+	refused(ErrSettlementEvidence) // a mismatched registration is not evidence
+	exec(`UPDATE app.settlement_registrations SET state='REGISTERED' WHERE organization_id=$1::uuid`, org)
+	submit("Somebody Else")
+	refused(ErrSettlementIdentity) // another person's account
+	submit("Ada Trader")
+	if _, _, err := store.ApproveSettlement(org, user, "destination", p.Version, evidence, "Reviewed ownership evidence"); err != nil {
+		t.Fatalf("valid evidence was refused: %v", err)
+	}
 }

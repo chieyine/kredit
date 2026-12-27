@@ -27,6 +27,15 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'kredit_app and kredit_worker must be unprivileged NOLOGIN roles; correct role drift before applying grants';
     END IF;
+    -- The backup role alone reads past row security, and the migrator alone may
+    -- create databases. Neither may sign in directly or hold anything wider.
+    IF EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE (rolname='kredit_migrator' AND (rolcanlogin OR rolsuper OR rolcreaterole OR rolreplication OR rolbypassrls))
+           OR (rolname='kredit_backup' AND (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication))
+    ) THEN
+        RAISE EXCEPTION 'kredit_migrator or kredit_backup holds unexpected sign-in or administrative privileges; correct role drift before applying grants';
+    END IF;
 END
 $$;
 
@@ -335,11 +344,8 @@ GRANT EXECUTE ON FUNCTION app.purchase_obligation_read(uuid) TO kredit_app,kredi
 -- 195: Canonical organization consolidation functions
 GRANT EXECUTE ON FUNCTION app.organization_purchasing_profile(uuid), app.purchasing_profile_organization(uuid), app.can_purchase_organization(uuid, text, bigint) TO kredit_app, kredit_worker;
 
--- 198: Item-level order lifecycles, shipments, delivery receipts, and credit notes
-REVOKE ALL ON app.order_line_items, app.order_shipments, app.order_shipment_items, app.order_delivery_receipts, app.order_credit_notes FROM kredit_app, kredit_worker;
-GRANT SELECT, INSERT, UPDATE, DELETE ON app.order_line_items, app.order_shipments, app.order_shipment_items, app.order_delivery_receipts, app.order_credit_notes TO kredit_app, kredit_worker;
-
--- 199: Order evidence functions (the terms-import tables were removed in 213)
+-- 198/199: Item-level order lifecycles, shipments, delivery receipts, and credit notes.
+-- The terms-import tables were removed in 213.
 REVOKE ALL ON FUNCTION app.order_supplier_authorized(uuid,text[]),app.order_evidence_visible(uuid),app.apply_order_shipment_item(),app.complete_order_receipt(),app.guard_order_credit_note() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.order_supplier_authorized(uuid,text[]),app.order_evidence_visible(uuid) TO kredit_app;
 REVOKE ALL ON app.order_line_items,app.order_shipments,app.order_shipment_items,app.order_delivery_receipts,app.order_credit_notes FROM kredit_app,kredit_worker;
@@ -384,5 +390,40 @@ REVOKE INSERT,UPDATE,DELETE ON app.collection_rechecks FROM kredit_app,kredit_wo
 GRANT EXECUTE ON FUNCTION app.claim_collection_rechecks(integer),app.flag_collection_dispute(uuid,text),app.purge_expired_private_data() TO kredit_worker;
 GRANT EXECUTE ON FUNCTION app.mandate_unused_capacity(uuid),app.operations_notice_recipients(text,uuid) TO kredit_app;
 GRANT EXECUTE ON FUNCTION app.notification_for_submission(text,text) TO kredit_app,kredit_worker;
+
+-- The worker moves money, sends messages and scans files. People's own records,
+-- their requests, disputes, sign-in state and staff decisions are written only
+-- through the application, on behalf of the person who is signed in.
+REVOKE INSERT,UPDATE,DELETE ON
+    app.consumer_sales,app.consumer_settings,app.consumer_restrictions,app.consumer_events,
+    app.correction_requests,app.correction_decisions,
+    app.privacy_requests,app.privacy_exports,app.privacy_request_events,
+    app.disputes,app.dispute_decisions,app.dispute_evidence,app.drawdown_receipt_disputes,
+    app.operation_actions,app.operations_commands,app.operations_command_events,
+    app.admin_change_requests,app.admin_change_events,app.admin_assignment_events,app.admin_review_assignments,
+    app.support_cases,app.support_case_events,
+    app.account_recovery_requests,app.account_recovery_codes,app.account_recovery_events,app.account_recovery_evidence,app.account_recovery_rate_limits,
+    app.otp_challenges,app.sessions,app.mfa_methods,app.users,app.memberships,app.organizations,
+    app.persons,app.businesses,app.business_representatives,app.bank_account_references,
+    app.buyer_invitations,app.identity_consents,app.trade_relationships
+FROM kredit_worker;
+
+-- Views are read-only for both runtime roles, including any added later.
+DO $$
+DECLARE item record;
+BEGIN
+    FOR item IN SELECT schemaname,viewname FROM pg_views WHERE schemaname IN ('app','ledger') LOOP
+        EXECUTE format('REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON %I.%I FROM kredit_app,kredit_worker',item.schemaname,item.viewname);
+    END LOOP;
+END
+$$;
+
+-- Settings are changed and superseded, never removed.
+REVOKE DELETE,TRUNCATE ON app.platform_governance,app.platform_settings FROM kredit_app;
+
+-- Narrow functions from migrations 224-228.
+GRANT EXECUTE ON FUNCTION app.is_platform_staff(uuid) TO kredit_app,kredit_worker;
+GRANT EXECUTE ON FUNCTION app.connection_setting(text) TO kredit_app,kredit_worker;
+GRANT EXECUTE ON FUNCTION app.record_invitation_lookup(uuid,integer,integer),app.unavailable_business_match(text) TO kredit_app;
 
 COMMIT;

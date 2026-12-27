@@ -37,6 +37,7 @@ const (
 	PermissionAdminFinancial     Permission = "platform_financial:manage"
 	PermissionManageAccess       Permission = "platform_access:manage"
 	PermissionManagePolicies     Permission = "business_policy:manage"
+	PermissionReadPolicies       Permission = "business_policy:read"
 	PermissionReadOrganization   Permission = "organization:read"
 	PermissionManageOrganization Permission = "organization:manage"
 	PermissionInviteBuyers       Permission = "buyers:invite"
@@ -91,6 +92,8 @@ func CanPlatform(role PlatformRole, permission Permission) bool {
 		return role == PlatformAdministrator
 	case PermissionManagePolicies:
 		return role == PlatformAdministrator || role == PlatformPolicyManager
+	case PermissionReadPolicies:
+		return role == PlatformAdministrator || role == PlatformPolicyManager || role == PlatformApprover
 	case PermissionApproveChanges:
 		return role == PlatformAdministrator || role == PlatformApprover
 	case PermissionReadFinancial:

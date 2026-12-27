@@ -221,7 +221,7 @@
 				<label
 					>Receiving account number<input
 						bind:value={number}
-						pattern="[0-9]{10}"
+						pattern={'[0-9]{10}'}
 						maxlength="10"
 						required
 						disabled={busy}

@@ -8,8 +8,8 @@ import (
 )
 
 func TestBuyerInvitationIsSingleUseAndCreatesVerifiedPortal(t *testing.T) {
-	store := NewStore("test-key", identity.NewMockProvider())
-	result, err := store.CreateInvitation("sales-user", "supplier-org", CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Royal Pharmacy Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "pharmacy"})
+	store := NewStore(testKey, identity.NewMockProvider())
+	result, err := store.CreateInvitation(context.Background(), "sales-user", "supplier-org", CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Royal Pharmacy Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "pharmacy"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +56,10 @@ func TestBuyerInvitationIsSingleUseAndCreatesVerifiedPortal(t *testing.T) {
 }
 
 func TestSecondSupplierInvitationReusesVerifiedIdentity(t *testing.T) {
-	s := NewStore("key", identity.NewMockProvider())
+	s := NewStore(testKey, identity.NewMockProvider())
 	var first Portal
 	for _, supplier := range []string{"supplier-a", "supplier-b"} {
-		invite, err := s.CreateInvitation("owner", supplier, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "retail"})
+		invite, err := s.CreateInvitation(context.Background(), "owner", supplier, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "retail"})
 		if err != nil {
 			t.Fatal(err)
 		}

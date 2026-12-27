@@ -1,9 +1,12 @@
 """Synthetic validator tests, not provider certification evidence."""
 import copy
 import hashlib
+import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from evidence_files import load_manifest
 from verify_provider_evidence import CONTRACTS, validate
 
 
@@ -16,7 +19,7 @@ class EvidenceTests(unittest.TestCase):
         (self.root / "case.json").write_bytes(data)
         self.pack = {
             "schema_version": 1, "provider": "mono-sweep", "environment": "mono-sandbox",
-            "adapter_commit": "a" * 40, "completed_at": "2020-01-01T00:00:00Z",
+            "adapter_commit": "a" * 40, "completed_at": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
             "sweep_access_confirmed": True, "partial_sweep_access_confirmed": True,
             "human_review_complete": True, "reviewer": "test-reviewer",
             "provider_confirmation_reference": "restricted-test-reference",
@@ -40,6 +43,10 @@ class EvidenceTests(unittest.TestCase):
             lambda p: p.update(human_review_complete=False),
             lambda p: p.update(environment="local-fixture"),
             lambda p: p.update(completed_at="2999-01-01T00:00:00Z"),
+            lambda p: p.update(completed_at="2020-01-01T00:00:00Z"),
+            lambda p: p.update(reviewer="  "),
+            lambda p: p.update(reviewer=["someone"]),
+            lambda p: p["scenarios"][0].update(actual=" "),
             lambda p: p["scenarios"].pop(),
             lambda p: p["scenarios"][0].update(status="pending"),
             lambda p: p["scenarios"][0].update(source="synthetic"),
@@ -55,6 +62,20 @@ class EvidenceTests(unittest.TestCase):
             pack = copy.deepcopy(self.pack)
             pack["scenarios"][0]["evidence"] = [{"path": path, "sha256": digest}]
             self.assertTrue(validate(pack, self.root))
+
+    def test_empty_file_rejected(self):
+        (self.root / "empty.json").write_bytes(b"")
+        self.pack["scenarios"][0]["evidence"] = [{"path": "empty.json", "sha256": hashlib.sha256(b"").hexdigest()}]
+        self.assertTrue(validate(self.pack, self.root))
+
+    def test_manifest_reader_refuses_repeated_keys_pipes_and_large_files(self):
+        manifest = self.root / "manifest.json"
+        manifest.write_text('{"findings": ["open"], "findings": []}')
+        pipe = self.root / "pipe"
+        os.mkfifo(pipe)
+        for path, limit in ((manifest, 1024), (manifest, 4), (pipe, 1024)):
+            with self.subTest(path=path.name, limit=limit), self.assertRaises(ValueError):
+                load_manifest(path, limit)
 
     def test_malformed_manifest(self):
         for pack in ([], None, {"scenarios": [None]}, {"scenarios": "invalid"}):

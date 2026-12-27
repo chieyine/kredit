@@ -59,7 +59,7 @@ func (s *Server) createBuyerInvitation(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	result, err := s.runtime.Buyers.CreateInvitation(user.ID, organizationID, buyers.CreateInvitationInput{SourceReference: input.SourceReference, Target: input.Target, TargetType: strings.ToLower(input.TargetType), LegalName: input.LegalName, TradingName: input.TradingName, BusinessType: input.BusinessType, BusinessAddress: input.BusinessAddress, Industry: input.Industry})
+	result, err := s.runtime.Buyers.CreateInvitation(r.Context(), user.ID, organizationID, buyers.CreateInvitationInput{SourceReference: input.SourceReference, Target: input.Target, TargetType: strings.ToLower(input.TargetType), LegalName: input.LegalName, TradingName: input.TradingName, BusinessType: input.BusinessType, BusinessAddress: input.BusinessAddress, Industry: input.Industry})
 	if err != nil {
 		writeProblem(w, http.StatusUnprocessableEntity, "buyer_invitation_invalid", err.Error())
 		return

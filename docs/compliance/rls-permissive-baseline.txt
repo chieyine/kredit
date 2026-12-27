@@ -1,2 +1,17 @@
-# No app/worker blanket role policy may override a tenant policy.
-# Migrations 158–163 completed the fourteen remaining Phase 2 tables.
+# Tables where a role-only rule is combined with a tenant rule. No rule here may
+# apply to the application role: every entry is the background worker, which has
+# no signed-in person and serves every business. Migrations 158-163 completed
+# the fourteen remaining Phase 2 tables. Every entry needs a reason.
+#
+# The worker sends the notices these acknowledgements answer (076).
+app.collection_notice_acknowledgements
+# The worker credits agents, matures earnings and prepares payouts (153).
+app.dsa_agents
+app.dsa_earnings
+app.dsa_payouts
+app.dsa_referrals
+# The worker checks a permission before each debit; read only (052).
+app.payment_mandates
+# The worker posts and reconciles journals across businesses (227). Its journal
+# work is not limited to one business at a time.
+ledger.transactions

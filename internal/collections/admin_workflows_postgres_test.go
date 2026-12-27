@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"kredit/internal/db"
 	"kredit/internal/operations"
 	"kredit/internal/outbox"
 	"kredit/internal/payments"
@@ -15,7 +16,21 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func workflowActors(t *testing.T, f collectionFixture) (string, string, *operations.PostgresStore) {
+// workflowStore signs each person in the way the admin handlers do.
+type workflowStore struct{ *operations.PostgresStore }
+
+func (s workflowStore) as(ctx context.Context, actor string) context.Context {
+	identity, _ := db.TenantFromContext(ctx)
+	return db.WithTenantContext(ctx, actor, identity.OrganizationID)
+}
+func (s workflowStore) ProposeChange(ctx context.Context, actor string, in operations.ChangeProposal) error {
+	return s.PostgresStore.ProposeChange(s.as(ctx, actor), actor, in)
+}
+func (s workflowStore) DecideChange(ctx context.Context, id, actor, decision, reason string, buyer bool) error {
+	return s.PostgresStore.DecideChange(s.as(ctx, actor), id, actor, decision, reason, buyer)
+}
+
+func workflowActors(t *testing.T, f collectionFixture) (string, string, workflowStore) {
 	t.Helper()
 	ctx := context.Background()
 	actors := []string{uuid.NewString(), uuid.NewString()}
@@ -42,7 +57,7 @@ func workflowActors(t *testing.T, f collectionFixture) (string, string, *operati
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	return actors[0], actors[1], operations.NewPostgresStore(pool, outbox.NewStore(pool), nil)
+	return actors[0], actors[1], workflowStore{operations.NewPostgresStore(pool, outbox.NewStore(pool), nil)}
 }
 func proposal(f collectionFixture, kind string) operations.ChangeProposal {
 	return operations.ChangeProposal{ID: uuid.NewString(), ObligationID: f.id, Kind: kind, Reason: "Documented financial correction request", Values: operations.ChangeValues{Amount: 2000000}, ExpiresAt: time.Now().Add(7 * 24 * time.Hour).Truncate(time.Microsecond)}
@@ -74,11 +89,16 @@ func TestAdminWorkflowIndependentCorrectionAndConcurrentApproval(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	success := make(chan bool, 2)
+	var refusals sync.Map
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			success <- s.DecideChange(ctx, in.ID, checker, "approve", "Independently verified supporting evidence", false) == nil
+			err := s.DecideChange(ctx, in.ID, checker, "approve", "Independently verified supporting evidence", false)
+			if err != nil {
+				refusals.Store(err.Error(), true)
+			}
+			success <- err == nil
 		}()
 	}
 	wg.Wait()
@@ -90,6 +110,7 @@ func TestAdminWorkflowIndependentCorrectionAndConcurrentApproval(t *testing.T) {
 		}
 	}
 	if n != 1 {
+		refusals.Range(func(reason, _ any) bool { t.Log(reason); return true })
 		t.Fatalf("approved %d times", n)
 	}
 	var outstanding int64

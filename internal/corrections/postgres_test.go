@@ -34,7 +34,11 @@ func TestPostgresCorrectionIsRestartSafeAndEnforcesSeparateReviewer(t *testing.T
 			t.Fatal(err)
 		}
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'compliance_reviewer',$1::uuid,'Synthetic correction review')`, reviewerID); err != nil {
+		t.Fatal(err)
+	}
 	defer func() {
+		_, _ = pool.Exec(ctx, `DELETE FROM app.platform_role_assignments WHERE user_id=$1::uuid`, reviewerID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.correction_decisions WHERE request_id IN(SELECT id FROM app.correction_requests WHERE organization_id=$1::uuid)`, organizationID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.correction_requests WHERE organization_id=$1::uuid`, organizationID)
 		_, _ = pool.Exec(ctx, `DELETE FROM app.organizations WHERE id=$1::uuid`, organizationID)
@@ -83,7 +87,10 @@ func TestPostgresCorrectionIsRestartSafeAndEnforcesSeparateReviewer(t *testing.T
 	if err != nil || len(own) != 1 || len(own[0].Decisions) != 1 || own[0].Decisions[0].CorrectionID != decision.ID {
 		t.Fatalf("durable correction annotation missing: %v", err)
 	}
-	other, err := restarted.ReadForBuyer(ctx, reviewerID)
+	if _, err := restarted.ReadForBuyer(ctx, reviewerID); err == nil {
+		t.Fatal("somebody else's corrections were readable")
+	}
+	other, err := restarted.ReadForBuyer(db.WithTenantContext(ctx, reviewerID, ""), reviewerID)
 	if err != nil || len(other) != 0 {
 		t.Fatalf("unrelated request exposed: %v", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"kredit/internal/businesspolicy"
 	"kredit/internal/db"
 	"kredit/internal/ledger"
+	"kredit/internal/payments"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,12 @@ type PostgresEngine struct {
 	noticeMinimum          time.Duration
 	pool                   collectionDatabase
 	base                   *Engine
+}
+
+// transactionalPayments records a payment inside the caller's transaction.
+type transactionalPayments interface {
+	RecordTx(context.Context, pgx.Tx, payments.RecordInput) (payments.Payment, payments.Allocation, error)
+	AfterCommit(string)
 }
 
 type collectionDatabase interface {
@@ -339,12 +346,9 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 			return err
 		}
 	}
-	// Serialize mutations without locking the obligation row. Creating the
-	// FK-backed snapshot before calling the payment repository takes a key-share
-	// lock on app.obligations; the payment transaction then needs FOR UPDATE on
-	// that same row and deadlocks against its caller. The advisory transaction
-	// lock is scoped to this aggregate and does not interfere with the atomic
-	// payment transaction.
+	// Serialize mutations of one collection without holding its obligation row
+	// while a provider answers. Recording a payment takes that row lock later, in
+	// this same transaction.
 	var locked bool
 	if err := tx.QueryRow(ctx, `SELECT pg_try_advisory_xact_lock(hashtextextended($1,73421))`, id).Scan(&locked); err != nil {
 		return err
@@ -360,6 +364,15 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 		return err
 	}
 	local := e.fresh()
+	recorded := false
+	recorder, transactional := e.base.payments.(transactionalPayments)
+	if transactional {
+		local.recordPayment = func(callCtx context.Context, input payments.RecordInput) error {
+			_, _, err := recorder.RecordTx(callCtx, tx, input)
+			recorded = recorded || err == nil
+			return err
+		}
+	}
 	if e.requireSettlementRoute {
 		local.settlementRoute = func(callCtx context.Context, obligation string, amount ledger.Money) (*SettlementRoute, error) {
 			route, err := freezeSettlementRoute(callCtx, tx, obligation)
@@ -431,7 +444,13 @@ func (e *PostgresEngine) mutate(ctx context.Context, id string, operation func(*
 			return errors.New("the saved settlement destination cannot change")
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if recorded {
+		recorder.AfterCommit(id)
+	}
+	return nil
 }
 func (e *PostgresEngine) load(ctx context.Context, id string) (*Engine, error) {
 	if e == nil || e.pool == nil {

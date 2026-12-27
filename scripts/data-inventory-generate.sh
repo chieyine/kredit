@@ -3,6 +3,7 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+source "$root_dir/scripts/pg-url.sh"
 : "${DATABASE_URL:?DATABASE_URL is required}"
 
 # Heuristics are review proposals, never replacements for explicit field records.
@@ -12,7 +13,7 @@ temporary="$(mktemp "${output}.XXXXXX")"
 trap 'rm -f "$temporary"' EXIT
 {
   printf 'schema\ttable\tfield\tclassification\tsubject\tsource\tpurpose\tlawful_basis\treaders\twriters\tprotection\tretention\tdeletion_hold_behavior\tprocessor\tlocation_transfer\towner\n'
-  psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -A -F $'\t' -t -c "
+  pg_with_url "$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 -A -F $'\t' -t -c "
     SELECT c.table_schema,c.table_name,c.column_name,
       CASE
         WHEN c.table_name='platform_settings' AND c.column_name IN ('value','secret_fingerprint') THEN 'restricted_authentication'

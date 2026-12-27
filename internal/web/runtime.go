@@ -57,6 +57,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// scoped runs each statement as the identity carried by its context, so tenant
+// and staff row rules apply. Use it for every read that is not a definer call.
+func (r *Runtime) scoped() *db.ScopedDatabase { return &db.ScopedDatabase{Pool: r.Database.Raw()} }
+
 type Runtime struct {
 	Settlement                settlement.Provider
 	BusinessPolicies          *businesspolicy.Store
@@ -207,7 +211,7 @@ func NewRuntimeWithDB(cfg config.Config, database *db.Pool) *Runtime {
 		if cfg.MonoSecretKey != "" {
 			resolveCustomer := func(ctx context.Context, userID, businessID string) (string, error) {
 				var reference string
-				err := database.Raw().QueryRow(ctx, `SELECT provider_customer_reference FROM app.provider_customer_bindings WHERE provider=$3 AND buyer_user_id=$1::uuid AND buyer_business_id=$2::uuid`, userID, businessID, cfg.MonoAccount()).Scan(&reference)
+				err := (&db.ScopedDatabase{Pool: database.Raw()}).QueryRow(db.WithTenantContext(ctx, userID, ""), `SELECT provider_customer_reference FROM app.provider_customer_bindings WHERE provider=$3 AND buyer_user_id=$1::uuid AND buyer_business_id=$2::uuid`, userID, businessID, cfg.MonoAccount()).Scan(&reference)
 				return reference, err
 			}
 			// The key decides the environment, and configuration has already

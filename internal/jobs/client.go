@@ -489,6 +489,25 @@ func (w *DocumentWorker) Work(ctx context.Context, job *river.Job[DocumentArgs])
 	return w.Handler(ctx, job.Args.Operation, job.Args.DocumentID)
 }
 
+const (
+	// jobTimeout covers a webhook's two minute budget and stays inside its five
+	// minute inbox lease.
+	jobTimeout = 3 * time.Minute
+	// queueWorkers is the full-size total of the queues below, excluding the
+	// default queue's single worker.
+	queueWorkers = 42
+	// reservedConns stay free for River's own polling and leadership, the outbox
+	// loop, the default queue and the transactions some jobs open beside another.
+	reservedConns = 5
+)
+
+// workerShares scales every queue to the connections the process really has.
+// Forty-three workers on a pool of twenty wait on each other until jobs fail.
+func workerShares(maxConns int) func(int) int {
+	budget := min(queueWorkers, max(6, maxConns-reservedConns))
+	return func(full int) int { return max(1, full*budget/queueWorkers) }
+}
+
 type Client struct{ inner *river.Client[pgx.Tx] }
 
 func NewClientWithHandlers(pool *pgxpool.Pool, logger *slog.Logger, handlers Handlers) (*Client, error) {
@@ -513,16 +532,18 @@ func NewClientWithHandlers(pool *pgxpool.Pool, logger *slog.Logger, handlers Han
 	if handlers.Document != nil {
 		river.AddWorker(workers, &DocumentWorker{Handler: handlers.Document})
 	}
+	share := workerShares(int(pool.Config().MaxConns))
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Queues: map[string]river.QueueConfig{
 			river.QueueDefault:  {MaxWorkers: 1},
-			QueueProvider:       {MaxWorkers: 8},
-			QueueCollections:    {MaxWorkers: 12},
-			QueueReconciliation: {MaxWorkers: 4},
-			QueueNotifications:  {MaxWorkers: 12},
-			QueueDocuments:      {MaxWorkers: 4},
-			QueueMaintenance:    {MaxWorkers: 2},
+			QueueProvider:       {MaxWorkers: share(8)},
+			QueueCollections:    {MaxWorkers: share(12)},
+			QueueReconciliation: {MaxWorkers: share(4)},
+			QueueNotifications:  {MaxWorkers: share(12)},
+			QueueDocuments:      {MaxWorkers: share(4)},
+			QueueMaintenance:    {MaxWorkers: share(2)},
 		},
+		JobTimeout:   jobTimeout,
 		Workers:      workers,
 		Schema:       "jobs",
 		Middleware:   []rivertype.Middleware{&TelemetryMiddleware{Tracer: handlers.Tracer, Metrics: handlers.Metrics}},

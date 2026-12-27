@@ -1,21 +1,50 @@
+# Needs the contrib distribution of the collector (health_check, bearertokenauth,
+# transform). Settings: OTLP_RECEIVER_TOKEN, OTLP_TLS_CERT_FILE, OTLP_TLS_KEY_FILE,
+# OBSERVABILITY_OTLP_ENDPOINT (https) and OBSERVABILITY_OTLP_TOKEN. Give the API and
+# worker the receiver token in OTEL_EXPORTER_OTLP_HEADERS.
+extensions:
+  health_check: {endpoint: "${env:OTLP_HEALTH_ADDRESS:-127.0.0.1:13133}"}
+  bearertokenauth/receiver: {token: "${env:OTLP_RECEIVER_TOKEN}"}
 receivers:
   otlp:
     protocols:
-      http: {endpoint: "0.0.0.0:4318"}
+      http:
+        # Set OTLP_LISTEN_ADDRESS to the private address the API can reach.
+        endpoint: "${env:OTLP_LISTEN_ADDRESS:-127.0.0.1:4318}"
+        max_request_body_size: 4194304
+        auth: {authenticator: bearertokenauth/receiver}
+        tls:
+          cert_file: ${env:OTLP_TLS_CERT_FILE}
+          key_file: ${env:OTLP_TLS_KEY_FILE}
+          min_version: "1.2"
 processors:
-  memory_limiter: {check_interval: 1s, limit_mib: 256}
+  memory_limiter: {check_interval: 1s, limit_mib: 256, spike_limit_mib: 64}
   batch: {send_batch_size: 512, timeout: 5s}
   attributes/privacy:
     actions:
-      - {key: http.request.header.authorization, action: delete}
-      - {key: http.request.header.cookie, action: delete}
-      - {key: db.statement, action: delete}
+      # Header values and SQL text never leave this deployment. Addresses and
+      # queries can hold sign-in tokens, so only the route template is kept.
+      - {pattern: "(?i)^http\\.(request|response)\\.header\\..*", action: delete}
+      - {pattern: "^(db\\.(statement|query\\.text)|url\\.(full|query)|http\\.(url|target))$", action: delete}
+      - {pattern: "^(client\\.address|net\\.(peer|sock\\.peer)\\..*|network\\.peer\\.address|http\\.client_ip|enduser\\..*)$", action: delete}
+  transform/tokens:
+    error_mode: propagate
+    trace_statements:
+      - context: span
+        statements:
+          # /pay/{token}, /receipt/{token}, /c/{token} and invitation links.
+          - replace_pattern(attributes["url.path"], "/(pay|receipt|c|buyer-invitations|invitations|public)/[^/?]+", "/$$1/{token}")
+          - replace_pattern(name, "/(pay|receipt|c|buyer-invitations|invitations|public)/[^/? ]+", "/$$1/{token}")
 exporters:
   otlphttp:
     endpoint: ${env:OBSERVABILITY_OTLP_ENDPOINT}
     headers: {Authorization: "Bearer ${env:OBSERVABILITY_OTLP_TOKEN}"}
+    tls: {insecure: false, min_version: "1.2"}
+    retry_on_failure: {enabled: true, max_elapsed_time: 5m}
+    sending_queue: {enabled: true, queue_size: 1000}
 service:
+  extensions: [health_check, bearertokenauth/receiver]
   pipelines:
-    traces: {receivers: [otlp], processors: [memory_limiter, attributes/privacy, batch], exporters: [otlphttp]}
+    traces: {receivers: [otlp], processors: [memory_limiter, attributes/privacy, transform/tokens, batch], exporters: [otlphttp]}
   telemetry:
     logs: {level: info}

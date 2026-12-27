@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import re
-from datetime import datetime, timezone
+import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from evidence_files import load_manifest, text, verify_file
+
+# A provider changes its sandbox and contract, so old results prove nothing.
+MAX_AGE = timedelta(days=90)
 REQUIRED = set(range(1, 22))
 CONTRACTS = {"retrieve_debit_path", "partial_result_shape", "reference_identity", "mandate_validity", "cancellation_semantics"}
 
@@ -27,14 +30,14 @@ def validate(pack: dict, root: Path, adapter_commit: str | None = None) -> list[
     for flag in ("sweep_access_confirmed", "partial_sweep_access_confirmed", "human_review_complete"):
         if pack.get(flag) is not True:
             errors.append(f"Required confirmation missing: {flag}.")
-    if not pack.get("reviewer") or not pack.get("provider_confirmation_reference"):
+    if not text(pack.get("reviewer")) or not text(pack.get("provider_confirmation_reference")):
         errors.append("Reviewer and restricted provider confirmation reference are required.")
     try:
         stamp = datetime.fromisoformat(str(pack.get("completed_at", "")).replace("Z", "+00:00"))
-        if stamp.tzinfo is None or stamp > datetime.now(timezone.utc):
+        if stamp.tzinfo is None or not timedelta(0) <= datetime.now(timezone.utc) - stamp <= MAX_AGE:
             raise ValueError
     except ValueError:
-        errors.append("A real, non-future, timezone-aware completion date is required.")
+        errors.append("A real, timezone-aware completion date within the last 90 days is required.")
     confirmed = pack.get("contract_confirmations", {})
     if not isinstance(confirmed, dict) or any(confirmed.get(key) is not True for key in CONTRACTS):
         errors.append("Provider contract questions are not all confirmed.")
@@ -54,7 +57,7 @@ def validate(pack: dict, root: Path, adapter_commit: str | None = None) -> list[
             errors.append(prefix + ": actual sandbox pass evidence is missing.")
         if case.get("assertions_verified") is not True:
             errors.append(prefix + ": expected/actual assertions have not been reviewed.")
-        if not case.get("expected") or not case.get("actual"):
+        if not text(case.get("expected")) or not text(case.get("actual")):
             errors.append(prefix + ": record expected and actual outcomes.")
         refs = case.get("evidence")
         if not isinstance(refs, list) or not refs:
@@ -62,17 +65,7 @@ def validate(pack: dict, root: Path, adapter_commit: str | None = None) -> list[
             continue
         for evidence in refs:
             try:
-                relative = Path(evidence["path"])
-                digest = evidence["sha256"]
-                path = (root / relative).resolve()
-                if relative.is_absolute() or not path.is_relative_to(root) or not path.is_file():
-                    raise ValueError
-                if not re.fullmatch(r"[0-9a-f]{64}", str(digest)):
-                    raise ValueError
-                if path.stat().st_size > 16 * 1024 * 1024:
-                    raise ValueError
-                if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                    raise ValueError
+                verify_file(root, evidence["path"], evidence["sha256"], 16 * 1024 * 1024)
             except (OSError, ValueError, TypeError, KeyError):
                 errors.append(prefix + ": missing, unsafe or hash-mismatched evidence file.")
     if set(ids) != REQUIRED or len(ids) != 21:
@@ -87,15 +80,13 @@ def main() -> int:
     parser.add_argument("--adapter-commit", required=True, help="Exact reviewed 40-character candidate commit")
     args = parser.parse_args()
     try:
-        if args.manifest.stat().st_size > 16 * 1024 * 1024:
-            raise ValueError("manifest is too large")
-        pack = json.loads(args.manifest.read_text(encoding="utf-8"))
+        pack = load_manifest(args.manifest, 16 * 1024 * 1024)
     except (OSError, ValueError):
-        print("BLOCKED: evidence manifest is missing or invalid JSON.")
+        print("BLOCKED: evidence manifest is missing or invalid JSON.", file=sys.stderr)
         return 2
     errors = validate(pack, args.evidence_dir, args.adapter_commit)
     for error in errors:
-        print("BLOCKED: " + error)
+        print("BLOCKED: " + error, file=sys.stderr)
     if errors:
         return 2
     print("Evidence manifest and file hashes are complete. Human provenance review, provider approval and all release gates remain required. No production setting was changed.")

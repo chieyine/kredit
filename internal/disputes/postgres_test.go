@@ -79,7 +79,14 @@ func TestPostgresDisputeDecisionIsAtomicAndRestartSafe(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'dispute_reviewer',$1::uuid,'Synthetic dispute review')`, reviewerID); err != nil {
 		t.Fatal(err)
 	}
-	store := NewPostgresStore(runtimePool.Raw(), nil).ForContext(db.WithTenantContext(ctx, openerID, organizationID))
+	if _, err := NewPostgresStore(runtimePool.Raw(), nil).ForContext(db.WithTenantContext(ctx, reviewerID, "")).Open(OpenInput{ObligationID: obligationID, OpenedBy: openerID, DisputedAmountKobo: 2500, Reason: "Opened in another name"}); err == nil {
+		t.Fatal("a dispute was opened in another person's name")
+	}
+	if _, err := NewPostgresStore(runtimePool.Raw(), nil).ForContext(db.WithTenantContext(ctx, reviewerID, "")).Open(OpenInput{ObligationID: obligationID, OpenedBy: reviewerID, DisputedAmountKobo: 2500, Reason: "Not my purchase"}); err == nil {
+		t.Fatal("somebody else's purchase was disputed")
+	}
+	// The buyer signs in without any business scope.
+	store := NewPostgresStore(runtimePool.Raw(), nil).ForContext(db.WithTenantContext(ctx, openerID, ""))
 	opened, err := store.Open(OpenInput{ObligationID: obligationID, OpenedBy: openerID, DisputedAmountKobo: 2500, Reason: "Quantity mismatch"})
 	if err != nil {
 		t.Fatal(err)
@@ -87,6 +94,9 @@ func TestPostgresDisputeDecisionIsAtomicAndRestartSafe(t *testing.T) {
 	disputeID = opened.ID
 	if _, err := store.AddEvidence(disputeID, openerID, "", "Delivery was short"); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := store.AddEvidence(disputeID, reviewerID, "", "Added in another name"); err == nil {
+		t.Fatal("evidence was added in another person's name")
 	}
 	reviewStore := NewPostgresStore(runtimePool.Raw(), nil).ForContext(db.WithTenantContext(ctx, reviewerID, ""))
 	updated, decision, err := reviewStore.Decide(DecideInput{DisputeID: disputeID, ReviewerID: reviewerID, Outcome: "buyer_supported", AdjustmentKobo: 2500, RemainingDisputedKobo: 0, Reason: "Evidence confirmed"})

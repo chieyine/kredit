@@ -1,13 +1,14 @@
 package buyers
 
 import (
+	"context"
 	"kredit/internal/identity"
 	"sync"
 	"testing"
 )
 
 func TestImportedInvitationConcurrentReplayAndChangedDetails(t *testing.T) {
-	store := NewStore("import-fixture", identity.NewMockProvider())
+	store := NewStore(testKey, identity.NewMockProvider())
 	input := CreateInvitationInput{SourceReference: "roster:customer-1", Target: "owner@example.test", TargetType: "email", LegalName: "Distributor", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "food"}
 	results := make(chan CreateInvitationResult, 8)
 	var workers sync.WaitGroup
@@ -15,7 +16,7 @@ func TestImportedInvitationConcurrentReplayAndChangedDetails(t *testing.T) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			r, err := store.CreateInvitation("owner", "manufacturer", input)
+			r, err := store.CreateInvitation(context.Background(), "owner", "manufacturer", input)
 			if err != nil {
 				t.Error(err)
 				return
@@ -43,10 +44,10 @@ func TestImportedInvitationConcurrentReplayAndChangedDetails(t *testing.T) {
 	}
 	changed := input
 	changed.LegalName = "Different business"
-	if _, err := store.CreateInvitation("owner", "manufacturer", changed); err == nil {
+	if _, err := store.CreateInvitation(context.Background(), "owner", "manufacturer", changed); err == nil {
 		t.Fatal("reused source reference with different payload")
 	}
-	other, err := store.CreateInvitation("other-owner", "another-manufacturer", input)
+	other, err := store.CreateInvitation(context.Background(), "other-owner", "another-manufacturer", input)
 	if err != nil || other.RawToken == token {
 		t.Fatalf("import identity crossed supplier boundary: %v", err)
 	}

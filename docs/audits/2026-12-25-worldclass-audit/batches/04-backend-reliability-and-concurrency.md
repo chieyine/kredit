@@ -37,7 +37,7 @@
 
 ### 4. [HIGH] Lock-order inversion deadlock between StepUpSession and CompleteRecovery on app.mfa_methods and app.sessions
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/auth/postgres.go` and `internal/usercontrol/store.go` lock users, MFA methods and sessions in one order. No test races the two paths)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/auth/postgres.go` (lines `572-621`)
 - **Category**: `Concurrency & Deadlock`
@@ -47,7 +47,7 @@
 
 ### 5. [HIGH] Outbound HTTPS provider calls execute inside open DB transactions holding FOR UPDATE locks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/billing/authorized.go` and `bank.go` call providers with no open transaction, then recheck the row before saving)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/authorized.go` (lines `211-255, 394-415, 485-503, 530-550`)
 - **Category**: `Reliability & Concurrency`
@@ -57,7 +57,7 @@
 
 ### 6. [HIGH] FeeService.Notice holds a nested DB transaction across HTTP reconcile and marks review_required too late
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/billing/authorized.go` saves the review flag first and reconciles outside the transaction)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/billing/authorized.go` (lines `572-604`)
 - **Category**: `Financial Correctness & Concurrency`
@@ -77,7 +77,7 @@
 
 ### 8. [HIGH] Two-connection pool deadlock and non-atomic split-brain commit between mutate and payments.RecordContext
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/collections/postgres.go` records the payment inside the collection transaction)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/engine.go` (lines `623-635`)
 - **Category**: `Financial & Ledger Correctness / Concurrency`
@@ -97,7 +97,7 @@
 
 ### 10. [HIGH] Inverted lock order between recordReceiptTransaction and persistViewAs risks deadlocks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/credit/postgres.go` locks the sale before its snapshot. No test races the two paths)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/postgres.go` (lines `461, 493, 505`)
 - **Category**: `Concurrency & Deadlock Risk`
@@ -107,7 +107,7 @@
 
 ### 11. [HIGH] Dispute Open and AddEvidence overwrite tenant and actor RLS context from input parameters
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/disputes/postgres.go` uses only the signed-in identity; `app.lock_buyer_dispute_obligation` in migration 229 covers buyers)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/disputes/postgres.go` (lines `37-55, 81-96, 118`)
 - **Category**: `tenant_isolation`
@@ -117,7 +117,7 @@
 
 ### 12. [HIGH] River default 1m JobTimeout truncates 2m webhook budget and 43 workers oversubscribe default 20-conn pool
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/jobs/client.go` sets a 3 minute job limit and sizes workers to the connection pool)
 - **Shard**: `12_internal_db_jobs_reliability`
 - **File**: `internal/jobs/client.go` (lines `437, 516-530`)
 - **Category**: `Reliability & Concurrency`
@@ -167,7 +167,7 @@
 
 ### 17. [HIGH] ReviewRecovery holds global exclusive advisory lock and DB transaction across second DB query and external HTTP notification delivery
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/usercontrol/store.go` saves the approval, then sends outside the transaction; undelivered approvals return to the review list)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/usercontrol/store.go` (lines `351-383`)
 - **Category**: `Concurrency & Reliability`

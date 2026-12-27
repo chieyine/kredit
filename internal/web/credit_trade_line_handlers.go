@@ -10,6 +10,7 @@ import (
 	"kredit/internal/tradelines"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 func (s *Server) createTradeLine(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +46,10 @@ func (s *Server) createTradeLine(w http.ResponseWriter, r *http.Request) {
 	}
 	if mandate.AmountCeiling < in.ApprovedLimitKobo {
 		writeProblem(w, http.StatusUnprocessableEntity, "mandate_ceiling_insufficient", "the mandate ceiling does not cover the proposed trade-line limit")
+		return
+	}
+	if err := mandate.CoversLine(in.ApprovedLimitKobo, in.EndAt, time.Now()); err != nil {
+		writeProblem(w, http.StatusUnprocessableEntity, "mandate_cover_insufficient", err.Error())
 		return
 	}
 	line, err := s.runtime.ScopedTradeLines(r.Context()).CreateLine(tradelines.CreateLineInput{SupplierOrganizationID: orgID, BuyerUserID: in.BuyerUserID, BuyerBusinessID: in.BuyerBusinessID, ApprovedLimitKobo: ledger.Money(in.ApprovedLimitKobo), Cadence: in.Cadence, DefaultGraceHours: in.DefaultGraceHours, StartAt: in.StartAt, EndAt: in.EndAt, MandateID: mandate.ID, MandateActive: true, MandateVerified: true, TermsVersion: in.TermsVersion})

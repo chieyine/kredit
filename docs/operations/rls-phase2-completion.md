@@ -50,7 +50,8 @@ integration fixtures belong in a disposable database, never production.
 
 ## Deployment
 
-Apply migrations through 164 and reapply `infra/postgres/roles.sql` using the
+Apply every migration (164 or later; the [production cutover runbook](production-cutover-runbook.md)
+names the current version) and reapply `infra/postgres/roles.sql` using the
 migration administrator, then deploy the matching API and worker code. Stop or
 drain old workers before removing their blanket policies: older repositories
 without context propagation are incompatible with the stricter schema. Runtime

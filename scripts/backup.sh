@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
+source "$(dirname "${BASH_SOURCE[0]}")/pg-url.sh"
 
 backup_database_url="${BACKUP_DATABASE_URL:-${DATABASE_DIRECT_URL:-${DATABASE_URL:-}}}"
 : "${backup_database_url:?BACKUP_DATABASE_URL, DATABASE_DIRECT_URL, or DATABASE_URL is required}"
@@ -17,7 +18,7 @@ output="$archive_dir/backup.dump"
 # Runtime RLS-scoped credentials cannot produce a complete backup.
 dump_args=(--format=custom --no-owner --file="$output")
 if [[ -n "${BACKUP_DATABASE_ROLE:-}" ]]; then dump_args+=(--role="$BACKUP_DATABASE_ROLE"); fi
-pg_dump "${dump_args[@]}" "$backup_database_url"
+pg_with_url "$backup_database_url" pg_dump "${dump_args[@]}"
 chmod 600 "$output"
 # Decode the entire archive without connecting to or restoring a database.
 # A readable table of contents alone cannot detect a truncated data block.

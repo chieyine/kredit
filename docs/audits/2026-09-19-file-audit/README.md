@@ -37,4 +37,4 @@ The review was tied to checkout `ea7a5a88460857035362604f7dc86cef84bd9501`. Fina
 
 [Review limits and secondary observations](REVIEW-LIMITS.md) distinguish unconfirmed hypotheses, test-source inconsistencies and documentation gaps from the confirmed findings. No runtime, provider, deployment, security or legal certification is claimed.
 
-Machine-readable records: [per-file notes and hashes](reviews.json), [complete physical inventory](inventory.json), and [source declaration navigation index](code-index.json). The approximate index locates 6,294 declarations across 890 code files; it is a navigation aid, not an automated correctness check.
+Machine-readable records: [per-file notes and hashes](reviews.json), [inventory of the project's own files](inventory.json) (entries for `.git`, installed packages and build output were removed on 27 December 2026; the original is in the Git history), and [source declaration navigation index](code-index.json). The approximate index locates 6,294 declarations across 890 code files; it is a navigation aid, not an automated correctness check.

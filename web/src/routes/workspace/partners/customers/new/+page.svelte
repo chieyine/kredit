@@ -1,7 +1,16 @@
 <script lang="ts">
 	import { requestedWorkspace } from '$lib/workspace-context';
 	import { onMount } from 'svelte';
-	import { checkedJSON, record, rows, text, publicError, LatestRequest, errorText } from '$lib/api/reliable';
+	import {
+		checkedJSON,
+		record,
+		rows,
+		text,
+		publicError,
+		LatestRequest,
+		errorText,
+		normalizeNigerianPhone
+	} from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
 	import ShareActions from '$lib/components/ShareActions.svelte';
 	import { organization, type Organization } from '$lib/records';
@@ -60,7 +69,7 @@
 			if (!intents.has(path)) intents.set(path, new MutationIntent('create-customer-invitation', path));
 			invitationURL = await intents.get(path)!.run(
 				{
-					target,
+					target: targetType === 'phone' ? normalizeNigerianPhone(target) : target.trim(),
 					target_type: targetType,
 					legal_name: legalName,
 					trading_name: tradingName,

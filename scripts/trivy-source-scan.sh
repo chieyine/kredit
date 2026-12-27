@@ -13,4 +13,4 @@ fi
 # Do not exclude owned code, infrastructure, archived patches or dependency
 # manifests. Findings still fail the gate at every severity. The manifests are
 # also checked independently by govulncheck, OSV and the package audit.
-exec trivy fs --exit-code 1 --scanners vuln,secret,misconfig --skip-dirs .tmp .
+exec trivy fs --exit-code 1 --secret-config "$root_dir/trivy-secret.yaml" --scanners vuln,secret,misconfig --skip-dirs .tmp .

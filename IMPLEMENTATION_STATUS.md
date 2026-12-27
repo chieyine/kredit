@@ -371,7 +371,9 @@ they do not satisfy the remaining durable-repository or external approval gates.
   tests run against PostgreSQL when `DATABASE_URL` is provided. Migrations
   031–051 complete the remaining financial, operational, onboarding, privacy,
   and analytics persistence contracts.
-- SQLC generation now produces the checked `db/generated` package; the
+- (Historical; `db/generated` and SQLC were later removed, see
+  `docs/adr/0005-hand-written-http-and-sql.md`.) SQLC generation produced the checked
+  `db/generated` package; the
   provider-adapter query name collision was removed and the generator detects
   a Go-installed SQLC binary before attempting a network download.
 - A clean PostgreSQL migration run now succeeds through Goose/River version 51.

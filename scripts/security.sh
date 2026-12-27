@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Scan the whole repository wherever this is started from.
+cd "$root_dir"
+output_file=''
+trap '[[ -z "$output_file" ]] || rm -f "$output_file"' EXIT
 
 export GOCACHE="${GOCACHE:-$PWD/.tmp/go-cache}"
 mkdir -p "$GOCACHE"
@@ -72,18 +76,31 @@ run_scanner osv-scanner osv-scanner scan source -r .
 # files there; it retains Trivy's explicit nonzero exit status for findings.
 run_scanner trivy bash "$root_dir/scripts/trivy-source-scan.sh"
 
-if command -v rg >/dev/null 2>&1; then
-	if rg -l --hidden --glob '!.tmp/**' --glob '!node_modules/**' --glob '!.git/**' --glob '!README.md' --glob '!IMPLEMENTATION_PLAN.md' --glob '!*.lock' '(BEGIN (RSA|OPENSSH) PRIVATE KEY|AKIA[0-9A-Z]{16}|password\s*=\s*"[^"$]+")' .; then
-		printf '%s\n' 'Potential secret material found.' >&2
-		exit 1
-	fi
-else
-	# ripgrep honours .gitignore, so the branch above already skips local-only
-	# material such as the deployment keys under ssh/. grep does not, which made
-	# this gate pass or fail depending on which tool happened to be installed.
-	# The exclusions below mirror the ignored paths so both branches agree.
-	if grep -rlE --exclude-dir={.tmp,node_modules,.git,ssh,.ssh,certs,db-certs,.data,.svelte-kit,build,_to_delete} --exclude={README.md,IMPLEMENTATION_PLAN.md,'*.lock','*.pem','*.key'} '(BEGIN (RSA|OPENSSH) PRIVATE KEY|AKIA[0-9A-Z]{16}|password[[:space:]]*=[[:space:]]*"[^"$]+")' .; then
-		printf '%s\n' 'Potential secret material found.' >&2
-		exit 1
-	fi
+# Private keys of every common format, and the live-key formats of the services
+# this product uses. Synthetic test keys use other prefixes.
+secret_pattern='(BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----|AKIA[0-9A-Z]{16}|(sk|rk)_live_[0-9A-Za-z]{16,}|live_sk_[0-9A-Za-z]{16,}|gh[pousr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{40,}|AIza[0-9A-Za-z_-]{35}|xox[abprs]-[0-9A-Za-z-]{20,}|AGE-SECRET-KEY-1[0-9A-Z]{50,}|password[[:space:]]*=[[:space:]]*("[^"$]+"|'"'"'[^'"'"'$]+'"'"'))'
+# Look at the files Git tracks or would add. Ignored local files, such as
+# deployment keys under ssh/, are not part of the repository; a key file that is
+# tracked must be found whatever its name.
+files="$(mktemp)"; output_file="$(mktemp)"
+trap 'rm -f "$output_file" "$files"' EXIT
+git ls-files -z --cached --others --exclude-standard -- . ':(exclude)README.md' ':(exclude)IMPLEMENTATION_PLAN.md' ':(exclude)*.lock' ':(exclude)pnpm-lock.yaml' > "$files"
+[[ -s "$files" ]] || { printf 'No repository files were found to scan for secrets.\n' >&2; exit 1; }
+# grep: 0 means a match, 1 means none, anything else means it could not look.
+# xargs hides that status, so collect the errors separately.
+while IFS= read -r -d '' file; do [[ -f "$file" && ! -L "$file" ]] && printf '%s\0' "$file"; done < "$files" > "$output_file"
+mv "$output_file" "$files"; output_file="$(mktemp)"
+# The exact dummy values in the tests and archived evidence are not credentials.
+# Only these whole values are ignored; anything longer or different still fails.
+known_dummies='^(sk_live_(verysecretkey1234|1234567890abcdef)|live_sk_(another)?0123456789abcdef0123456789(abcdef)?)$'
+errors="$(LC_ALL=C xargs -0 grep -IHoE -e "$secret_pattern" -- < "$files" 2>&1 >"$output_file" || true)"
+if [[ -n "$errors" ]]; then
+	printf 'The secret scan could not read every file:\n%s\n' "$errors" >&2
+	exit 1
+fi
+# Print only where a match is, never the value itself.
+findings="$(KNOWN="$known_dummies" awk '{ value = $0; sub(/^[^:]*:/, "", value); if (value !~ ENVIRON["KNOWN"]) { sub(/:.*/, ""); print } }' "$output_file" | sort -u)"
+if [[ -n "$findings" ]]; then
+	printf 'Potential secret material found in:\n%s\n' "$findings" >&2
+	exit 1
 fi

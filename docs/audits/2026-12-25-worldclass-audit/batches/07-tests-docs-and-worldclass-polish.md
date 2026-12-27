@@ -7,7 +7,7 @@
 
 ### 1. [HIGH] 87 schema fields and retention/lawful-basis registers remain pending legal and control review
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: pending (needs named owners and data-protection sign-off; 98 fields are now pending)
 - **Shard**: `25_docs_active`
 - **File**: `docs/compliance/data-inventory-review-status.md` (lines `9-15`)
 - **Category**: `Compliance & Privacy Governance`
@@ -17,7 +17,7 @@
 
 ### 2. [HIGH] CI actions and production container base images remain pinned by mutable tags
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (both Actions are pinned to commit SHAs and the three production base images to digests; `supply-chain-pin-check.sh` passes baseline with 2 local-dev-only `minio` images remaining)
 - **Shard**: `25_docs_active`
 - **File**: `docs/compliance/supply-chain-unpinned-baseline.txt` (lines `7-11`)
 - **Category**: `Infra / CI / Supply Chain`

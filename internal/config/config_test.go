@@ -362,3 +362,22 @@ func TestDisabledCollectionTimingCannotOverflow(t *testing.T) {
 		t.Fatalf("maximum bounded settings: %v", err)
 	}
 }
+
+func TestWorkerRunsWithoutTheWebTierKeys(t *testing.T) {
+	cfg := productionBase()
+	cfg.SessionSigningKey, cfg.FrontendProxySigningKey = "", ""
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("the API must refuse to start without its signing keys")
+	}
+	worker := productionBase().ForWorker()
+	if worker.SessionSigningKey != "" || worker.FrontendProxySigningKey != "" || worker.MetricsScrapeToken != "" {
+		t.Fatal("the worker kept keys only the web tier uses")
+	}
+	if err := worker.Validate(); err != nil {
+		t.Fatalf("worker configuration refused: %v", err)
+	}
+	worker.TokenHashKey = "short"
+	if err := worker.Validate(); err == nil {
+		t.Fatal("the worker must still refuse a weak shared key")
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"kredit/internal/outbox"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -67,21 +68,17 @@ func (s *PostgresStore) CreateLine(input CreateLineInput) (TradeLine, error) {
 	if err = db.SetTenantContext(ctx, tx); err != nil {
 		return TradeLine{}, err
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, input.BuyerBusinessID); err != nil {
-		return TradeLine{}, err
-	}
 	if local.maxActiveExposureKobo > 0 {
-		var exposure ledger.Money
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(current_exposure_kobo+reserved_pending_kobo),0) FROM app.trade_lines WHERE buyer_business_id=$1::uuid AND state NOT IN('CLOSED','EXPIRED')`, input.BuyerBusinessID).Scan(&exposure); err != nil {
+		var allowed bool
+		if err := tx.QueryRow(ctx, `SELECT app.trade_line_cap_allows($1::uuid,$2,$3)`, input.BuyerBusinessID, int64(input.ApprovedLimitKobo), int64(local.maxActiveExposureKobo)).Scan(&allowed); err != nil {
 			return TradeLine{}, err
 		}
-		totalExposure, addErr := ledger.CheckedAdd(exposure, input.ApprovedLimitKobo)
-		if addErr != nil || totalExposure > local.maxActiveExposureKobo {
+		if !allowed {
 			return TradeLine{}, errors.New("buyer active exposure exceeds configured pilot limit")
 		}
 	}
 	if err := persistLineTx(ctx, tx, line); err != nil {
-		return TradeLine{}, err
+		return TradeLine{}, commitmentError(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return TradeLine{}, err
@@ -492,6 +489,15 @@ func persistAggregateTx(ctx context.Context, tx pgx.Tx, local *Store, lineID str
 		}
 	}
 	return nil
+}
+
+// commitmentError hides the database wording of an over-committed bank permission.
+func commitmentError(err error) error {
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && refused.Code == "23514" && refused.ConstraintName == "" {
+		return errors.New(refused.Message)
+	}
+	return err
 }
 func persistLineTx(ctx context.Context, tx pgx.Tx, v TradeLine) error {
 	_, err := tx.Exec(ctx, `INSERT INTO app.trade_lines(id,supplier_organization_id,buyer_user_id,buyer_business_id,approved_limit_kobo,current_exposure_kobo,reserved_pending_kobo,available_limit_kobo,cadence,default_grace_hours,start_at,end_at,state,mandate_id,mandate_active,suspension_reason,terms_version,version,created_at,updated_at) VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5,$6,$7,$8,$9,$10,$11,$12,$13,NULLIF($14,'')::uuid,$15,NULLIF($16,''),$17,$18,$19,$20) ON CONFLICT(id) DO UPDATE SET approved_limit_kobo=EXCLUDED.approved_limit_kobo,current_exposure_kobo=EXCLUDED.current_exposure_kobo,reserved_pending_kobo=EXCLUDED.reserved_pending_kobo,available_limit_kobo=EXCLUDED.available_limit_kobo,state=EXCLUDED.state,mandate_id=EXCLUDED.mandate_id,mandate_active=EXCLUDED.mandate_active,suspension_reason=EXCLUDED.suspension_reason,version=EXCLUDED.version,updated_at=EXCLUDED.updated_at`, v.ID, v.SupplierOrganizationID, v.BuyerUserID, v.BuyerBusinessID, int64(v.ApprovedLimitKobo), int64(v.CurrentExposureKobo), int64(v.ReservedPendingKobo), int64(v.AvailableLimitKobo), v.Cadence, v.DefaultGraceHours, v.StartAt, v.EndAt, v.State, v.MandateID, v.MandateActive, v.SuspensionReason, v.TermsVersion, v.Version, v.CreatedAt, v.UpdatedAt)

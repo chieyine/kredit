@@ -1,0 +1,9 @@
+# Two known exceptions. Do not add to this list without a reason.
+api/openapi.yaml:
+  # The server tells these apart by method: POST .../{userID}/roles and
+  # DELETE .../roles/{assignmentID}. Changing the address would break callers.
+  no-ambiguous-paths:
+    - '#/paths/~1ops~1team~1roles~1{assignmentID}'
+  # A retired operation that now always refuses.
+  operation-2xx-response:
+    - '#/paths/~1organizations~1{organizationID}~1credit-requests~1{requestID}~1schedule/post/responses'

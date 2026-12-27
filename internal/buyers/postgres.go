@@ -2,11 +2,6 @@ package buyers
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,7 +24,8 @@ import (
 // user and organisation RLS settings.
 type PostgresStore struct {
 	pool          *pgxpool.Pool
-	key           []byte
+	keys          buyerKeys
+	keyErr        error
 	identity      identity.IdentityProvider
 	guardMu       sync.RWMutex
 	inviteGuard   func(CreateInvitationInput) error
@@ -40,10 +36,8 @@ type PostgresStore struct {
 var _ Service = (*PostgresStore)(nil)
 
 func NewPostgresStore(pool *pgxpool.Pool, tokenHashKey string, provider identity.IdentityProvider) *PostgresStore {
-	if tokenHashKey == "" {
-		tokenHashKey = "development-only-change-me"
-	}
-	return &PostgresStore{pool: pool, key: []byte(tokenHashKey), identity: provider}
+	keys, err := newBuyerKeys(tokenHashKey)
+	return &PostgresStore{pool: pool, keys: keys, keyErr: err, identity: provider}
 }
 
 func (s *PostgresStore) SetInvitationGuard(guard func(CreateInvitationInput) error) {
@@ -75,12 +69,15 @@ func (s *PostgresStore) CountBusinesses() int {
 	return count
 }
 
-func (s *PostgresStore) CreateInvitation(actorUserID, organizationID string, input CreateInvitationInput) (CreateInvitationResult, error) {
+func (s *PostgresStore) CreateInvitation(ctx context.Context, actorUserID, organizationID string, input CreateInvitationInput) (CreateInvitationResult, error) {
 	if strings.TrimSpace(actorUserID) == "" || strings.TrimSpace(organizationID) == "" {
 		return CreateInvitationResult{}, errors.New("actor and organization are required")
 	}
 	if err := validateInvitationInput(input); err != nil {
 		return CreateInvitationResult{}, err
+	}
+	if s.keyErr != nil {
+		return CreateInvitationResult{}, s.keyErr
 	}
 	s.guardMu.RLock()
 	guard := s.inviteGuard
@@ -90,12 +87,13 @@ func (s *PostgresStore) CreateInvitation(actorUserID, organizationID string, inp
 			return CreateInvitationResult{}, err
 		}
 	}
-	ctx := context.Background()
-	tx, err := s.beginTx(actorUserID, organizationID)
+	// Lock the sender's membership, account and business first, so a removal or
+	// suspension that lands between the page check and this write still wins.
+	tx, err := s.importTx(ctx, actorUserID, organizationID)
 	if err != nil {
 		return CreateInvitationResult{}, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	result, err := s.createInvitationTx(ctx, tx, actorUserID, organizationID, input, false)
 	if err != nil {
 		return CreateInvitationResult{}, err
@@ -112,13 +110,13 @@ func (s *PostgresStore) createInvitationTx(ctx context.Context, tx pgx.Tx, actor
 	if err != nil {
 		return CreateInvitationResult{}, err
 	}
-	ciphertext, err := s.encrypt([]byte(normalizeTarget(input.Target)))
-	if err != nil {
-		return CreateInvitationResult{}, err
-	}
 	now := time.Now().UTC()
 	expires := now.Add(7 * 24 * time.Hour)
 	id := newUUID()
+	ciphertext, err := s.keys.encrypt(invitationPlace("target_ciphertext", organizationID, id), []byte(normalizeTarget(input.Target)))
+	if err != nil {
+		return CreateInvitationResult{}, err
+	}
 	if len(input.SourceReference) > 128 {
 		return CreateInvitationResult{}, errors.New("import reference is too long")
 	}
@@ -141,10 +139,10 @@ func (s *PostgresStore) createInvitationTx(ctx context.Context, tx pgx.Tx, actor
 			proposed_legal_name, COALESCE(proposed_trading_name,''),
 			proposed_business_type, proposed_address, proposed_industry,
 			status, expires_at, created_at`, id, organizationID, input.TargetType,
-		s.hashTarget(input.TargetType, input.Target), ciphertext,
+		s.keys.hashTarget(input.TargetType, input.Target), ciphertext,
 		strings.TrimSpace(input.LegalName), strings.TrimSpace(input.TradingName),
 		strings.TrimSpace(input.BusinessType), strings.TrimSpace(input.BusinessAddress),
-		strings.TrimSpace(input.Industry), actorUserID, now, expires, s.hashToken(rawToken)).Scan(
+		strings.TrimSpace(input.Industry), actorUserID, now, expires, s.keys.hashToken(rawToken)).Scan(
 		&invitation.ID, &invitation.OrganizationID, &invitation.TargetType,
 		&invitation.ProposedLegalName, &invitation.ProposedTradingName,
 		&invitation.ProposedBusinessType, &invitation.ProposedAddress,
@@ -153,7 +151,7 @@ func (s *PostgresStore) createInvitationTx(ctx context.Context, tx pgx.Tx, actor
 		return CreateInvitationResult{}, fmt.Errorf("create buyer invitation: %w", err)
 	}
 	if input.SourceReference != "" {
-		encrypted, err := s.encrypt([]byte(rawToken))
+		encrypted, err := s.keys.encrypt(invitationPlace("token_ciphertext", organizationID, id), []byte(rawToken))
 		if err != nil {
 			return CreateInvitationResult{}, err
 		}
@@ -169,8 +167,8 @@ func (s *PostgresStore) Preview(rawToken string) (InvitationPreview, error) {
 	if err != nil {
 		return InvitationPreview{}, err
 	}
-	if row.LookupAttempts >= 10 {
-		return InvitationPreview{}, errors.New("invitation lookup rate limit exceeded")
+	if err := s.recordLookup(row.ID); err != nil {
+		return InvitationPreview{}, err
 	}
 	return InvitationPreview{ID: row.ID, OrganizationID: row.OrganizationID, TargetType: row.TargetType, ProposedLegalName: row.LegalName, ProposedTradingName: row.TradingName, ProposedBusinessType: row.BusinessType, ProposedAddress: row.Address, ProposedIndustry: row.Industry, Status: row.Status, ExpiresAt: row.ExpiresAt}, nil
 }
@@ -180,10 +178,13 @@ func (s *PostgresStore) InvitationTarget(rawToken string) (string, string, error
 	if err != nil {
 		return "", "", err
 	}
-	if row.Status != "pending" || row.LookupAttempts >= 10 {
+	if err := s.recordLookup(row.ID); err != nil {
+		return "", "", err
+	}
+	if row.Status != "pending" {
 		return "", "", errors.New("invitation is no longer available")
 	}
-	value, err := s.decrypt(row.TargetCiphertext)
+	value, err := s.keys.decrypt(invitationPlace("target_ciphertext", row.OrganizationID, row.ID), row.TargetCiphertext)
 	if err != nil {
 		return "", "", errors.New("invitation target is unavailable")
 	}
@@ -286,6 +287,17 @@ func (s *PostgresStore) Accept(ctx context.Context, rawToken, userID string, inp
 		return Portal{}, err
 	}
 
+	if errors.Is(err, pgx.ErrNoRows) && input.WorkspaceID == "" {
+		// Row security hides a suspended, closed or taken-over business from its
+		// former owner, so "not found" alone must not create a fresh one.
+		var blocked bool
+		if err := tx.QueryRow(ctx, `SELECT app.unavailable_business_match($1)`, legalName).Scan(&blocked); err != nil {
+			return Portal{}, err
+		}
+		if blocked {
+			return Portal{}, ErrBusinessUnavailable
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) && limit > 0 {
 		var count int64
 		if err := tx.QueryRow(ctx, `SELECT app.business_count()`).Scan(&count); err != nil {
@@ -533,7 +545,6 @@ type invitationRow struct {
 	ID, OrganizationID, TargetType                                  string
 	TargetHash, TargetCiphertext                                    []byte
 	LegalName, TradingName, BusinessType, Address, Industry, Status string
-	LookupAttempts                                                  int
 	CreatedAt, ExpiresAt                                            time.Time
 	AcceptedAt                                                      *time.Time
 	AcceptedByUserID                                                *string
@@ -543,11 +554,16 @@ func (s *PostgresStore) lookup(rawToken string) (invitationRow, error) {
 	if s == nil || s.pool == nil {
 		return invitationRow{}, errors.New("buyer database is not configured")
 	}
+	if s.keyErr != nil {
+		return invitationRow{}, s.keyErr
+	}
 	if strings.TrimSpace(rawToken) == "" {
 		return invitationRow{}, errors.New("invitation token is required")
 	}
-	var row invitationRow
-	err := s.pool.QueryRow(context.Background(), `SELECT id::text, organization_id::text, target_type, target_hash, target_ciphertext, proposed_legal_name, COALESCE(proposed_trading_name,''), proposed_business_type, proposed_address, proposed_industry, status, lookup_attempts, created_at, expires_at, accepted_at, accepted_by_user_id::text FROM app.buyer_invitation_by_token_hash($1)`, s.hashToken(rawToken)).Scan(&row.ID, &row.OrganizationID, &row.TargetType, &row.TargetHash, &row.TargetCiphertext, &row.LegalName, &row.TradingName, &row.BusinessType, &row.Address, &row.Industry, &row.Status, &row.LookupAttempts, &row.CreatedAt, &row.ExpiresAt, &row.AcceptedAt, &row.AcceptedByUserID)
+	row, err := s.lookupHash(s.keys.hashToken(rawToken))
+	if errors.Is(err, pgx.ErrNoRows) {
+		row, err = s.lookupHash(s.keys.legacyTokenHash(rawToken))
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return invitationRow{}, errors.New("invitation is invalid or expired")
 	}
@@ -555,6 +571,30 @@ func (s *PostgresStore) lookup(rawToken string) (invitationRow, error) {
 		return invitationRow{}, fmt.Errorf("lookup buyer invitation: %w", err)
 	}
 	return row, nil
+}
+
+func (s *PostgresStore) lookupHash(hash []byte) (invitationRow, error) {
+	var row invitationRow
+	err := s.pool.QueryRow(context.Background(), `SELECT id::text, organization_id::text, target_type, target_hash, target_ciphertext, proposed_legal_name, COALESCE(proposed_trading_name,''), proposed_business_type, proposed_address, proposed_industry, status, created_at, expires_at, accepted_at, accepted_by_user_id::text FROM app.buyer_invitation_by_token_hash($1)`, hash).Scan(&row.ID, &row.OrganizationID, &row.TargetType, &row.TargetHash, &row.TargetCiphertext, &row.LegalName, &row.TradingName, &row.BusinessType, &row.Address, &row.Industry, &row.Status, &row.CreatedAt, &row.ExpiresAt, &row.AcceptedAt, &row.AcceptedByUserID)
+	return row, err
+}
+
+func invitationPlace(column, organizationID, id string) sealedPlace {
+	return sealedPlace{table: "buyer_invitations", column: column, organizationID: organizationID, rowID: id}
+}
+
+// recordLookup counts one public use of an invitation link and refuses it once
+// the link has been opened too often in the current window. Acceptance itself
+// does not count: it already spends a one-time code.
+func (s *PostgresStore) recordLookup(id string) error {
+	var allowed bool
+	if err := s.pool.QueryRow(context.Background(), `SELECT app.record_invitation_lookup($1::uuid,$2,$3)`, id, invitationLookupLimit, int(invitationLookupWindow/time.Second)).Scan(&allowed); err != nil {
+		return fmt.Errorf("record invitation lookup: %w", err)
+	}
+	if !allowed {
+		return ErrLookupLimit
+	}
+	return nil
 }
 
 func (s *PostgresStore) beginTx(userID, organizationID string) (pgx.Tx, error) {
@@ -578,62 +618,6 @@ func (s *PostgresStore) beginTxContext(ctx context.Context, userID, organization
 		return nil, err
 	}
 	return tx, nil
-}
-
-func (s *PostgresStore) hashToken(token string) []byte {
-	mac := hmac.New(sha256.New, s.key)
-	_, _ = mac.Write([]byte(token))
-	return mac.Sum(nil)
-}
-func (s *PostgresStore) hashTarget(kind, value string) []byte {
-	mac := hmac.New(sha256.New, s.key)
-	_, _ = mac.Write([]byte(kind + ":" + normalizeTarget(value)))
-	return mac.Sum(nil)
-}
-
-var buyerCipherPrefix = []byte("k1:buyers:")
-
-func (s *PostgresStore) cipherKey(domain string) [32]byte {
-	return sha256.Sum256(append([]byte(domain), s.key...))
-}
-
-func (s *PostgresStore) encrypt(value []byte) ([]byte, error) {
-	key := s.cipherKey("kredit/buyers/aes/v1:")
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	sealed := gcm.Seal(nonce, nonce, value, buyerCipherPrefix)
-	return append(append([]byte(nil), buyerCipherPrefix...), sealed...), nil
-}
-func (s *PostgresStore) decrypt(value []byte) ([]byte, error) {
-	var key [32]byte
-	var aad []byte
-	payload := value
-	if len(value) > len(buyerCipherPrefix) && hmac.Equal(value[:len(buyerCipherPrefix)], buyerCipherPrefix) {
-		key = s.cipherKey("kredit/buyers/aes/v1:")
-		aad = buyerCipherPrefix
-		payload = value[len(buyerCipherPrefix):]
-	} else {
-		key = sha256.Sum256(s.key)
-	}
-	block, err := aes.NewCipher(key[:])
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil || len(payload) < gcm.NonceSize() {
-		return nil, errors.New("invalid ciphertext")
-	}
-	return gcm.Open(nil, payload[:gcm.NonceSize()], payload[gcm.NonceSize():], aad)
 }
 
 func insertVerification(ctx context.Context, tx pgx.Tx, subjectID, subjectType string, session identity.VerificationSession, now time.Time) error {

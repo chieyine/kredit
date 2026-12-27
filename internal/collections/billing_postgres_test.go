@@ -56,13 +56,14 @@ func TestInvoiceBillingReplayPermissionsAndWaiver(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := billing.NewStore(app)
+	issuer := billing.NewStore(feeWorker(t, f))
 	issued := time.Now().Add(-time.Minute).Truncate(time.Microsecond)
 	var wg sync.WaitGroup
 	for i := 0; i < 3; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if e := store.Issue(ctx, f.organization, issued); e != nil {
+			if e := issuer.Issue(ctx, f.organization, issued); e != nil {
 				t.Error(e)
 			}
 		}()
@@ -167,7 +168,7 @@ func TestInvoiceRefundAfterWaivedCollectionReversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := billing.NewStore(f.pool)
-	if err = store.Issue(ctx, f.organization, time.Now().Add(-time.Minute)); err != nil {
+	if err = billing.NewStore(feeWorker(t, f)).Issue(ctx, f.organization, time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	invoices, err := store.List(ctx, f.organization, f.user)

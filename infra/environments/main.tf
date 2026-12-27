@@ -10,6 +10,33 @@ locals {
     { name = "APP_BASE_URL", value = var.public_base_url },
     { name = "OTEL_EXPORTER_OTLP_ENDPOINT", value = var.otel_endpoint }
   ]
+  # The port in the collector URL, or the default port of its scheme.
+  otel_port = try(
+    tonumber(regex("^https?://[^/?#]*:([0-9]+)(?:[/?#]|$)", var.otel_endpoint)[0]),
+    startswith(var.otel_endpoint, "http://") ? 80 : 443
+  )
+  # Provider, object storage and collector hosts have changing addresses, and a
+  # NetworkPolicy cannot match host names. Public addresses are therefore allowed
+  # on these ports only; everything that is not public is excluded.
+  public_egress_ports = distinct([443, local.otel_port])
+  public_egress_blocks = {
+    "0.0.0.0/0" = [
+      "10.0.0.0/8",
+      "100.64.0.0/10",
+      "127.0.0.0/8",
+      "169.254.0.0/16", # instance metadata
+      "172.16.0.0/12",
+      "192.0.0.0/24",
+      "192.168.0.0/16",
+      "198.18.0.0/15",
+    ]
+    "::/0" = [
+      "::1/128",
+      "64:ff9b::a9fe:0/112", # instance metadata through NAT64
+      "fc00::/7",
+      "fe80::/10",
+    ]
+  }
 }
 resource "kubernetes_namespace_v1" "kredit" {
   metadata {
@@ -72,6 +99,18 @@ resource "kubernetes_deployment_v1" "api" {
             type = "RuntimeDefault"
           }
         }
+        # Spread copies over nodes and zones when there are enough of them.
+        dynamic "topology_spread_constraint" {
+          for_each = ["kubernetes.io/hostname", "topology.kubernetes.io/zone"]
+          content {
+            max_skew           = 1
+            topology_key       = topology_spread_constraint.value
+            when_unsatisfiable = "ScheduleAnyway"
+            label_selector {
+              match_labels = { component = "api" }
+            }
+          }
+        }
         container {
           name              = "api"
           image             = var.api_image
@@ -91,6 +130,15 @@ resource "kubernetes_deployment_v1" "api" {
           port {
             name           = "http"
             container_port = 8080
+          }
+          # Allows a slow start without weakening the liveness check.
+          startup_probe {
+            http_get {
+              path = "/healthz"
+              port = "http"
+            }
+            period_seconds    = 5
+            failure_threshold = 24
           }
           readiness_probe {
             http_get {
@@ -120,6 +168,10 @@ resource "kubernetes_deployment_v1" "api" {
       }
     }
   }
+  # The autoscaler owns the number of copies; an apply must not undo it.
+  lifecycle {
+    ignore_changes = [spec[0].replicas]
+  }
 }
 resource "kubernetes_deployment_v1" "worker" {
   metadata {
@@ -145,6 +197,18 @@ resource "kubernetes_deployment_v1" "worker" {
             type = "RuntimeDefault"
           }
         }
+        # Spread copies over nodes and zones when there are enough of them.
+        dynamic "topology_spread_constraint" {
+          for_each = ["kubernetes.io/hostname", "topology.kubernetes.io/zone"]
+          content {
+            max_skew           = 1
+            topology_key       = topology_spread_constraint.value
+            when_unsatisfiable = "ScheduleAnyway"
+            label_selector {
+              match_labels = { component = "worker" }
+            }
+          }
+        }
         container {
           name              = "worker"
           image             = var.worker_image
@@ -158,7 +222,7 @@ resource "kubernetes_deployment_v1" "worker" {
           }
           env_from {
             secret_ref {
-              name = var.runtime_secret_name
+              name = coalesce(var.worker_secret_name, var.runtime_secret_name)
             }
           }
           port {
@@ -209,6 +273,13 @@ resource "kubernetes_deployment_v1" "web" {
     selector {
       match_labels = { component = "web" }
     }
+    strategy {
+      type = "RollingUpdate"
+      rolling_update {
+        max_unavailable = 0
+        max_surge       = 1
+      }
+    }
     template {
       metadata {
         labels = merge(local.labels, { component = "web" })
@@ -220,6 +291,18 @@ resource "kubernetes_deployment_v1" "web" {
           run_as_user     = 1000
           seccomp_profile {
             type = "RuntimeDefault"
+          }
+        }
+        # Spread copies over nodes and zones when there are enough of them.
+        dynamic "topology_spread_constraint" {
+          for_each = ["kubernetes.io/hostname", "topology.kubernetes.io/zone"]
+          content {
+            max_skew           = 1
+            topology_key       = topology_spread_constraint.value
+            when_unsatisfiable = "ScheduleAnyway"
+            label_selector {
+              match_labels = { component = "web" }
+            }
           }
         }
         container {
@@ -279,6 +362,7 @@ resource "kubernetes_deployment_v1" "web" {
             }
           }
         }
+        termination_grace_period_seconds = 30
       }
     }
   }
@@ -383,6 +467,32 @@ resource "kubernetes_pod_disruption_budget_v1" "api" {
     }
   }
 }
+resource "kubernetes_pod_disruption_budget_v1" "web" {
+  metadata {
+    name      = "web"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    min_available = "50%"
+    selector {
+      match_labels = { component = "web" }
+    }
+  }
+}
+# With a single worker this would stop its node from ever being drained.
+resource "kubernetes_pod_disruption_budget_v1" "worker" {
+  count = var.worker_replicas > 1 ? 1 : 0
+  metadata {
+    name      = "worker"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    max_unavailable = "1"
+    selector {
+      match_labels = { component = "worker" }
+    }
+  }
+}
 resource "kubernetes_network_policy_v1" "default_deny" {
   metadata {
     name      = "default-deny-ingress"
@@ -439,4 +549,213 @@ resource "kubernetes_network_policy_v1" "web_from_ingress" {
     }
     policy_types = ["Ingress"]
   }
+}
+resource "kubernetes_network_policy_v1" "metrics_from_monitoring" {
+  count = var.monitoring_namespace == null ? 0 : 1
+  metadata {
+    name      = "metrics-from-monitoring"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { component = "api" }
+    }
+    ingress {
+      from {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = var.monitoring_namespace }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = "8080"
+      }
+    }
+    policy_types = ["Ingress"]
+  }
+}
+resource "kubernetes_network_policy_v1" "worker_health_from_monitoring" {
+  count = var.monitoring_namespace == null ? 0 : 1
+  metadata {
+    name      = "worker-health-from-monitoring"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { component = "worker" }
+    }
+    ingress {
+      from {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = var.monitoring_namespace }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = "8081"
+      }
+    }
+    policy_types = ["Ingress"]
+  }
+}
+resource "kubernetes_network_policy_v1" "egress_dns" {
+  metadata {
+    name      = "egress-dns"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    pod_selector {
+    }
+    egress {
+      to {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = var.dns_namespace }
+        }
+      }
+      dynamic "to" {
+        for_each = var.dns_egress_cidrs
+        content {
+          ip_block {
+            cidr = to.value
+          }
+        }
+      }
+      ports {
+        protocol = "UDP"
+        port     = "53"
+      }
+      ports {
+        protocol = "TCP"
+        port     = "53"
+      }
+    }
+    policy_types = ["Egress"]
+  }
+}
+resource "kubernetes_network_policy_v1" "web_egress" {
+  metadata {
+    name      = "web-egress"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_labels = { component = "web" }
+    }
+    egress {
+      to {
+        pod_selector {
+          match_labels = { component = "api" }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = "8080"
+      }
+    }
+    policy_types = ["Egress"]
+  }
+}
+resource "kubernetes_network_policy_v1" "backend_egress" {
+  metadata {
+    name      = "backend-egress"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    pod_selector {
+      match_expressions {
+        key      = "component"
+        operator = "In"
+        # "maintenance" is for one-off migration and reconciliation jobs.
+        values = ["api", "worker", "maintenance"]
+      }
+    }
+    # PostgreSQL. An any-address entry still means public addresses only.
+    egress {
+      dynamic "to" {
+        for_each = var.postgres_egress_cidrs
+        content {
+          ip_block {
+            cidr   = to.value
+            except = lookup(local.public_egress_blocks, to.value, [])
+          }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = tostring(var.postgres_port)
+      }
+    }
+    egress {
+      dynamic "to" {
+        for_each = local.public_egress_blocks
+        content {
+          ip_block {
+            cidr   = to.key
+            except = to.value
+          }
+        }
+      }
+      dynamic "ports" {
+        for_each = local.public_egress_ports
+        content {
+          protocol = "TCP"
+          port     = tostring(ports.value)
+        }
+      }
+    }
+    # A collector that runs in the monitoring namespace. 4318 is the port its pod
+    # listens on when its Service uses another one.
+    dynamic "egress" {
+      for_each = var.monitoring_namespace == null ? [] : [var.monitoring_namespace]
+      content {
+        to {
+          namespace_selector {
+            match_labels = { "kubernetes.io/metadata.name" = egress.value }
+          }
+        }
+        dynamic "ports" {
+          for_each = distinct([4318, local.otel_port])
+          content {
+            protocol = "TCP"
+            port     = tostring(ports.value)
+          }
+        }
+      }
+    }
+    dynamic "egress" {
+      for_each = var.private_egress
+      content {
+        to {
+          ip_block {
+            cidr = egress.value.cidr
+          }
+        }
+        dynamic "ports" {
+          for_each = egress.value.ports
+          content {
+            protocol = "TCP"
+            port     = tostring(ports.value)
+          }
+        }
+      }
+    }
+    policy_types = ["Egress"]
+  }
+}
+# Applied last, so that running pods never lose egress before it is allowed again.
+resource "kubernetes_network_policy_v1" "default_deny_egress" {
+  metadata {
+    name      = "default-deny-egress"
+    namespace = kubernetes_namespace_v1.kredit.metadata[0].name
+  }
+  spec {
+    pod_selector {
+    }
+    policy_types = ["Egress"]
+  }
+  depends_on = [
+    kubernetes_network_policy_v1.egress_dns,
+    kubernetes_network_policy_v1.web_egress,
+    kubernetes_network_policy_v1.backend_egress,
+  ]
 }

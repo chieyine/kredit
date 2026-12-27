@@ -90,6 +90,7 @@ type Attempt struct {
 }
 
 type Engine struct {
+	recordPayment     func(context.Context, payments.RecordInput) error
 	settlementRoute   settlementRouteLoader
 	mu                sync.Mutex
 	provider          Provider
@@ -652,15 +653,16 @@ func (e *Engine) ProcessWebhook(ctx context.Context, event Webhook) (Attempt, er
 			e.mu.Unlock()
 			return Attempt{}, errors.New("payment store unavailable")
 		}
-		// Recording the payment opens its own database transaction while this
-		// engine-wide mutex is held, so collections in this process serialise
-		// behind one round trip. That is deliberate for now: the lock is what
-		// keeps the reservation, the attempt state and the posted payment
-		// consistent, and releasing it here would let a second webhook observe
-		// a half-applied attempt. Narrowing it means moving the reservation
-		// invariants into the database and is scheduled as its own change
-		// rather than bolted on here.
-		_, _, err := e.payments.RecordContext(ctx, payments.RecordInput{ObligationID: attempt.ObligationID, SourceType: payments.SourceCollected, AmountKobo: event.SucceededAmountKobo, Provider: attempt.Provider, ProviderReference: event.ProviderCollectionID, PaidAt: time.Time{}, RecordedBy: payments.CollectionRecorder, IdempotencyKey: payments.CollectionKeyPrefix + attempt.ID})
+		// PostgresEngine supplies recordPayment, which records the payment in the
+		// same transaction as this attempt: both commit or neither does.
+		record := e.recordPayment
+		if record == nil {
+			record = func(ctx context.Context, input payments.RecordInput) error {
+				_, _, err := e.payments.RecordContext(ctx, input)
+				return err
+			}
+		}
+		err := record(ctx, payments.RecordInput{ObligationID: attempt.ObligationID, SourceType: payments.SourceCollected, AmountKobo: event.SucceededAmountKobo, Provider: attempt.Provider, ProviderReference: event.ProviderCollectionID, PaidAt: time.Time{}, RecordedBy: payments.CollectionRecorder, IdempotencyKey: payments.CollectionKeyPrefix + attempt.ID})
 		if err != nil {
 			e.mu.Unlock()
 			return Attempt{}, err

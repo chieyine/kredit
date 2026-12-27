@@ -90,6 +90,8 @@ func (s *Server) listPayments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"payments": financialRows, "outstanding_kobo": v.Obligation.OutstandingKobo})
 }
 
+// reconcilePayments only compares the saved balance with its history.
+// rebuildPaymentBalance is the separate, authorized action that corrects it.
 func (s *Server) reconcilePayments(w http.ResponseWriter, r *http.Request) {
 	orgID, _ := pathID(r, "organizationID")
 	requestID, _ := pathID(r, "requestID")
@@ -97,6 +99,48 @@ func (s *Server) reconcilePayments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(db.WithOrganizationContext(r.Context(), orgID))
+	v, err := s.runtime.getCreditForSupplier(r.Context(), requestID, orgID)
+	if err != nil || v.Obligation == nil {
+		writeProblem(w, 404, "obligation_not_found", "We could not find that sale.")
+		return
+	}
+	checker, ok := s.runtime.Payments.(interface {
+		CheckBalanceContext(context.Context, string) (ledger.Money, ledger.Money, error)
+	})
+	if !ok {
+		writeProblem(w, 503, "payment_unavailable", "Payment reconciliation is temporarily unavailable. Please try again.")
+		return
+	}
+	saved, rebuilt, err := checker.CheckBalanceContext(r.Context(), v.Obligation.ID)
+	if err != nil {
+		writeProblem(w, 409, "reconciliation_failed", err.Error())
+		return
+	}
+	financialRows, readErr := s.runtime.readPayments(r.Context(), v.Obligation.ID)
+	if financialReadError(w, readErr) {
+		return
+	}
+	paymentsForObligation := financialRows
+	transactions := []ledger.Transaction{}
+	for _, payment := range paymentsForObligation {
+		posted, err := s.runtime.Ledger.GetByReferenceContext(r.Context(), orgID, "payment", payment.ID)
+		if err != nil {
+			writeProblem(w, 503, "ledger_unavailable", "Your money history is not available right now. Please try again shortly.")
+			return
+		}
+		transactions = append(transactions, posted...)
+	}
+	writeJSON(w, 200, map[string]any{"obligation_id": v.Obligation.ID, "cached_outstanding_kobo": saved, "rebuilt_outstanding_kobo": rebuilt, "payments": paymentsForObligation, "ledger_transactions": transactions})
+}
+
+func (s *Server) rebuildPaymentBalance(w http.ResponseWriter, r *http.Request) {
+	orgID, _ := pathID(r, "organizationID")
+	requestID, _ := pathID(r, "requestID")
+	_, user, _, ok := s.requireOrganizationAccess(w, r, orgID, access.PermissionManageFinancial)
+	if !ok || !s.requireCSRF(w, r) {
+		return
+	}
+	r = r.WithContext(db.WithTenantContext(r.Context(), user.ID, orgID))
 	v, err := s.runtime.getCreditForSupplier(r.Context(), requestID, orgID)
 	if err != nil || v.Obligation == nil {
 		writeProblem(w, 404, "obligation_not_found", "We could not find that sale.")
@@ -111,27 +155,11 @@ func (s *Server) reconcilePayments(w http.ResponseWriter, r *http.Request) {
 	}
 	rebuilt, err := rebuilder.RebuildContext(r.Context(), v.Obligation.ID)
 	if err != nil {
-		writeProblem(w, 409, "reconciliation_failed", err.Error())
+		writeProblem(w, 409, "reconciliation_failed", "The balance could not be rebuilt from its payment history. Nothing was changed.")
 		return
 	}
-	if refreshed, refreshErr := s.runtime.getCreditForSupplier(r.Context(), requestID, orgID); refreshErr == nil && refreshed.Obligation != nil {
-		v = refreshed
-	}
-	financialRows, readErr := s.runtime.readPayments(r.Context(), v.Obligation.ID)
-	if financialReadError(w, readErr) {
-		return
-	}
-	paymentsForObligation := financialRows
-	transactions := []ledger.Transaction{}
-	for _, payment := range paymentsForObligation {
-		posted, err := s.runtime.Ledger.GetByReference(payment.ID)
-		if err != nil {
-			writeProblem(w, 503, "ledger_unavailable", "Your money history is not available right now. Please try again shortly.")
-			return
-		}
-		transactions = append(transactions, posted...)
-	}
-	writeJSON(w, 200, map[string]any{"obligation_id": v.Obligation.ID, "cached_outstanding_kobo": v.Obligation.OutstandingKobo, "rebuilt_outstanding_kobo": rebuilt, "payments": paymentsForObligation, "ledger_transactions": transactions})
+	s.auditCredit(user.ID, orgID, "payment.balance_rebuilt", v.Obligation.ID)
+	writeJSON(w, 200, map[string]any{"obligation_id": v.Obligation.ID, "outstanding_kobo": rebuilt})
 }
 
 func (s *Server) reversePayment(w http.ResponseWriter, r *http.Request) {

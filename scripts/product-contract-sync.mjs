@@ -3,6 +3,7 @@ import {
   frontendCalls,
   serverRoutes,
   openapiRoutes,
+  unresolvedCalls,
 } from "./api-operation-inventory.mjs";
 
 const missingBackend = frontendCalls.filter(
@@ -36,5 +37,5 @@ if (failures) {
   process.exit(1);
 }
 process.stdout.write(
-  `Product contract sync passed: ${frontendCalls.length} statically resolved frontend calls, ${serverRoutes.size} backend routes and ${openapiRoutes.size} API operations agree. Dynamic requests and response behavior are outside this check.\n`,
+  `Product contract sync passed: ${frontendCalls.length} statically resolved frontend calls, ${serverRoutes.size} backend routes and ${openapiRoutes.size} API operations agree. ${unresolvedCalls.length} request(s) choose their address at run time and are not matched here. Dynamic requests and response behavior are outside this check.\n`,
 );

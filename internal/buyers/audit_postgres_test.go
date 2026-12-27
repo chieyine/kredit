@@ -37,7 +37,7 @@ func TestPostgresInvitationHashAndSecondSupplierReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtimePool.Close()
-	s := NewPostgresStore(runtimePool, "audit-invitation", identity.NewMockProvider())
+	s := NewPostgresStore(runtimePool, testKey, identity.NewMockProvider())
 	var count int64
 	if err = pool.QueryRow(ctx, `SELECT app.business_count()`).Scan(&count); err != nil {
 		t.Fatal(err)
@@ -49,7 +49,10 @@ func TestPostgresInvitationHashAndSecondSupplierReuse(t *testing.T) {
 		if err = pool.QueryRow(ctx, `INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES('Audit supplier','limited_company','Lagos','retail') RETURNING id::text`).Scan(&org); err != nil {
 			t.Fatal(err)
 		}
-		invitation, err := s.CreateInvitation(owner, org, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "retail"})
+		if _, err = pool.Exec(ctx, `INSERT INTO app.memberships(organization_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'owner','active')`, org, owner); err != nil {
+			t.Fatal(err)
+		}
+		invitation, err := s.CreateInvitation(context.Background(), owner, org, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "retail"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,7 +91,7 @@ func TestPostgresInvitationHashAndSecondSupplierReuse(t *testing.T) {
 			t.Fatal("another user replayed accepted invitation")
 		}
 		if i == 1 {
-			next, err := s.CreateInvitation(owner, org, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Another Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "retail"})
+			next, err := s.CreateInvitation(context.Background(), owner, org, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Another Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "retail"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -116,6 +119,9 @@ func TestPostgresImportReplayRetainsOneInvitation(t *testing.T) {
 	if err = pool.QueryRow(ctx, `INSERT INTO app.organizations(legal_name,business_type,business_address,industry) VALUES('Import manufacturer','limited_company','Lagos','retail') RETURNING id::text`).Scan(&org); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = pool.Exec(ctx, `INSERT INTO app.memberships(organization_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'owner','active')`, org, user); err != nil {
+		t.Fatal(err)
+	}
 	cfg, err := pgxpool.ParseConfig(os.Getenv("DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
@@ -126,13 +132,13 @@ func TestPostgresImportReplayRetainsOneInvitation(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	store := NewPostgresStore(runtime, "import-key", identity.NewMockProvider())
+	store := NewPostgresStore(runtime, testKey, identity.NewMockProvider())
 	input := CreateInvitationInput{SourceReference: "roster:test-1", Target: "distributor@example.test", TargetType: "email", LegalName: "Distributor", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "retail"}
-	first, err := store.CreateInvitation(user, org, input)
+	first, err := store.CreateInvitation(context.Background(), user, org, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := store.CreateInvitation(user, org, input)
+	replay, err := store.CreateInvitation(context.Background(), user, org, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,9 +149,18 @@ func TestPostgresImportReplayRetainsOneInvitation(t *testing.T) {
 	if !replay.Replayed || first.Invitation.ID != replay.Invitation.ID || first.RawToken != replay.RawToken {
 		t.Fatal("import replay changed invitation or token")
 	}
+	if _, err = pool.Exec(ctx, `UPDATE app.users SET status='suspended' WHERE id=$1::uuid`, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.CreateInvitation(context.Background(), user, org, input); err == nil {
+		t.Fatal("a suspended owner created an invitation")
+	}
+	if _, err = pool.Exec(ctx, `UPDATE app.users SET status='active' WHERE id=$1::uuid`, user); err != nil {
+		t.Fatal(err)
+	}
 	changed := input
 	changed.Target = "different@example.test"
-	if _, err = store.CreateInvitation(user, org, changed); err == nil {
+	if _, err = store.CreateInvitation(context.Background(), user, org, changed); err == nil {
 		t.Fatal("changed import payload was accepted")
 	}
 	var count int
@@ -244,21 +259,24 @@ func TestInvitationJoinsOnlyOwnedWorkspaceAndRetainsIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	store := NewPostgresStore(runtime, "workspace-join-key", identity.NewMockProvider())
-	invite := func(org string) string {
+	store := NewPostgresStore(runtime, testKey, identity.NewMockProvider())
+	if _, err = pool.Exec(ctx, `INSERT INTO app.memberships(organization_id,user_id,role,status) VALUES($1::uuid,$2::uuid,'owner','active')`, supplier, outsider); err != nil {
+		t.Fatal(err)
+	}
+	invite := func(actor, org string) string {
 		t.Helper()
-		result, err := store.CreateInvitation(outsider, org, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Proposed name", BusinessType: "limited_company", BusinessAddress: "Abuja", Industry: "retail"})
+		result, err := store.CreateInvitation(context.Background(), actor, org, CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Proposed name", BusinessType: "limited_company", BusinessAddress: "Abuja", Industry: "retail"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return result.RawToken
 	}
 	input := AcceptInput{FullName: "Business Owner", WorkspaceID: workspace, ConsentsAccepted: true, TermsVersion: "terms-v1", PrivacyVersion: "privacy-v1", IdentityNoticeVersion: IdentityNoticeVersion}
-	token := invite(supplier)
+	token := invite(outsider, supplier)
 	if _, err := store.Accept(ctx, token, outsider, input); err == nil {
 		t.Fatal("non-owner joined an existing workspace")
 	}
-	if _, err := store.Accept(ctx, invite(workspace), buyer, input); err == nil {
+	if _, err := store.Accept(ctx, invite(buyer, workspace), buyer, input); err == nil {
 		t.Fatal("workspace traded with itself")
 	}
 	first, err := store.Accept(ctx, token, buyer, input)
@@ -271,7 +289,7 @@ func TestInvitationJoinsOnlyOwnedWorkspaceAndRetainsIdentity(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE app.organizations SET legal_name='Renamed business',business_address='Ibadan' WHERE id=$1::uuid`, workspace); err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.Accept(ctx, invite(supplier), buyer, input)
+	second, err := store.Accept(ctx, invite(outsider, supplier), buyer, input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +302,7 @@ func TestInvitationJoinsOnlyOwnedWorkspaceAndRetainsIdentity(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE app.memberships SET status='removed' WHERE organization_id=$1::uuid AND user_id=$2::uuid`, workspace, buyer); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Accept(ctx, invite(supplier), buyer, input); err == nil {
+	if _, err := store.Accept(ctx, invite(outsider, supplier), buyer, input); err == nil {
 		t.Fatal("removed owner joined the workspace")
 	}
 }

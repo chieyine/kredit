@@ -279,7 +279,8 @@ func (s *Store) CreateLine(input CreateLineInput) (TradeLine, error) {
 					s.mu.Unlock()
 					return TradeLine{}, errors.New("buyer active exposure is too large")
 				}
-				exposure, addErr = ledger.CheckedAdd(exposure, lineExposure)
+				// The whole approved limit is promised, used or not.
+				exposure, addErr = ledger.CheckedAdd(exposure, max(lineExposure, existing.ApprovedLimitKobo))
 				if addErr != nil {
 					s.mu.Unlock()
 					return TradeLine{}, errors.New("buyer active exposure is too large")

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"kredit/internal/access"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -76,24 +75,11 @@ func validateImport(hash string, contacts []ImportContact) error {
 		if err := validateInvitationInput(c.invitation()); err != nil {
 			return fail()
 		}
-		if (c.TargetType == "email" && !importEmail.MatchString(c.Target)) || (c.TargetType == "phone" && !importPhone.MatchString(c.Target)) {
-			return fail()
-		}
 		target := c.TargetType + ":" + normalizeTarget(c.Target)
 		if targets[target] {
 			return fail()
 		}
 		targets[target] = true
-		switch c.BusinessType {
-		case "unregistered_business", "registered_business", "sole_proprietor", "limited_company", "partnership":
-		default:
-			return fail()
-		}
-		for _, v := range []string{c.Target, c.LegalName, c.TradingName, c.BusinessAddress, c.Industry} {
-			if len(v) > 500 || strings.ContainsRune(v, 0) {
-				return fail()
-			}
-		}
 	}
 	return nil
 }
@@ -134,7 +120,8 @@ func (s *PostgresStore) SaveImport(ctx context.Context, actor, org, hash string,
 		return ImportBatch{}, err
 	}
 	digest := sha256.Sum256(encoded)
-	encrypted, err := s.encrypt(encoded)
+	batchID := newUUID()
+	encrypted, err := s.keys.encrypt(importPlace(org, batchID), encoded)
 	if err != nil {
 		return ImportBatch{}, err
 	}
@@ -153,7 +140,7 @@ func (s *PostgresStore) SaveImport(ctx context.Context, actor, org, hash string,
 		return ImportBatch{}, ErrImportConflict
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		err = tx.QueryRow(ctx, `INSERT INTO app.distributor_import_batches(organization_id,source_hash,payload_hash,payload_ciphertext,row_count,created_by) VALUES($1::uuid,$2,$3,$4,$5,$6::uuid) RETURNING id::text`, org, hash, digest[:], encrypted, len(contacts), actor).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO app.distributor_import_batches(id,organization_id,source_hash,payload_hash,payload_ciphertext,row_count,created_by) VALUES($7::uuid,$1::uuid,$2,$3,$4,$5,$6::uuid) RETURNING id::text`, org, hash, digest[:], encrypted, len(contacts), actor, batchID).Scan(&id)
 	}
 	if err != nil {
 		return ImportBatch{}, err
@@ -167,6 +154,10 @@ func (s *PostgresStore) SaveImport(ctx context.Context, actor, org, hash string,
 	}
 	return batch, nil
 }
+func importPlace(organizationID, id string) sealedPlace {
+	return sealedPlace{table: "distributor_import_batches", column: "payload_ciphertext", organizationID: organizationID, rowID: id}
+}
+
 func (s *PostgresStore) readImportTx(ctx context.Context, tx pgx.Tx, org, id string, lock bool) (ImportBatch, error) {
 	b := ImportBatch{CompletedRows: []int{}}
 	var encoded []byte
@@ -177,7 +168,7 @@ func (s *PostgresStore) readImportTx(ctx context.Context, tx pgx.Tx, org, id str
 	if err := tx.QueryRow(ctx, query, org, id).Scan(&b.ID, &b.SourceHash, &b.State, &b.RowCount, &b.CreatedAt, &encoded); err != nil {
 		return b, err
 	}
-	raw, err := s.decrypt(encoded)
+	raw, err := s.keys.decrypt(importPlace(org, b.ID), encoded)
 	if err != nil {
 		return b, err
 	}

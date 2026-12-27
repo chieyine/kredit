@@ -30,6 +30,8 @@ const (
 )
 
 type RecoveryRequest struct {
+	// undelivered marks an approval whose private link was never confirmed sent.
+	undelivered            bool
 	ID                     string            `json:"id"`
 	TargetUserID           string            `json:"target_user_id,omitempty"`
 	State                  string            `json:"state"`
@@ -361,10 +363,11 @@ func (s *Store) ReviewRecovery(ctx context.Context, requestID, reviewerID, decis
 	}
 
 	r, err := loadRecovery(ctx, tx, requestID, true)
-	if err != nil || r.State != RecoveryPendingReview || r.Version != expectedVersion || r.TargetUserID == reviewerID || !s.now().Before(r.ExpiresAt) {
+	if err != nil || r.State != RecoveryPendingReview && !r.undelivered || r.Version != expectedVersion || r.TargetUserID == reviewerID || !s.now().Before(r.ExpiresAt) {
 		return RecoveryRequest{}, "", errors.New("recovery conflict")
 	}
 	state := "REJECTED"
+	var delivery any
 	var until *time.Time
 	token := ""
 	if decision == "approve" {
@@ -378,11 +381,9 @@ func (s *Store) ReviewRecovery(ctx context.Context, requestID, reviewerID, decis
 		if err != nil {
 			return RecoveryRequest{}, "", fmt.Errorf("generate recovery token: %w", err)
 		}
-		if err := s.SendRecoveryInstructions(ctx, r, token); err != nil {
-			return RecoveryRequest{}, "", err
-		}
+		delivery = "sending"
 	}
-	_, err = tx.Exec(ctx, `UPDATE app.account_recovery_requests SET state=$2,reviewer_user_id=$3::uuid,review_reason=$4,reviewed_at=now(),cooling_off_until=$5,completion_token_hash=$6,version=version+1,updated_at=now() WHERE id=$1::uuid`, requestID, state, reviewerID, reason, until, nullableDigest(s, token))
+	_, err = tx.Exec(ctx, `UPDATE app.account_recovery_requests SET state=$2,reviewer_user_id=$3::uuid,review_reason=$4,reviewed_at=now(),cooling_off_until=$5,completion_token_hash=$6,delivery_state=$7,version=version+1,updated_at=now() WHERE id=$1::uuid`, requestID, state, reviewerID, reason, until, nullableDigest(s, token), delivery)
 	if err != nil {
 		return RecoveryRequest{}, "", err
 	}
@@ -399,7 +400,43 @@ func (s *Store) ReviewRecovery(ctx context.Context, requestID, reviewerID, decis
 	if until != nil {
 		r.CoolingOffUntil = *until
 	}
+	if token != "" {
+		if err := s.deliverRecovery(ctx, r, reviewerID, token); err != nil {
+			return RecoveryRequest{}, "", err
+		}
+	}
 	return r, token, nil
+}
+
+// deliverRecovery sends the private link after its approval is saved, holding no
+// lock or connection while the message provider answers. A failed send returns
+// the request to the reviewers and cancels the link; a crash leaves it marked
+// as still sending, which brings it back to them a few minutes later.
+func (s *Store) deliverRecovery(ctx context.Context, r RecoveryRequest, reviewerID, token string) error {
+	sendErr := s.SendRecoveryInstructions(ctx, r, token)
+	saveCtx, cancel := context.WithTimeout(db.WithTenantContext(context.WithoutCancel(ctx), reviewerID, ""), 10*time.Second)
+	defer cancel()
+	tx, err := s.pool.Begin(saveCtx)
+	if err != nil {
+		return errors.Join(sendErr, err)
+	}
+	defer func() { _ = tx.Rollback(saveCtx) }()
+	if err := access.LockPlatformAuthority(saveCtx, tx, reviewerID, access.PermissionRecoverAccounts); err != nil {
+		return errors.Join(sendErr, err)
+	}
+	query := `UPDATE app.account_recovery_requests SET delivery_state='sent',updated_at=now() WHERE id=$1::uuid AND version=$2 AND state='COOLING_OFF'`
+	if sendErr != nil {
+		query = `UPDATE app.account_recovery_requests SET state='PENDING_REVIEW',cooling_off_until=NULL,completion_token_hash=NULL,delivery_state=NULL,version=version+1,updated_at=now() WHERE id=$1::uuid AND version=$2 AND state='COOLING_OFF'`
+	}
+	if _, err := tx.Exec(saveCtx, query, r.ID, r.Version); err != nil {
+		return errors.Join(sendErr, err)
+	}
+	if sendErr != nil {
+		if _, err := tx.Exec(saveCtx, `INSERT INTO app.account_recovery_events(request_id,event_type,actor_user_id,actor_reference) VALUES($1::uuid,'account.recovery_delivery_failed',$2::uuid,'platform:reviewer')`, r.ID, reviewerID); err != nil {
+			return errors.Join(sendErr, err)
+		}
+	}
+	return errors.Join(sendErr, tx.Commit(saveCtx))
 }
 
 func (s *Store) reviewRecoveryMemory(ctx context.Context, id, reviewer, decision, reason string, version int64) (RecoveryRequest, string, error) {
@@ -448,12 +485,30 @@ func (s *Store) CompleteRecovery(ctx context.Context, requestID, token string) (
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
 		var userID string
-		err = tx.QueryRow(ctx, `UPDATE app.account_recovery_requests SET state='COMPLETED',completed_at=now(),version=version+1,updated_at=now() WHERE id=$1::uuid AND state='COOLING_OFF' AND cooling_off_until<=now() AND expires_at>now() AND completion_token_hash=$2 RETURNING target_user_id::text`, requestID, s.digest(token)).Scan(&userID)
+		err = tx.QueryRow(ctx, `SELECT target_user_id::text FROM app.account_recovery_requests WHERE id=$1::uuid AND state='COOLING_OFF' AND cooling_off_until<=now() AND expires_at>now() AND completion_token_hash=$2`, requestID, s.digest(token)).Scan(&userID)
 		if err != nil {
 			return "", errors.New("recovery request is invalid or cooling off")
 		}
 		if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, userID); err != nil {
 			return "", err
+		}
+		// Lock in the order sign-in step-up uses: person, verification method,
+		// then sessions. The request is consumed last and checked again there.
+		for _, lock := range []string{
+			`SELECT id FROM app.users WHERE id=$1::uuid FOR SHARE`,
+			`SELECT id FROM app.mfa_methods WHERE user_id=$1::uuid ORDER BY id FOR UPDATE`,
+			`SELECT id FROM app.sessions WHERE user_id=$1::uuid AND revoked_at IS NULL ORDER BY id FOR UPDATE`,
+		} {
+			if _, err = tx.Exec(ctx, lock, userID); err != nil {
+				return "", err
+			}
+		}
+		consumed, err := tx.Exec(ctx, `UPDATE app.account_recovery_requests SET state='COMPLETED',completed_at=now(),version=version+1,updated_at=now() WHERE id=$1::uuid AND state='COOLING_OFF' AND cooling_off_until<=now() AND expires_at>now() AND completion_token_hash=$2`, requestID, s.digest(token))
+		if err != nil {
+			return "", err
+		}
+		if consumed.RowsAffected() != 1 {
+			return "", errors.New("recovery request is invalid or cooling off")
 		}
 		// Revoke sessions and the lost MFA method in the same transaction as
 		// consuming the completion token. The next login must enroll a new factor.
@@ -523,7 +578,7 @@ func (s *Store) ListRecoveries(ctx context.Context, state string) ([]RecoveryReq
 		}
 		return out, nil
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id::text,target_user_id::text,state,requested_channel,risk_facts,independent_factor_count,COALESCE(reviewer_user_id::text,''),COALESCE(review_reason,''),cooling_off_until,expires_at,version,created_at FROM app.account_recovery_requests WHERE $1='' OR state=$1 ORDER BY created_at`, state)
+	rows, err := s.pool.Query(ctx, `SELECT id::text,target_user_id::text,state,requested_channel,risk_facts,independent_factor_count,COALESCE(reviewer_user_id::text,''),COALESCE(review_reason,''),cooling_off_until,expires_at,version,created_at FROM app.account_recovery_requests WHERE $1='' OR state=$1 OR ($1='PENDING_REVIEW' AND (state='COOLING_OFF' AND delivery_state='sending' AND reviewed_at<now()-interval '5 minutes')) ORDER BY created_at`, state)
 	if err != nil {
 		return nil, err
 	}
@@ -954,7 +1009,7 @@ func loadRecovery(ctx context.Context, q rowQuerier, id string, lock bool) (Reco
 	var r RecoveryRequest
 	var risk []byte
 	var cool *time.Time
-	err := q.QueryRow(ctx, `SELECT id::text,target_user_id::text,state,requested_channel,risk_facts,independent_factor_count,COALESCE(reviewer_user_id::text,''),COALESCE(review_reason,''),cooling_off_until,expires_at,version,created_at FROM app.account_recovery_requests WHERE id=$1::uuid`+suffix, id).Scan(&r.ID, &r.TargetUserID, &r.State, &r.RequestedChannel, &risk, &r.IndependentFactorCount, &r.ReviewerUserID, &r.ReviewReason, &cool, &r.ExpiresAt, &r.Version, &r.CreatedAt)
+	err := q.QueryRow(ctx, `SELECT id::text,target_user_id::text,state,requested_channel,risk_facts,independent_factor_count,COALESCE(reviewer_user_id::text,''),COALESCE(review_reason,''),cooling_off_until,expires_at,version,created_at,COALESCE((state='COOLING_OFF' AND delivery_state='sending' AND reviewed_at<now()-interval '5 minutes'),false) FROM app.account_recovery_requests WHERE id=$1::uuid`+suffix, id).Scan(&r.ID, &r.TargetUserID, &r.State, &r.RequestedChannel, &risk, &r.IndependentFactorCount, &r.ReviewerUserID, &r.ReviewReason, &cool, &r.ExpiresAt, &r.Version, &r.CreatedAt, &r.undelivered)
 	if err != nil {
 		return RecoveryRequest{}, err
 	}
@@ -967,8 +1022,8 @@ func loadRecovery(ctx context.Context, q rowQuerier, id string, lock bool) (Reco
 	return r, err
 }
 
-// SetRecoveryDelivery is configured once during runtime construction. Delivery
-// must succeed before an approval commits; the raw token is never persisted.
+// SetRecoveryDelivery is configured once during runtime construction. An approval
+// stands only once delivery succeeds; the raw token is never persisted.
 func (s *Store) SetRecoveryDelivery(deliver func(context.Context, RecoveryRequest, string) error) {
 	s.recoveryDelivery = deliver
 }

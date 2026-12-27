@@ -49,7 +49,7 @@ Changed dates produce new reminder identities and invalidate prior pre-debit not
 
 ## Deployment and limits
 
-Apply all migrations through 148 using the migration owner. API and worker readiness require schema 148 and the new tables, views and functions. The migrations grant runtime access when the application roles exist. Standard roles.sql grants cover installations where roles are created later.
+Apply all migrations through the current migration (the [production cutover runbook](../operations/production-cutover-runbook.md) names it) using the migration owner. API and worker readiness require that schema and the new tables, views and functions. The migrations grant runtime access when the application roles exist. Standard roles.sql grants cover installations where roles are created later.
 
 Migration 064 deliberately refuses rollback because approval/consent history must survive. Use a forward correction. No real provider calls are needed to deploy these code paths, but live Mono operation still requires separately available credentials, provider access and buyer-hosted authorization. No legal or provider certification is implied by an administrator decision.
 

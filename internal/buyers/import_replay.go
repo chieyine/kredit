@@ -40,7 +40,7 @@ func (s *PostgresStore) replayImport(ctx context.Context, tx pgx.Tx, organizatio
 	if i.Status != "pending" || !i.ExpiresAt.After(time.Now()) {
 		return result, true, errors.New("the imported invitation is already accepted, revoked or expired; review its existing record")
 	}
-	token, err := s.decrypt(encrypted)
+	token, err := s.keys.decrypt(invitationPlace("token_ciphertext", organizationID, i.ID), encrypted)
 	if err != nil {
 		return result, true, err
 	}

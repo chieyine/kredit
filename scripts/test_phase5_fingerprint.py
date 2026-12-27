@@ -1,8 +1,9 @@
 import hashlib
+import json
 import unittest
 from unittest.mock import patch
 
-from recovery_fingerprint import connection_environment, quote, row_bytes
+from recovery_fingerprint import connection_environment, quote, row_bytes, unique_object
 
 
 class FingerprintTests(unittest.TestCase):
@@ -31,8 +32,16 @@ class FingerprintTests(unittest.TestCase):
         self.assertNotIn('PGSERVICE', env)
         self.assertEqual('-c statement_timeout=300000 -c lock_timeout=10000', env['PGOPTIONS'])
 
+    def test_remote_connections_default_to_verified_tls(self):
+        self.assertEqual('verify-full', connection_environment('postgres://user@db.example/fixture')['PGSSLMODE'])
+        self.assertNotIn('PGSSLMODE', connection_environment('postgres://user@127.0.0.1/fixture'))
+
+    def test_repeated_keys_are_refused(self):
+        with self.assertRaises(ValueError):
+            json.loads('{"sections":{"a":1},"sections":{}}', object_pairs_hook=unique_object)
+
     def test_ambiguous_or_unsupported_connections_fail(self):
-        for raw in ['', 'postgres://localhost/fixture', 'postgres://user@localhost/',
+        for raw in ['', 'postgres://localhost/fixture', 'postgres://user@localhost/', 'postgres://user@localhost/fixture/other',
                     'postgres://user@localhost/fixture?sslmode=require&sslmode=disable',
                     'postgres://user@localhost/fixture?options=unsafe']:
             with self.subTest(raw=raw), self.assertRaises(ValueError):

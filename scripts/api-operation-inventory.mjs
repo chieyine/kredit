@@ -67,7 +67,8 @@ export const serverRoutes = new Set(
     (match) => `${match[1]} ${normalize(match[2])}`,
   ),
 );
-for (const path of ["/api/v1/healthz", "/api/v1/readyz", "/api/v1/meta"])
+// Registered through a prefix variable, so the pattern above cannot see them.
+for (const path of ["/api/v1/health", "/api/v1/healthz", "/api/v1/readyz", "/api/v1/meta"])
   serverRoutes.add(`GET ${path}`);
 
 function hasDynamicRouteChoice(path) {
@@ -85,6 +86,9 @@ function hasDynamicRouteChoice(path) {
 // Parse call arguments: decoder bodies may themselves contain a `method`
 // field, which must never be mistaken for the request options.
 export const frontendCalls = [];
+// Requests whose address is chosen at run time. They are counted, not hidden,
+// because this inventory cannot tell which route they reach.
+export const unresolvedCalls = [];
 for (const file of listing.stdout.trim().split("\n").filter(Boolean).filter((file) => existsSync(resolve(root, file)))) {
   const source = readFileSync(resolve(root, file), "utf8");
   const scripts = file.endsWith(".svelte")
@@ -189,6 +193,9 @@ for (const file of listing.stdout.trim().split("\n").filter(Boolean).filter((fil
           }
           if (known)
             frontendCalls.push({ file, method, path: normalize(path) });
+          else unresolvedCalls.push({ file, path });
+        } else if (path?.startsWith("/api/v1/")) {
+          unresolvedCalls.push({ file, path });
         }
       }
       if (
@@ -211,6 +218,8 @@ for (const file of listing.stdout.trim().split("\n").filter(Boolean).filter((fil
           method
         )
           frontendCalls.push({ file, method, path: normalize(path) });
+        else if (path?.startsWith("/api/v1/"))
+          unresolvedCalls.push({ file, path });
       }
       ts.forEachChild(node, visit);
     }
@@ -220,7 +229,14 @@ for (const file of listing.stdout.trim().split("\n").filter(Boolean).filter((fil
 
 export const openapiRoutes = new Set();
 let currentPath = "";
+let inPaths = false;
 for (const line of openapiSource.split("\n")) {
+  // Only the paths section declares operations of this API.
+  if (/^[A-Za-z]/.test(line)) {
+    inPaths = /^paths:\s*$/.test(line);
+    currentPath = "";
+  }
+  if (!inPaths) continue;
   const pathMatch = line.match(/^  (\/[^:]+):\s*$/);
   if (pathMatch) {
     currentPath = pathMatch[1];

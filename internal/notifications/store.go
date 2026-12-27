@@ -1016,6 +1016,7 @@ func leaseTime(send bool, now time.Time) any {
 	}
 	return now.Add(10 * time.Minute)
 }
+
 var notificationCipherPrefix = []byte("k1:notifications:")
 
 func (s *Store) encryptDestination(value []byte) ([]byte, error) {

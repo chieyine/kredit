@@ -228,17 +228,31 @@ func loadTransaction(ctx context.Context, tx pgx.Tx, id string) (Transaction, er
 	return result, nil
 }
 
-func (s *PostgresStore) GetByReference(referenceID string) ([]Transaction, error) {
-	if s == nil || s.pool == nil || referenceID == "" {
-		return []Transaction{}, errors.New("ledger database is not configured")
+// GetByReferenceContext returns the journal one business holds for one record.
+// The business and the kind of record are both required: identifiers alone do
+// not say whose books, or which books, an entry belongs to.
+func (s *PostgresStore) GetByReferenceContext(ctx context.Context, organizationID, referenceType, referenceID string) (_ []Transaction, retErr error) {
+	if s == nil || s.pool == nil {
+		return nil, errors.New("ledger database is not configured")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	if organizationID == "" || referenceType == "" || referenceID == "" {
+		return nil, errJournalScope
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	txRows, err := s.pool.Query(ctx, `
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer txcleanup.Finish(ctx, tx, &retErr)
+	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id','',true),set_config('app.current_organization_id',$1,true)`, organizationID); err != nil {
+		return nil, err
+	}
+	txRows, err := tx.Query(ctx, `
 		SELECT id::text, event_type, reference_type, reference_id, idempotency_key, effective_at, recorded_at
 		FROM ledger.transactions
-		WHERE reference_id = $1
-		ORDER BY effective_at, recorded_at, id`, referenceID)
+		WHERE organization_id = $1::uuid AND reference_type = $2 AND reference_id = $3
+		ORDER BY effective_at, recorded_at, id`, organizationID, referenceType, referenceID)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +284,7 @@ func (s *PostgresStore) GetByReference(referenceID string) ([]Transaction, error
 		txMap[transactions[i].ID] = &transactions[i]
 	}
 
-	pRows, err := s.pool.Query(ctx, `
+	pRows, err := tx.Query(ctx, `
 		SELECT postings.transaction_id::text, accounts.code, postings.debit_kobo, postings.credit_kobo
 		FROM ledger.postings postings
 		JOIN ledger.accounts accounts ON accounts.id = postings.account_id

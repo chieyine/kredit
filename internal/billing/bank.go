@@ -151,84 +151,25 @@ func (s *FeeService) BankReceipt(ctx context.Context, org, actor, provider strin
 	return tx.Commit(ctx)
 }
 func (s *FeeService) ReviewDebit(ctx context.Context, org, actor, id, action, evidence string) error {
+	owner := func(tx pgx.Tx) error {
+		return access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformOwner)
+	}
+	switch action {
+	case "reconcile":
+		if _, err := s.readDebit(ctx, org, actor, id, owner); err != nil {
+			return err
+		}
+		return s.reconcile(ctx, org, actor, id)
+	case "not_received", "clear_review":
+		return s.reviewWithProvider(ctx, org, actor, id, action, evidence, owner)
+	}
 	tx, err := s.store.begin(ctx, org, actor)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err = access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformOwner); err != nil {
+	if err = owner(tx); err != nil {
 		return err
-	}
-	if action == "reconcile" {
-		if err = tx.Commit(ctx); err != nil {
-			return err
-		}
-		return s.reconcile(ctx, org, id)
-	}
-	if action == "not_received" {
-		if len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
-			return errors.New("record how you confirmed that the provider never received this debit")
-		}
-		var provider, mandate, state string
-		var amount int64
-		var old bool
-		if err = tx.QueryRow(ctx, `SELECT a.provider,a.mandate_reference,d.state,d.amount_kobo,d.created_at<=now()-$3::interval FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid FOR UPDATE OF d`, id, org, debitNotReceivedAfter).Scan(&provider, &mandate, &state, &amount, &old); err != nil {
-			return err
-		}
-		if state != "pending" || !old {
-			return errors.New("only a debit that is still unanswered after 24 hours can be closed this way")
-		}
-		p := s.Providers[provider]
-		if p == nil {
-			return errors.New("original provider account is required")
-		}
-		// Whatever the owner saw, a debit the provider can show — or whose
-		// absence cannot be confirmed due to a transient error — is never closed.
-		result, answer := p.ReadFeeDebit(ctx, FeeDebitRequest{mandate, "fee-debit-" + id, amount})
-		if answer == nil {
-			return errors.New("the provider has this debit with status " + result.State + "; reconcile it instead")
-		}
-		if !errors.Is(answer, ErrDebitNotFound) {
-			return fmt.Errorf("cannot close debit without provider-confirmed absence: %w", answer)
-		}
-		if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET state='failed',checked_at=now() WHERE id=$1::uuid`, id); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.debit.not_received','fee_debit',$3,'success','high',jsonb_build_object('evidence',$4::text,'amount_kobo',$5::bigint,'provider_confirmed_absence',$6::boolean))`, actor, org, id, evidence, amount, errors.Is(answer, ErrDebitNotFound)); err != nil {
-			return err
-		}
-		if err = notify(ctx, tx, org, id, "FeeDebitfailed"); err != nil {
-			return err
-		}
-		return tx.Commit(ctx)
-	}
-	if action == "clear_review" {
-		if len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
-			return errors.New("record the bank evidence reviewed")
-		}
-		var provider, mandate, state string
-		var amount int64
-		if err = tx.QueryRow(ctx, `SELECT a.provider,a.mandate_reference,d.state,d.amount_kobo FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid FOR UPDATE OF d`, id, org).Scan(&provider, &mandate, &state, &amount); err != nil {
-			return err
-		}
-		p := s.Providers[provider]
-		if p == nil {
-			return errors.New("original provider account is required")
-		}
-		result, err := p.ReadFeeDebit(ctx, FeeDebitRequest{mandate, "fee-debit-" + id, amount})
-		if err != nil {
-			return err
-		}
-		if (state != "succeeded" && state != "failed") || result.State != state || (state == "succeeded" && result.Amount != amount) {
-			return errors.New("provider evidence still conflicts with the recorded fee debit")
-		}
-		if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET review_required=false,checked_at=now() WHERE id=$1::uuid`, id); err != nil {
-			return err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.debit.reviewed','fee_debit',$3,'success','high',jsonb_build_object('evidence',$4::text))`, actor, org, id, evidence); err != nil {
-			return err
-		}
-		return tx.Commit(ctx)
 	}
 	if action != "reversed" || len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
 		return errors.New("record the completed bank reversal evidence")
@@ -257,6 +198,81 @@ func (s *FeeService) ReviewDebit(ctx context.Context, org, actor, id, action, ev
 		return err
 	}
 	if err = notify(ctx, tx, org, id+":reversed", "FeeDebitReversed"); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// reviewWithProvider closes or clears a debit only on the provider's own answer.
+// The answer is fetched with nothing locked, then the debit is locked and
+// compared again before the owner's decision is saved.
+func (s *FeeService) reviewWithProvider(ctx context.Context, org, actor, id, action, evidence string, owner func(pgx.Tx) error) error {
+	if len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
+		if action == "not_received" {
+			return errors.New("record how you confirmed that the provider never received this debit")
+		}
+		return errors.New("record the bank evidence reviewed")
+	}
+	debit, err := s.readDebit(ctx, org, actor, id, owner)
+	if err != nil {
+		return err
+	}
+	if action == "not_received" && (debit.State != "pending" || time.Since(debit.Created) < debitNotReceivedAfter) {
+		return errors.New("only a debit that is still unanswered after 24 hours can be closed this way")
+	}
+	p := s.Providers[debit.Provider]
+	if p == nil {
+		return errors.New("original provider account is required")
+	}
+	result, answer := p.ReadFeeDebit(ctx, FeeDebitRequest{debit.Mandate, "fee-debit-" + id, debit.Amount})
+	if action == "not_received" {
+		// Whatever the owner saw, a debit the provider can show — or whose
+		// absence cannot be confirmed due to a transient error — is never closed.
+		if answer == nil {
+			return errors.New("the provider has this debit with status " + result.State + "; reconcile it instead")
+		}
+		if !errors.Is(answer, ErrDebitNotFound) {
+			return fmt.Errorf("cannot close debit without provider-confirmed absence: %w", answer)
+		}
+	} else {
+		if answer != nil {
+			return answer
+		}
+		if (debit.State != "succeeded" && debit.State != "failed") || result.State != debit.State || (debit.State == "succeeded" && result.Amount != debit.Amount) {
+			return errors.New("provider evidence still conflicts with the recorded fee debit")
+		}
+	}
+	tx, err := s.store.begin(ctx, org, actor)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = owner(tx); err != nil {
+		return err
+	}
+	current, err := scanSavedDebit(tx.QueryRow(ctx, savedDebitSelect+` FOR UPDATE OF d`, id, org))
+	if err != nil {
+		return err
+	}
+	if !current.same(debit) {
+		return errFeeSetupChanged
+	}
+	if action == "clear_review" {
+		if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET review_required=false,checked_at=now() WHERE id=$1::uuid`, id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.debit.reviewed','fee_debit',$3,'success','high',jsonb_build_object('evidence',$4::text))`, actor, org, id, evidence); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET state='failed',checked_at=now() WHERE id=$1::uuid`, id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.debit.not_received','fee_debit',$3,'success','high',jsonb_build_object('evidence',$4::text,'amount_kobo',$5::bigint,'provider_confirmed_absence',true))`, actor, org, id, evidence, debit.Amount); err != nil {
+		return err
+	}
+	if err = notify(ctx, tx, org, id, "FeeDebitfailed"); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

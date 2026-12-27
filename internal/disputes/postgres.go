@@ -30,33 +30,49 @@ func NewPostgresStore(pool *pgxpool.Pool, invalidate func(string)) *PostgresStor
 	return &PostgresStore{pool: &db.ScopedDatabase{Pool: pool}, ctx: context.Background(), invalidate: invalidate}
 }
 
+// actor returns the signed-in identity only when the change is made in its own
+// name. A caller can never supply somebody else's.
+func (s *PostgresStore) actor(userID string) (db.TenantContext, error) {
+	identity, ok := db.TenantFromContext(s.ctx)
+	if !ok || identity.UserID == "" || identity.UserID != userID {
+		return db.TenantContext{}, errors.New("dispute changes require the signed-in person's own identity")
+	}
+	return identity, nil
+}
+
 func (s *PostgresStore) Open(input OpenInput) (Dispute, error) {
 	if input.ObligationID == "" || input.OpenedBy == "" || input.DisputedAmountKobo <= 0 || strings.TrimSpace(input.Reason) == "" {
 		return Dispute{}, errors.New("obligation, opener, positive disputed amount, and reason are required")
 	}
+	identity, err := s.actor(input.OpenedBy)
+	if err != nil {
+		return Dispute{}, err
+	}
 	ctx := s.ctx
-	supplierID := input.SupplierOrganizationID
-	if supplierID == "" {
-		_ = s.pool.QueryRow(ctx, `SELECT supplier_organization_id::text FROM app.obligations WHERE id=$1::uuid`, input.ObligationID).Scan(&supplierID)
-	}
-	if supplierID != "" {
-		ctx = db.WithTenantContext(ctx, input.OpenedBy, supplierID)
-	}
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Dispute{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := db.SetObligationContext(ctx, tx, input.ObligationID); err != nil {
-		return Dispute{}, err
-	}
-	var buyerID string
+	var supplierID, buyerID string
 	var outstanding ledger.Money
-	if err := tx.QueryRow(ctx, `SELECT o.supplier_organization_id::text,c.buyer_user_id::text,o.outstanding_kobo FROM app.obligations o JOIN app.credit_requests c ON c.id=o.credit_request_id WHERE o.id=$1::uuid FOR UPDATE OF o`, input.ObligationID).Scan(&supplierID, &buyerID, &outstanding); err != nil {
+	if identity.OrganizationID == "" {
+		// A buyer keeps their own scope and never adopts the seller's.
+		err = tx.QueryRow(ctx, `SELECT supplier_organization_id::text,buyer_user_id::text,outstanding_kobo FROM app.lock_buyer_dispute_obligation($1::uuid)`, input.ObligationID).Scan(&supplierID, &buyerID, &outstanding)
+	} else {
+		if err := db.SetObligationContext(ctx, tx, input.ObligationID); err != nil {
+			return Dispute{}, err
+		}
+		err = tx.QueryRow(ctx, `SELECT o.supplier_organization_id::text,c.buyer_user_id::text,o.outstanding_kobo FROM app.obligations o JOIN app.credit_requests c ON c.id=o.credit_request_id WHERE o.id=$1::uuid FOR UPDATE OF o`, input.ObligationID).Scan(&supplierID, &buyerID, &outstanding)
+	}
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Dispute{}, errors.New("obligation not found")
 		}
 		return Dispute{}, err
+	}
+	if input.SupplierOrganizationID != "" && input.SupplierOrganizationID != supplierID {
+		return Dispute{}, errors.New("obligation not found")
 	}
 	if input.DisputedAmountKobo > outstanding {
 		return Dispute{}, errors.New("disputed amount exceeds outstanding")
@@ -80,15 +96,15 @@ func (s *PostgresStore) AddEvidence(disputeID, submittedBy, documentID, statemen
 		return Evidence{}, errors.New("evidence submitter and document or statement are required")
 	}
 	evidence := Evidence{ID: identifier.New(), DisputeID: disputeID, SubmittedBy: submittedBy, DocumentID: strings.TrimSpace(documentID), Statement: strings.TrimSpace(statement)}
+	if _, err := s.actor(submittedBy); err != nil {
+		return Evidence{}, err
+	}
 	ctx := s.ctx
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Evidence{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, submittedBy); err != nil {
-		return Evidence{}, err
-	}
 	err = tx.QueryRow(ctx, `INSERT INTO app.dispute_evidence(id,dispute_id,submitted_by,document_id,statement) VALUES($1::uuid,$2::uuid,$3::uuid,NULLIF($4,'')::uuid,NULLIF($5,'')) RETURNING submitted_at`, evidence.ID, evidence.DisputeID, evidence.SubmittedBy, evidence.DocumentID, evidence.Statement).Scan(&evidence.SubmittedAt)
 	if err != nil {
 		return Evidence{}, err
@@ -103,6 +119,9 @@ func (s *PostgresStore) Respond(disputeID, actor, response string) (Evidence, er
 func (s *PostgresStore) Decide(input DecideInput) (Dispute, Decision, error) {
 	if input.ReviewerID == "" || strings.TrimSpace(input.Outcome) == "" || strings.TrimSpace(input.Reason) == "" {
 		return Dispute{}, Decision{}, errors.New("reviewer, outcome, and reason are required")
+	}
+	if _, err := s.actor(input.ReviewerID); err != nil {
+		return Dispute{}, Decision{}, err
 	}
 	ctx := s.ctx
 	tx, err := s.pool.Begin(ctx)
@@ -123,6 +142,8 @@ func (s *PostgresStore) Decide(input DecideInput) (Dispute, Decision, error) {
 	if input.ReviewerID == dispute.OpenedBy || input.ReviewerID == dispute.BuyerUserID {
 		return Dispute{}, Decision{}, errors.New("a reviewer cannot decide a dispute they opened or are party to")
 	}
+	// The reviewer's authority and this locked dispute establish the seller scope
+	// that the principal adjustment needs.
 	ctx = db.WithTenantContext(ctx, input.ReviewerID, dispute.SupplierOrganizationID)
 	if dispute.State == StateResolved || dispute.State == StateWithdrawn {
 		return Dispute{}, Decision{}, errors.New("dispute is already closed")

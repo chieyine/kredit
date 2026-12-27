@@ -21,6 +21,7 @@ import (
 
 	"kredit/internal/access"
 	"kredit/internal/config"
+	"kredit/internal/db"
 	"kredit/internal/idempotency"
 	"kredit/internal/observability"
 	"kredit/internal/organizations"
@@ -216,7 +217,7 @@ func (s *Server) withIdempotency(next http.Handler) http.Handler {
 				}
 				if (strings.HasPrefix(r.URL.Path, "/api/v1/ops/") || strings.HasPrefix(r.URL.Path, "/api/v1/identity/checks/")) && s.runtime.Database != nil {
 					var roles string
-					if err := s.runtime.Database.Raw().QueryRow(r.Context(), `SELECT COALESCE(string_agg(role,',' ORDER BY role),'') FROM app.platform_role_assignments WHERE user_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`, user.ID).Scan(&roles); err != nil {
+					if err := s.runtime.scoped().QueryRow(db.WithTenantContext(r.Context(), user.ID, ""), `SELECT COALESCE(string_agg(role,',' ORDER BY role),'') FROM app.platform_role_assignments WHERE user_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`, user.ID).Scan(&roles); err != nil {
 						writeProblem(w, http.StatusServiceUnavailable, "authorization_unavailable", "current permissions could not be verified")
 						return
 					}
@@ -531,6 +532,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/credit-requests/{requestID}/payments", s.recordPayment)
 	s.mux.HandleFunc("GET /api/v1/organizations/{organizationID}/credit-requests/{requestID}/payments", s.listPayments)
 	s.mux.HandleFunc("GET /api/v1/organizations/{organizationID}/credit-requests/{requestID}/reconciliation", s.reconcilePayments)
+	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/credit-requests/{requestID}/reconciliation/rebuild", s.rebuildPaymentBalance)
 	s.mux.HandleFunc("GET /api/v1/organizations/{organizationID}/credit-requests/{requestID}/agreement-document", s.getSupplierAgreementDocument)
 	s.mux.HandleFunc("POST /api/v1/organizations/{organizationID}/credit-requests/{requestID}/payments/{paymentID}/reverse", s.reversePayment)
 	s.mux.HandleFunc("GET /api/v1/buyer/credit-requests/{requestID}/payments", s.listBuyerPayments)

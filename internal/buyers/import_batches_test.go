@@ -81,7 +81,7 @@ func TestDurableImportAtomicReplayCancellationAndAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Close()
-	s := NewPostgresStore(runtime, "import-test", identity.NewMockProvider())
+	s := NewPostgresStore(runtime, testKey, identity.NewMockProvider())
 	hash := strings.Repeat("a", 64)
 	batch, err := s.SaveImport(ctx, actor, org, hash, importContacts())
 	if err != nil {

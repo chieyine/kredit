@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"kredit/internal/identifier"
+	"kredit/internal/identity"
 	"kredit/internal/legalpublication"
 
 	"github.com/google/uuid"
@@ -300,6 +301,38 @@ func (s *PostgresStore) SetLegalReader(reader legalpublication.Reader) { s.legal
 func (s *PostgresStore) RecordSettlementDecisionForReference(o, a, ref string, v int64, st, reason string) (Profile, Summary, error) {
 	return s.apply(o, a, "settlement.decision", func(m *Store) (Profile, Summary, error) {
 		return m.RecordSettlementDecisionForReference(o, a, ref, v, st, reason)
+	})
+}
+
+// ApproveSettlement checks the bank evidence and the seller's verification in the
+// transaction that records the approval, under the reviewer's locked authority.
+func (s *PostgresStore) ApproveSettlement(org, actor, ref string, version int64, evidence SettlementEvidence, reason string) (Profile, Summary, error) {
+	return s.apply(org, actor, "settlement.decision", func(m *Store) (Profile, Summary, error) {
+		return m.RecordSettlementDecisionForReference(org, actor, ref, version, "verified", reason)
+	}, func(tx pgx.Tx) error {
+		ctx := context.Background()
+		var businessType, kybState, kybReason, representative, provider, accountName, last4 string
+		var expires *time.Time
+		err := tx.QueryRow(ctx, `SELECT o.business_type,p.kyb_state,COALESCE(p.kyb_reason_code,''),p.kyb_expires_at,COALESCE(p.authorized_representative_name,''),COALESCE(p.settlement_provider,''),COALESCE(p.settlement_account_name,''),COALESCE(p.settlement_account_last4,'') FROM app.supplier_onboarding_profiles p JOIN app.organizations o ON o.id=p.organization_id WHERE p.organization_id=$1::uuid`, org).Scan(&businessType, &kybState, &kybReason, &expires, &representative, &provider, &accountName, &last4)
+		if err != nil {
+			return err
+		}
+		if kybState != "approved" || expires != nil && !expires.After(s.now()) {
+			return ErrSettlementIdentity
+		}
+		// An unregistered trader is paid into their own personal account, so the
+		// owner's current identity check has to cover its name.
+		if businessType == "unregistered_business" && (kybReason != "owner_identity_approved" || expires == nil || !identity.NamesMatch(representative, accountName)) {
+			return ErrSettlementIdentity
+		}
+		var found bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.settlement_registrations WHERE organization_id=$1::uuid AND provider=$2 AND connection_identity=$3 AND state='REGISTERED' AND result->>'provider_reference'=$4 AND result->>'account_name'=$5 AND account_last4=$6)`, org, evidence.Provider, evidence.ConnectionIdentity, ref, accountName, last4).Scan(&found); err != nil {
+			return err
+		}
+		if !found || provider != evidence.Provider {
+			return ErrSettlementEvidence
+		}
+		return nil
 	})
 }
 

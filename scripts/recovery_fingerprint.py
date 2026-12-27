@@ -25,7 +25,7 @@ def connection_environment(raw: str) -> dict[str, str]:
     # Explicit libpq environment settings avoid credentials in command arguments
     # and avoid defaulting to the container's (possibly unnamed) operating user.
     parsed = urllib.parse.urlsplit(raw)
-    if parsed.scheme not in ('postgres', 'postgresql') or not parsed.hostname or not parsed.username or not parsed.path or parsed.path == '/' or parsed.fragment:
+    if parsed.scheme not in ('postgres', 'postgresql') or not parsed.hostname or not parsed.username or not parsed.path or parsed.path == '/' or '/' in parsed.path[1:] or parsed.fragment:
         raise FingerprintError('an explicit single-host PostgreSQL URI is required')
     environment = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
     environment.update(PGHOST=parsed.hostname, PGPORT=str(parsed.port or 5432),
@@ -43,7 +43,40 @@ def connection_environment(raw: str) -> dict[str, str]:
             raise FingerprintError('unsupported or duplicate connection URI option')
         seen.add(key)
         environment[settings[key]] = value
+    # libpq would otherwise fall back to an unencrypted connection silently.
+    if 'sslmode' not in seen and parsed.hostname not in ('localhost', '127.0.0.1', '::1'):
+        environment['PGSSLMODE'] = 'verify-full'
     return environment
+
+
+def unique_object(pairs: list) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise FingerprintError('fingerprint contains a repeated key')
+        result[key] = value
+    return result
+
+
+# What a restore must preserve besides the rows. Grants held by an object's own
+# owner are left out: the drill restores with --no-owner.
+NAMESPACES = "n.nspname IN ('app','ledger','jobs','public')"
+NOT_EXTENSION = "NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid=x.oid AND d.classid='{0}'::regclass AND d.deptype='e')"
+GRANTS = ("(SELECT json_agg(json_build_array(COALESCE(r.rolname,'PUBLIC'),a.privilege_type,a.is_grantable) "
+          "ORDER BY COALESCE(r.rolname,'PUBLIC'),a.privilege_type) FROM aclexplode({0}) a "
+          "LEFT JOIN pg_roles r ON r.oid=a.grantee WHERE a.grantee<>{1})")
+SECTIONS = {
+    '@policies': "SELECT to_jsonb(p) FROM pg_policies p WHERE schemaname IN ('app','ledger','jobs') ORDER BY schemaname,tablename,policyname",
+    '@rls': "SELECT json_build_array(n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('app','ledger','jobs') AND c.relkind IN ('r','p') ORDER BY n.nspname,c.relname",
+    '@relations': "SELECT json_build_array(n.nspname,x.relname,x.relkind," + GRANTS.format("COALESCE(x.relacl,acldefault(CASE x.relkind WHEN 'S' THEN 's'::\"char\" ELSE 'r' END,x.relowner))", 'x.relowner') + ",CASE WHEN x.relkind IN ('v','m') THEN pg_get_viewdef(x.oid) END) FROM pg_class x JOIN pg_namespace n ON n.oid=x.relnamespace WHERE " + NAMESPACES + " AND x.relkind IN ('r','p','v','m','S','f') AND " + NOT_EXTENSION.format('pg_class') + " ORDER BY n.nspname,x.relname",
+    '@column_grants': "SELECT json_build_array(n.nspname,c.relname,t.attname," + GRANTS.format('t.attacl', 'c.relowner') + ") FROM pg_attribute t JOIN pg_class c ON c.oid=t.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE " + NAMESPACES + " AND t.attacl IS NOT NULL AND NOT t.attisdropped ORDER BY n.nspname,c.relname,t.attname",
+    '@functions': "SELECT json_build_array(n.nspname,x.proname,pg_get_function_identity_arguments(x.oid),x.prosecdef,x.proconfig,pg_get_function_result(x.oid),md5(x.prosrc)," + GRANTS.format("COALESCE(x.proacl,acldefault('f',x.proowner))", 'x.proowner') + ") FROM pg_proc x JOIN pg_namespace n ON n.oid=x.pronamespace WHERE " + NAMESPACES + " AND " + NOT_EXTENSION.format('pg_proc') + " ORDER BY n.nspname,x.proname,pg_get_function_identity_arguments(x.oid)",
+    '@triggers': "SELECT json_build_array(pg_get_triggerdef(t.oid),t.tgenabled) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE " + NAMESPACES + " AND NOT t.tgisinternal ORDER BY n.nspname,c.relname,t.tgname",
+    '@constraints': "SELECT json_build_array(n.nspname,c.relname,k.conname,k.convalidated,pg_get_constraintdef(k.oid)) FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE " + NAMESPACES + " ORDER BY n.nspname,c.relname,k.conname",
+    '@indexes': "SELECT json_build_array(pg_get_indexdef(i.indexrelid),i.indisvalid) FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE " + NAMESPACES + " ORDER BY pg_get_indexdef(i.indexrelid)",
+    '@sequences': "SELECT json_build_array(schemaname,sequencename,last_value) FROM pg_sequences WHERE schemaname IN ('app','ledger','jobs','public') ORDER BY schemaname,sequencename",
+    '@schemas': "SELECT json_build_array(n.nspname," + GRANTS.format("COALESCE(n.nspacl,acldefault('n',n.nspowner))", 'n.nspowner') + ") FROM pg_namespace n WHERE " + NAMESPACES + " ORDER BY n.nspname",
+}
 
 
 def psql(sql: str, environment: dict[str, str]) -> str:
@@ -77,16 +110,16 @@ def capture() -> dict:
         label = "'" + name.replace("'", "''") + "'"
         commands.append(f"SELECT json_build_object('table',{label},'header',true);")
         commands.append(f"SELECT json_build_object('table',{label},'row',to_jsonb(t)) FROM {quote(schema)}.{quote(table)} t ORDER BY to_jsonb(t)::text COLLATE \"C\";")
-    commands.extend([
-        "SELECT json_build_object('table','@policies','header',true);",
-        "SELECT json_build_object('table','@policies','row',to_jsonb(p)) FROM pg_policies p WHERE schemaname IN ('app','ledger','jobs') ORDER BY schemaname,tablename,policyname;",
-        "SELECT json_build_object('table','@rls','header',true);",
-        "SELECT json_build_object('table','@rls','row',json_build_array(n.nspname,c.relname,c.relrowsecurity,c.relforcerowsecurity)) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('app','ledger','jobs') AND c.relkind IN ('r','p') ORDER BY n.nspname,c.relname;",
-        "SELECT json_build_object('table','@definer_public_execute','header',true);",
-        "SELECT json_build_object('table','@definer_public_execute','row',json_build_array(n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),EXISTS(SELECT 1 FROM aclexplode(COALESCE(p.proacl,acldefault('f',p.proowner))) a WHERE a.grantee=0 AND a.privilege_type='EXECUTE'))) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('app','ledger','jobs') AND p.prosecdef ORDER BY n.nspname,p.proname,pg_get_function_identity_arguments(p.oid);",
-        "COMMIT;",
-    ])
+    for name, query in SECTIONS.items():
+        commands.append(f"SELECT json_build_object('table','{name}','header',true);")
+        # One row per object; the inner query fixes the order.
+        commands.append(f"SELECT json_build_object('table','{name}','row',s.v) FROM (SELECT v FROM ({query}) q(v)) s;")
+    # In the same snapshot as the rows, and without row-level security, which
+    # would otherwise hide postings from the sum instead of failing.
+    commands.append("SELECT json_build_object('table','@ledger','unbalanced',(SELECT count(*) FROM (SELECT t.id FROM ledger.transactions t LEFT JOIN ledger.postings p ON p.transaction_id=t.id GROUP BY t.id HAVING count(p.transaction_id)=0 OR COALESCE(sum(p.debit_kobo),0)<>COALESCE(sum(p.credit_kobo),0) OR COALESCE(min(p.debit_kobo),0)<0 OR COALESCE(min(p.credit_kobo),0)<0) bad));")
+    commands.append('COMMIT;')
     digests, counts = {}, {}
+    unbalanced = None
     with tempfile.TemporaryFile(mode='w+t') as errors, tempfile.TemporaryFile(mode='w+t') as command_file:
         command_file.write('\n'.join(commands))
         command_file.seek(0)
@@ -97,6 +130,9 @@ def capture() -> dict:
             for line in process.stdout:
                 record = json.loads(line)
                 name = record['table']
+                if name == '@ledger':
+                    unbalanced = record['unbalanced']
+                    continue
                 if record.get('header'):
                     if name in digests:
                         raise FingerprintError('duplicate fingerprint section')
@@ -112,12 +148,11 @@ def capture() -> dict:
                 process.wait()
             if process.stdout is not None:
                 process.stdout.close()
-    if set(digests) != names | {'@policies', '@rls', '@definer_public_execute'}:
+    if set(digests) != names | set(SECTIONS):
         raise FingerprintError('fingerprint capture was incomplete')
-    unbalanced = psql('SELECT count(*) FROM (SELECT t.id FROM ledger.transactions t LEFT JOIN ledger.postings p ON p.transaction_id=t.id GROUP BY t.id HAVING count(p.transaction_id)=0 OR sum(p.debit_kobo)<>sum(p.credit_kobo)) bad;', environment).strip()
-    if unbalanced != '0':
+    if unbalanced != 0:
         raise FingerprintError('restored/source ledger has unbalanced transactions')
-    return {'schema_version': 1, 'scope': 'quiesced-data-rls-public-definer-acl',
+    return {'schema_version': 2, 'scope': 'quiesced-data-and-schema-security',
             'sections': {name: {'rows': counts[name], 'sha256': digests[name].hexdigest()} for name in sorted(digests)}}
 
 
@@ -140,8 +175,13 @@ def main() -> None:
     else:
         if args.second is None:
             raise FingerprintError('compare requires two fingerprints')
-        before, after = json.loads(args.first.read_text()), json.loads(args.second.read_text())
-        if before.get('schema_version') != 1 or not before.get('sections') or before != after:
+        before, after = (json.loads(path.read_text(), object_pairs_hook=unique_object) for path in (args.first, args.second))
+        if before.get('schema_version') == 1:
+            raise FingerprintError('the source fingerprint is from an older version; capture it again')
+        for name in sorted(set(before.get('sections', {})) | set(after.get('sections', {}))):
+            if before.get('sections', {}).get(name) != after.get('sections', {}).get(name):
+                print('differs: ' + name, file=sys.stderr)
+        if before.get('schema_version') != 2 or not before.get('sections') or before != after:
             raise FingerprintError('restored data or security fingerprint does not match the source')
         print('data_and_security_fingerprint=matched')
 

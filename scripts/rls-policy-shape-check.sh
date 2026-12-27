@@ -27,6 +27,7 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+source "$root_dir/scripts/pg-url.sh"
 : "${DATABASE_URL:?DATABASE_URL is required}"
 
 ored_baseline="docs/compliance/rls-permissive-baseline.txt"
@@ -52,7 +53,7 @@ compare() {
 }
 
 # --- Gate 1: blanket role policy OR'd over a tenant policy -------------------
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -A -t -c "
+pg_with_url "$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 -A -t -c "
 SELECT DISTINCT b.schemaname||'.'||b.tablename
 FROM pg_policies b
 JOIN pg_policies t ON t.schemaname = b.schemaname AND t.tablename = b.tablename
@@ -73,7 +74,7 @@ compare 'Gate 1 (tenant policy OR-ed away by a blanket role policy)' "$ored_base
 # A column named for an owner is the signal that rows belong to someone. If a
 # table has one and no policy mentions the tenant settings, the database is
 # enforcing nothing and a forgotten WHERE clause is a cross-tenant read.
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -A -t -c "
+pg_with_url "$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 -A -t -c "
 SELECT n.nspname||'.'||c.relname
 FROM pg_class c
 JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname IN ('app','ledger')
@@ -101,7 +102,7 @@ compare 'Gate 2 (tenant column with no tenant policy)' "$missing_baseline" \
   "- lines are tables that now have one and must be removed from $missing_baseline."
 
 # --- Gate 3: policies that PostgreSQL ignores -------------------------------
-ignored="$(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -A -t -c "
+ignored="$(pg_with_url "$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 -A -t -c "
 SELECT DISTINCT n.nspname||'.'||c.relname
 FROM pg_policy p
 JOIN pg_class c ON c.oid = p.polrelid

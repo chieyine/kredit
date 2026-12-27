@@ -6,8 +6,9 @@ and the basis on which it does so.
 `docs/compliance/data-inventory.tsv` covers data **at rest**, column by column, and
 `scripts/data-inventory-check.sh` proves it matches the live schema. It cannot see
 data **in transit** to a third party, because a new outbound call adds no column.
-This register closes that gap, and `scripts/sub-processor-check.sh` checks HTTPS
-references in production Go source. Test files are excluded, host case is
+This register closes that gap, and `scripts/sub-processor-check.sh` checks outbound
+HTTP and HTTPS references in production Go and web source against the first column
+of the table below; a row counts only when every column is filled in. Test files are excluded, host case is
 normalized, and dynamically configured destinations still need manual review.
 
 A row here records where a decision lives; it is not the decision. Adding a host to

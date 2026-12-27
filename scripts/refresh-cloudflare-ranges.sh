@@ -21,12 +21,16 @@ if $apply && [[ "$caddyfile" != "$root_dir/infra/environments/Caddyfile.prod" ]]
 fi
 
 # Serialize the full read/validate/activate sequence.
-lock_dir="$caddyfile.refresh-lock"
-mkdir "$lock_dir" || { printf 'Another refresh is active.\n' >&2; exit 1; }
-tmp_dir="$(mktemp -d)" || { rmdir "$lock_dir"; exit 1; }
-trap 'rm -rf "$tmp_dir"; rmdir "$lock_dir"' EXIT
-curl --fail --silent --show-error --max-time 30 https://www.cloudflare.com/ips-v4 > "$tmp_dir/v4"
-curl --fail --silent --show-error --max-time 30 https://www.cloudflare.com/ips-v6 > "$tmp_dir/v6"
+# The kernel releases this lock when the process ends, however it ends.
+command -v flock >/dev/null 2>&1 || { printf 'flock is required (package util-linux).\n' >&2; exit 1; }
+exec 9>"$caddyfile.refresh.lock"
+flock --nonblock 9 || { printf 'Another refresh is active.\n' >&2; exit 1; }
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir" "$caddyfile.new"' EXIT
+for family in 4 6; do
+  curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 --max-filesize 65536 \
+    --output "$tmp_dir/v$family" "https://www.cloudflare.com/ips-v$family"
+done
 python3 - "$caddyfile" "$tmp_dir" <<'PY'
 import ipaddress
 import pathlib
@@ -40,7 +44,9 @@ for family in (4, 6):
         raise SystemExit(f'No IPv{family} ranges returned')
     for line in lines:
         network = ipaddress.ip_network(line.strip(), strict=True)
-        if network.version != family or network.prefixlen == 0:
+        # Every trusted range may choose the client address that sign-in limits
+        # count. Refuse private ranges and any far wider than Cloudflare's own.
+        if network.version != family or not network.is_global or network.prefixlen < (12 if family == 4 else 28):
             raise SystemExit(f'Unexpected IPv{family} range')
         ranges.append(str(network))
 if len(ranges) < 15 or len(set(ranges)) != len(ranges):
@@ -63,13 +69,19 @@ if ! $apply; then
   exit 0
 fi
 
-# Preserve the bind-mounted inode and retain the previous configuration.
+# Replace the file in one step, so that an interruption cannot leave half of it.
+# The container still sees the old file until it is created again.
+activate() {
+  cp -p "$caddyfile" "$caddyfile.new" && cat "$1" > "$caddyfile.new" && mv -f "$caddyfile.new" "$caddyfile" &&
+    "${compose[@]}" up -d --no-deps --no-build --force-recreate --wait --wait-timeout 60 caddy
+}
 backup="$caddyfile.backup.$(date -u +%Y%m%dT%H%M%SZ)"
 cp -p "$caddyfile" "$backup"
-if ! cat "$tmp_dir/candidate" > "$caddyfile" || ! "${compose[@]}" restart caddy; then
-  cat "$backup" > "$caddyfile"
-  "${compose[@]}" restart caddy || true
+if ! activate "$tmp_dir/candidate"; then
+  activate "$backup" || true
   printf 'Activation failed; restored %s. Inspect the proxy before retrying.\n' "$backup" >&2
   exit 1
 fi
+# Keep the five newest backups.
+find "$(dirname "$caddyfile")" -maxdepth 1 -name "$(basename "$caddyfile").backup.*" | sort -r | tail -n +6 | while IFS= read -r old; do rm -f -- "$old"; done
 printf 'Activated validated proxy ranges. Previous configuration: %s\n' "$backup"

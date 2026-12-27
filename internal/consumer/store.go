@@ -133,7 +133,7 @@ func (s *Store) ConnectBank(ctx context.Context, actor, org, key, account string
 }
 func sellerPermission(ctx context.Context, tx pgx.Tx, actor, org string, p access.Permission) error {
 	var role access.Role
-	e := tx.QueryRow(ctx, `SELECT m.role FROM app.memberships m JOIN app.users u ON u.id=m.user_id WHERE m.organization_id=$1::uuid AND m.user_id=$2::uuid AND m.status='active' AND u.status='active' FOR SHARE OF m,u`, org, actor).Scan(&role)
+	e := tx.QueryRow(ctx, `SELECT m.role FROM app.memberships m JOIN app.users u ON u.id=m.user_id JOIN app.organizations o ON o.id=m.organization_id WHERE m.organization_id=$1::uuid AND m.user_id=$2::uuid AND m.status='active' AND u.status='active' AND o.status NOT IN ('suspended','closed') FOR SHARE OF m,u,o`, org, actor).Scan(&role)
 	if e == nil && access.Can(role, p) {
 		return nil
 	}

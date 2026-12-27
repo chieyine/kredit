@@ -7,7 +7,7 @@
 
 ### 1. [HIGH] Identity checks and BVN repayment-customer registration bypass persistent MutationIntent idempotency
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/components/IdentityChecks.svelte` and `RepaymentCustomer.svelte` use saved request keys and offer a retry of the same request)
 - **Shard**: `16_web_core_and_lib_1`
 - **File**: `web/src/lib/components/IdentityChecks.svelte` (lines `76-96,109-125`)
 - **Category**: `Financial & Ledger Correctness / Reliability & Concurrency`

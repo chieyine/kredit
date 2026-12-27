@@ -35,7 +35,7 @@ func (s *Server) requirePlatformAccess(w http.ResponseWriter, r *http.Request, p
 		writeProblem(w, http.StatusServiceUnavailable, "operations_unavailable", "the operations service is unavailable")
 		return auth.Session{}, auth.User{}, "", false
 	}
-	rows, err := s.runtime.Database.Raw().Query(r.Context(), `SELECT role FROM app.platform_role_assignments WHERE user_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) ORDER BY granted_at DESC`, user.ID)
+	rows, err := s.runtime.scoped().Query(r.Context(), `SELECT role FROM app.platform_role_assignments WHERE user_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()) ORDER BY granted_at DESC`, user.ID)
 	if err != nil {
 		writeProblem(w, http.StatusServiceUnavailable, "operations_unavailable", "platform authorization could not be verified")
 		return auth.Session{}, auth.User{}, "", false
@@ -457,7 +457,7 @@ func (s *Server) transitionOperationsCase(w http.ResponseWriter, r *http.Request
 	if !decodeJSONRequest(w, r, &input) {
 		return
 	}
-	item, event, err := s.runtime.Support.Transition(r.PathValue("caseID"), user.ID, support.State(strings.ToUpper(strings.TrimSpace(input.State))), strings.TrimSpace(input.Note))
+	item, event, err := s.runtime.Support.TransitionContext(r.Context(), r.PathValue("caseID"), user.ID, support.State(strings.ToUpper(strings.TrimSpace(input.State))), strings.TrimSpace(input.Note))
 	if err != nil {
 		writeProblem(w, http.StatusConflict, "case_transition_failed", err.Error())
 		return
@@ -583,7 +583,7 @@ func (s *Server) revokeOperationsRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var targetRole string
-	if err := s.runtime.Database.Raw().QueryRow(r.Context(), `SELECT role FROM app.platform_role_assignments WHERE id=$1::uuid`, r.PathValue("assignmentID")).Scan(&targetRole); err != nil {
+	if err := s.runtime.scoped().QueryRow(r.Context(), `SELECT role FROM app.platform_role_assignments WHERE id=$1::uuid`, r.PathValue("assignmentID")).Scan(&targetRole); err != nil {
 		writeProblem(w, 404, "role_not_found", "Role assignment not found")
 		return
 	}

@@ -32,6 +32,9 @@
     {"schema":"app","table":"trade_lines","purpose":"canonical_buyer_binding_for_repeat_goods_credit","fields":["buyer_organization_id"]},
     {"schema":"app","table":"runtime_process_instances","purpose":"per_boot_runtime_version_and_restart_state_reporting","fields":["boot_id","process","instance_name","version","revision","versions","state","started_at","updated_at"]},
     {"schema":"app","table":"notifications","purpose":"distinguish_business_broadcast_authority_from_direct_recipient_notices","fields":["organization_audience"]},
-    {"schema":"app","table":"collection_rechecks","purpose":"daily_provider_confirmation_of_successful_debits","fields":["attempt_id","checked_at","disputed_at","dispute_reason"]}
+    {"schema":"app","table":"collection_rechecks","purpose":"daily_provider_confirmation_of_successful_debits","fields":["attempt_id","checked_at","disputed_at","dispute_reason"]},
+    {"schema":"app","table":"account_recovery_requests","purpose":"track_whether_a_recovery_link_reached_the_account_owner","fields":["delivery_state"]},
+    {"schema":"app","table":"buyer_invitations","purpose":"limit_repeated_invitation_code_guesses_over_time","fields":["lookup_window_started_at"]},
+    {"schema":"ledger","table":"transactions","purpose":"bind_each_journal_entry_to_its_owning_business","fields":["organization_id"]}
   ]
 }

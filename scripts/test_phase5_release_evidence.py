@@ -70,6 +70,15 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 value['findings'] = [{'severity': severity, 'status': status, 'reference': 'fixture'}]
                 self.assertTrue(self.check(value))
 
+    def test_accepted_risk_needs_an_owner_and_an_end(self):
+        risk = {'severity': 'medium', 'status': 'accepted_risk', 'reference': 'fixture', 'accepted_by': 'fixture-owner',
+                'expires_at': (self.now + timedelta(days=30)).isoformat()}
+        self.manifest['findings'] = [risk]
+        self.assertEqual([], self.check(self.manifest))
+        for key, value in (('accepted_by', ' '), ('expires_at', self.now.isoformat()), ('expires_at', '')):
+            self.manifest['findings'] = [{**risk, key: value}]
+            self.assertTrue(self.check(self.manifest))
+
     def test_resolved_findings_do_not_block(self):
         self.manifest['findings'] = [{'severity': 'high', 'status': 'resolved', 'reference': 'fixture'}]
         self.assertEqual([], self.check(self.manifest))

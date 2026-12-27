@@ -381,7 +381,7 @@
 								>WhatsApp number<input bind:value={phone} type="tel" required /></label
 							><label>Bank name<input bind:value={bank} minlength="3" maxlength="120" required /></label><label
 								>Account name<input bind:value={accountName} minlength="3" maxlength="120" required /></label
-							><label>Account number<input bind:value={account} pattern="[0-9]{10}" maxlength="10" required /></label>
+							><label>Account number<input bind:value={account} pattern={'[0-9]{10}'} maxlength="10" required /></label>
 						</div>
 						<label
 							><input type="checkbox" bind:checked={consent} required />I accept these terms, confirm these are my

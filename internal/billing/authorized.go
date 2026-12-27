@@ -200,28 +200,68 @@ func sameFeeAuthorization(a SavedAuthorization, v FeeAuthorization) bool {
 	return v.ID == a.Mandate && v.Customer == a.Customer && v.Reference == "fee-"+a.ID && v.Ceiling == a.Ceiling && sameFeeDay(v.StartsAt, a.StartsAt) && sameFeeDay(v.EndsAt, a.EndsAt)
 }
 
+// sameSavedAuthorization is the check made after asking the provider: the saved
+// permission must still be the one the question was about.
+func sameSavedAuthorization(a, b SavedAuthorization) bool {
+	return a.ID == b.ID && a.Provider == b.Provider && a.State == b.State && a.Customer == b.Customer && a.Mandate == b.Mandate && a.Ceiling == b.Ceiling && a.StartsAt.Equal(b.StartsAt) && a.EndsAt.Equal(b.EndsAt) && a.Approved == b.Approved
+}
+
+var errFeeSetupChanged = errors.New("this fee setup changed while the provider was being checked; refresh and try again")
+
+// readAuthorization is the first of three steps. The provider can take up to 25
+// seconds to answer, so nothing stays locked, and no connection stays in use,
+// while it is asked. The caller locks and compares the row again before writing.
+func (s *FeeService) readAuthorization(ctx context.Context, org, actor, id string, authorize func(pgx.Tx) error) (SavedAuthorization, string, error) {
+	tx, err := s.store.begin(ctx, org, actor)
+	if err != nil {
+		return SavedAuthorization{}, "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = authorize(tx); err != nil {
+		return SavedAuthorization{}, "", err
+	}
+	a, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND id=$2::uuid`, org, id))
+	if err != nil {
+		return a, "", err
+	}
+	var fingerprint string
+	if err = tx.QueryRow(ctx, `SELECT identity_fingerprint FROM app.fee_authorizations WHERE id=$1::uuid AND organization_id=$2::uuid`, id, org).Scan(&fingerprint); err != nil {
+		return a, "", err
+	}
+	return a, fingerprint, tx.Commit(ctx)
+}
+
+// lockAuthorization reopens the saved permission for writing and refuses if it
+// is no longer the one the provider was asked about.
+func (s *FeeService) lockAuthorization(ctx context.Context, tx pgx.Tx, org string, expected SavedAuthorization) error {
+	current, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND id=$2::uuid FOR UPDATE`, org, expected.ID))
+	if err != nil {
+		return err
+	}
+	if !sameSavedAuthorization(current, expected) {
+		return errFeeSetupChanged
+	}
+	return nil
+}
+
 // Review recovers a saved request or approves a provider-confirmed permission.
 // Human evidence alone cannot mark a bank mandate active.
 func (s *FeeService) Review(ctx context.Context, org, actor, id, action, reference, evidence string) (SavedAuthorization, error) {
-	tx, err := s.store.begin(ctx, org, actor)
-	if err != nil {
-		return SavedAuthorization{}, err
+	owner := func(tx pgx.Tx) error {
+		return access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformOwner)
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err = access.LockPlatformAuthority(ctx, tx, actor, access.PermissionPlatformOwner); err != nil {
-		return SavedAuthorization{}, err
-	}
-	a, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND id=$2::uuid FOR UPDATE`, org, id))
+	saved, fingerprint, err := s.readAuthorization(ctx, org, actor, id, owner)
 	if err != nil {
-		return a, err
+		return saved, err
 	}
 	if len(strings.TrimSpace(evidence)) < 20 || len(evidence) > 2000 {
-		return a, errors.New("record the evidence you reviewed")
+		return saved, errors.New("record the evidence you reviewed")
 	}
-	p := s.Providers[a.Provider]
+	p := s.Providers[saved.Provider]
 	if p == nil {
-		return a, errors.New("save the original provider account before recovery")
+		return saved, errors.New("save the original provider account before recovery")
 	}
+	a := saved
 	switch action {
 	case "customer":
 		if a.State != "customer_pending" {
@@ -231,16 +271,8 @@ func (s *FeeService) Review(ctx context.Context, org, actor, id, action, referen
 		if err != nil {
 			return a, err
 		}
-		var fingerprint string
-		if err = tx.QueryRow(ctx, `SELECT identity_fingerprint FROM app.fee_authorizations WHERE id=$1::uuid`, id).Scan(&fingerprint); err != nil {
-			return a, err
-		}
 		if s.Fingerprint(identity) != fingerprint {
 			return a, errors.New("provider customer identity does not match the saved consent")
-		}
-		_, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET customer_reference=$2,state='customer_ready',updated_at=now() WHERE id=$1::uuid`, id, reference)
-		if err != nil {
-			return a, err
 		}
 	case "approve":
 		if a.State != "mandate_pending" && a.State != "ready" {
@@ -255,22 +287,6 @@ func (s *FeeService) Review(ctx context.Context, org, actor, id, action, referen
 		}
 		if !sameFeeAuthorization(a, v) || !v.Ready {
 			return a, errors.New("the original fee mandate must match the customer, reference, ceiling, dates and bank readiness")
-		}
-		var billingRef, method string
-		if err = tx.QueryRow(ctx, `SELECT billing_provider_reference,billing_method FROM app.supplier_onboarding_profiles WHERE organization_id=$1::uuid FOR UPDATE`, org).Scan(&billingRef, &method); err != nil {
-			return a, err
-		}
-		if method != "authorized_debit" || billingRef != a.ID {
-			return a, errors.New("the seller must select this fee permission in billing settings")
-		}
-		if _, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET mandate_reference=$2,state='ready',approved_by=$3::uuid,approved_at=now(),updated_at=now() WHERE id=$1::uuid`, id, a.Mandate, actor); err != nil {
-			return a, err
-		}
-		if _, err = tx.Exec(ctx, `UPDATE app.supplier_onboarding_profiles SET billing_state='configured',billing_changed_at=now(),version=version+1 WHERE organization_id=$1::uuid`, org); err != nil {
-			return a, err
-		}
-		if _, err = tx.Exec(ctx, `INSERT INTO app.invoice_billing_approvals(organization_id,billing_reference,payment_instructions,approved_by) VALUES($1::uuid,$2,$3,$4::uuid) ON CONFLICT(organization_id) DO UPDATE SET billing_reference=EXCLUDED.billing_reference,payment_instructions=EXCLUDED.payment_instructions,approved_by=EXCLUDED.approved_by,approved_at=now()`, org, id, evidence, actor); err != nil {
-			return a, err
 		}
 	case "cancel":
 		if a.State != "customer_pending" && a.State != "customer_ready" && a.State != "mandate_pending" {
@@ -294,14 +310,50 @@ func (s *FeeService) Review(ctx context.Context, org, actor, id, action, referen
 				return a, errors.New("the bank permission is active; approve it instead, or have the bank cancel it first")
 			}
 		}
+	default:
+		return a, errors.New("unsupported fee setup review")
+	}
+
+	tx, err := s.store.begin(ctx, org, actor)
+	if err != nil {
+		return a, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = owner(tx); err != nil {
+		return a, err
+	}
+	if err = s.lockAuthorization(ctx, tx, org, saved); err != nil {
+		return a, err
+	}
+	switch action {
+	case "customer":
+		if _, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET customer_reference=$2,state='customer_ready',updated_at=now() WHERE id=$1::uuid`, id, reference); err != nil {
+			return a, err
+		}
+	case "approve":
+		var billingRef, method string
+		if err = tx.QueryRow(ctx, `SELECT billing_provider_reference,billing_method FROM app.supplier_onboarding_profiles WHERE organization_id=$1::uuid FOR UPDATE`, org).Scan(&billingRef, &method); err != nil {
+			return a, err
+		}
+		if method != "authorized_debit" || billingRef != a.ID {
+			return a, errors.New("the seller must select this fee permission in billing settings")
+		}
+		if _, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET mandate_reference=$2,state='ready',approved_by=$3::uuid,approved_at=now(),updated_at=now() WHERE id=$1::uuid`, id, a.Mandate, actor); err != nil {
+			return a, err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE app.supplier_onboarding_profiles SET billing_state='configured',billing_changed_at=now(),version=version+1 WHERE organization_id=$1::uuid`, org); err != nil {
+			return a, err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO app.invoice_billing_approvals(organization_id,billing_reference,payment_instructions,approved_by) VALUES($1::uuid,$2,$3,$4::uuid) ON CONFLICT(organization_id) DO UPDATE SET billing_reference=EXCLUDED.billing_reference,payment_instructions=EXCLUDED.payment_instructions,approved_by=EXCLUDED.approved_by,approved_at=now()`, org, id, evidence, actor); err != nil {
+			return a, err
+		}
+	case "cancel":
 		if _, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET state='cancelled',updated_at=now() WHERE id=$1::uuid`, id); err != nil {
 			return a, err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE app.supplier_onboarding_profiles SET billing_state='pending_verification',billing_changed_at=now(),version=version+1 WHERE organization_id=$1::uuid AND billing_provider_reference=$2`, org, id); err != nil {
 			return a, err
 		}
-	default:
-		return a, errors.New("unsupported fee setup review")
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.authorization.reviewed','fee_authorization',$3,'success','high',jsonb_build_object('action',$4::text,'evidence',$5::text))`, actor, org, id, action, evidence); err != nil {
 		return a, err
@@ -375,7 +427,7 @@ func (s *FeeService) Run(ctx context.Context, org string) error {
 	// for a different bill. Its error is still returned so the job is retried.
 	var unresolved []error
 	for _, id := range ids {
-		if err = s.reconcile(ctx, org, id); err != nil {
+		if err = s.reconcile(ctx, org, "", id); err != nil {
 			unresolved = append(unresolved, err)
 		}
 	}
@@ -386,25 +438,13 @@ func (s *FeeService) issueAndCollect(ctx context.Context, org string) error {
 	if err := s.store.Issue(ctx, org, time.Now()); err != nil {
 		return err
 	}
-	tx, err := s.store.begin(ctx, org, "")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	a, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND state='ready' AND approved_by IS NOT NULL FOR UPDATE`, org))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	a, selected, err := s.selectedAuthorization(ctx, org)
+	if err != nil || !selected {
 		return err
 	}
 	p := s.Providers[a.Provider]
 	if p == nil || a.Provider != s.Active {
 		return nil
-	}
-	var selected bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.supplier_onboarding_profiles WHERE organization_id=$1::uuid AND billing_state='configured' AND billing_method='authorized_debit' AND billing_provider_reference=$2 AND NOT EXISTS(SELECT 1 FROM app.fee_debits d WHERE d.authorization_id=$2::uuid AND d.review_required))`, org, a.ID).Scan(&selected); err != nil || !selected {
-		return err
 	}
 	v, err := p.ReadFeeAuthorization(ctx, a.Mandate)
 	if err != nil {
@@ -412,6 +452,22 @@ func (s *FeeService) issueAndCollect(ctx context.Context, org string) error {
 	}
 	if !sameFeeAuthorization(a, v) || !v.Ready {
 		return nil
+	}
+	tx, err := s.store.begin(ctx, org, "")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = s.lockAuthorization(ctx, tx, org, a); err != nil {
+		// Paused, replaced or changed while the bank was answering: collect
+		// nothing now. The next run starts from the new permission.
+		if errors.Is(err, errFeeSetupChanged) {
+			return nil
+		}
+		return err
+	}
+	if selected, err = feeDebitSelected(ctx, tx, org, a.ID); err != nil || !selected {
+		return err
 	}
 	var invoice string
 	err = tx.QueryRow(ctx, `SELECT i.id::text FROM app.fee_invoices i WHERE i.organization_id=$1::uuid AND i.due_at<=now() AND NOT EXISTS(SELECT 1 FROM app.fee_debits d WHERE d.invoice_id=i.id) AND ((SELECT COALESCE(sum(CASE WHEN f.state IN ('waived','refunded') THEN 0 ELSE GREATEST(0,l.amount_kobo+l.collected_at_issue_kobo-GREATEST(0,f.waived_kobo-l.waived_at_issue_kobo)-LEAST(l.collected_at_issue_kobo,f.collected_kobo)) END),0) FROM app.fee_invoice_lines l JOIN app.fees f ON f.id=l.fee_id WHERE l.invoice_id=i.id)-(SELECT COALESCE(sum(CASE WHEN direction='received' THEN amount_kobo ELSE -amount_kobo END),0) FROM app.fee_invoice_receipts WHERE invoice_id=i.id)) BETWEEN 20000 AND 2500000000 ORDER BY i.due_at LIMIT 1`, org).Scan(&invoice)
@@ -464,7 +520,30 @@ func (s *FeeService) issueAndCollect(ctx context.Context, org string) error {
 	if err != nil {
 		return errors.New("fee debit result is unconfirmed; the saved reference will be reconciled")
 	}
-	return s.reconcile(ctx, org, id)
+	return s.reconcile(ctx, org, "", id)
+}
+
+// selectedAuthorization finds the permission the seller currently pays fees with.
+func (s *FeeService) selectedAuthorization(ctx context.Context, org string) (SavedAuthorization, bool, error) {
+	tx, err := s.store.begin(ctx, org, "")
+	if err != nil {
+		return SavedAuthorization{}, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	a, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND state='ready' AND approved_by IS NOT NULL`, org))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, false, nil
+	}
+	if err != nil {
+		return a, false, err
+	}
+	selected, err := feeDebitSelected(ctx, tx, org, a.ID)
+	return a, selected, err
+}
+
+func feeDebitSelected(ctx context.Context, tx pgx.Tx, org, authorization string) (selected bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM app.supplier_onboarding_profiles WHERE organization_id=$1::uuid AND billing_state='configured' AND billing_method='authorized_debit' AND billing_provider_reference=$2 AND NOT EXISTS(SELECT 1 FROM app.fee_debits d WHERE d.authorization_id=$2::uuid AND d.review_required))`, org, authorization).Scan(&selected)
+	return selected, err
 }
 
 // ErrDebitNotFound is the provider's own statement that it has no such debit.
@@ -473,27 +552,56 @@ var ErrDebitNotFound = errors.New("the provider has no record of this fee debit"
 // debitNotReceivedAfter leaves time for a slow provider to register a debit.
 const debitNotReceivedAfter = 24 * time.Hour
 
-func (s *FeeService) reconcile(ctx context.Context, org, id string) error {
-	tx, err := s.store.begin(ctx, org, "")
+// savedDebit is what the provider is asked about.
+type savedDebit struct {
+	Provider, Mandate, State string
+	Amount                   int64
+	Created                  time.Time
+}
+
+func (d savedDebit) same(o savedDebit) bool {
+	return d.Provider == o.Provider && d.Mandate == o.Mandate && d.State == o.State && d.Amount == o.Amount
+}
+
+const savedDebitSelect = `SELECT a.provider,a.mandate_reference,d.state,d.amount_kobo,d.created_at FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid`
+
+func scanSavedDebit(row pgx.Row) (savedDebit, error) {
+	var d savedDebit
+	err := row.Scan(&d.Provider, &d.Mandate, &d.State, &d.Amount, &d.Created)
+	return d, err
+}
+
+func (s *FeeService) readDebit(ctx context.Context, org, actor, id string, authorize func(pgx.Tx) error) (savedDebit, error) {
+	tx, err := s.store.begin(ctx, org, actor)
 	if err != nil {
-		return err
+		return savedDebit{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var provider, mandate, invoice, state string
-	var amount int64
-	var created time.Time
-	if err = tx.QueryRow(ctx, `SELECT a.provider,a.mandate_reference,d.invoice_id::text,d.amount_kobo,d.state,d.created_at FROM app.fee_debits d JOIN app.fee_authorizations a ON a.id=d.authorization_id WHERE d.id=$1::uuid AND d.organization_id=$2::uuid FOR UPDATE OF d`, id, org).Scan(&provider, &mandate, &invoice, &amount, &state, &created); err != nil {
+	if authorize != nil {
+		if err = authorize(tx); err != nil {
+			return savedDebit{}, err
+		}
+	}
+	d, err := scanSavedDebit(tx.QueryRow(ctx, savedDebitSelect, id, org))
+	if err != nil {
+		return d, err
+	}
+	return d, tx.Commit(ctx)
+}
+
+// reconcile asks the provider for a pending debit's result and records it. The
+// actor is empty for background work and the owner for a manual check.
+func (s *FeeService) reconcile(ctx context.Context, org, actor, id string) error {
+	debit, err := s.readDebit(ctx, org, actor, id, nil)
+	if err != nil || debit.State != "pending" {
 		return err
 	}
-	if state != "pending" {
-		return nil
-	}
-	p := s.Providers[provider]
+	p := s.Providers[debit.Provider]
 	if p == nil {
 		return errors.New("original fee account is unavailable")
 	}
-	result, err := p.ReadFeeDebit(ctx, FeeDebitRequest{mandate, "fee-debit-" + id, amount})
-	if errors.Is(err, ErrDebitNotFound) && time.Since(created) >= debitNotReceivedAfter {
+	result, err := p.ReadFeeDebit(ctx, FeeDebitRequest{debit.Mandate, "fee-debit-" + id, debit.Amount})
+	if errors.Is(err, ErrDebitNotFound) && time.Since(debit.Created) >= debitNotReceivedAfter {
 		// The provider says, long after sending, that it never had this debit.
 		// The bill stays payable by bank transfer.
 		result, err = FeeDebitResult{State: "failed"}, nil
@@ -504,14 +612,30 @@ func (s *FeeService) reconcile(ctx context.Context, org, id string) error {
 	if result.State != "succeeded" && result.State != "failed" {
 		return nil
 	}
-	if result.State == "succeeded" && result.Amount != amount {
+	if result.State == "succeeded" && result.Amount != debit.Amount {
 		return errors.New("fee debit amount requires reconciliation")
+	}
+	tx, err := s.store.begin(ctx, org, actor)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	current, err := scanSavedDebit(tx.QueryRow(ctx, savedDebitSelect+` FOR UPDATE OF d`, id, org))
+	if err != nil {
+		return err
+	}
+	if current.State != "pending" {
+		// Another check recorded the result first.
+		return nil
+	}
+	if !current.same(debit) {
+		return errFeeSetupChanged
 	}
 	if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET state=$2,checked_at=now() WHERE id=$1::uuid`, id, result.State); err != nil {
 		return err
 	}
 	if result.State == "succeeded" {
-		if _, err = ledger.NewPostgresStore(nil).PostFeeProviderDebitTx(ctx, tx, id, ledger.Money(amount), time.Now()); err != nil {
+		if _, err = ledger.NewPostgresStore(nil).PostFeeProviderDebitTx(ctx, tx, id, ledger.Money(debit.Amount), time.Now()); err != nil {
 			return err
 		}
 	}
@@ -522,15 +646,8 @@ func (s *FeeService) reconcile(ctx context.Context, org, id string) error {
 }
 
 func (s *FeeService) Resume(ctx context.Context, org, actor, id string) error {
-	tx, err := s.store.begin(ctx, org, actor)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if err = lockFeeOwner(ctx, tx, org, actor); err != nil {
-		return err
-	}
-	a, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND id=$2::uuid FOR UPDATE`, org, id))
+	owner := func(tx pgx.Tx) error { return lockFeeOwner(ctx, tx, org, actor) }
+	a, _, err := s.readAuthorization(ctx, org, actor, id, owner)
 	if err != nil {
 		return err
 	}
@@ -547,6 +664,17 @@ func (s *FeeService) Resume(ctx context.Context, org, actor, id string) error {
 	}
 	if !sameFeeAuthorization(a, v) || !v.Ready {
 		return errors.New("the bank permission must still be current and ready")
+	}
+	tx, err := s.store.begin(ctx, org, actor)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = owner(tx); err != nil {
+		return err
+	}
+	if err = s.lockAuthorization(ctx, tx, org, a); err != nil {
+		return err
 	}
 	if _, err = tx.Exec(ctx, `UPDATE app.fee_authorizations SET state='mandate_pending',approved_by=NULL,approved_at=NULL,updated_at=now() WHERE id=$1::uuid`, id); err != nil {
 		return err
@@ -569,21 +697,49 @@ func (s *FeeService) Notice(ctx context.Context, provider, reference, mandate, e
 	if err != nil {
 		return false, err
 	}
-	tx, err := s.store.begin(ctx, org, "")
-	if err != nil {
+	// A disputed debit is held for review, and its notice saved, before the
+	// provider is asked anything. If that question then fails, the hold stays.
+	if err = s.recordNotice(ctx, org, authorization, event, mandate, debit, review, true); err != nil {
 		return true, err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	a, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND id=$2::uuid`, org, authorization))
-	if err != nil {
-		return true, err
-	}
-	if debit != nil && !review && a.Mandate != mandate {
-		return true, errors.New("fee notice mandate does not match its saved request")
 	}
 	if debit != nil {
-		if err = s.reconcile(ctx, org, *debit); err != nil {
+		if err = s.reconcile(ctx, org, "", *debit); err != nil {
 			return true, err
+		}
+	}
+	if review {
+		return true, nil
+	}
+	return true, s.recordNotice(ctx, org, authorization, event, mandate, debit, review, false)
+}
+
+// recordNotice runs once before the provider is asked, to check the notice and
+// hold a disputed debit, and once after, to tell the seller about a change.
+func (s *FeeService) recordNotice(ctx context.Context, org, authorization, event, mandate string, debit *string, review, before bool) error {
+	tx, err := s.store.begin(ctx, org, "")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if before {
+		a, err := scanFeeAuth(tx.QueryRow(ctx, feeAuthSelect+` AND id=$2::uuid`, org, authorization))
+		if err != nil {
+			return err
+		}
+		if debit != nil && !review && a.Mandate != mandate {
+			return errors.New("fee notice mandate does not match its saved request")
+		}
+		if !review {
+			return nil
+		}
+		if debit != nil {
+			tag, err := tx.Exec(ctx, `UPDATE app.fee_debits SET review_required=true WHERE id=$1::uuid AND organization_id=$2::uuid`, *debit, org)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return errors.New("the disputed fee debit could not be held for review")
+			}
 		}
 	}
 	kind := "FeeBankPermissionChanged"
@@ -592,16 +748,11 @@ func (s *FeeService) Notice(ctx context.Context, provider, reference, mandate, e
 	}
 	if review {
 		kind = "FeeDebitNeedsReview"
-		if debit != nil {
-			if _, err = tx.Exec(ctx, `UPDATE app.fee_debits SET review_required=true WHERE id=$1::uuid`, *debit); err != nil {
-				return true, err
-			}
-		}
 	}
 	if err = notify(ctx, tx, org, authorization+":"+event, kind); err != nil {
-		return true, err
+		return err
 	}
-	return true, tx.Commit(ctx)
+	return tx.Commit(ctx)
 }
 func auditFeeSetup(ctx context.Context, tx pgx.Tx, org, actor, id, action string) error {
 	_, err := tx.Exec(ctx, `INSERT INTO app.audit_events(actor_user_id,organization_id,action,resource_type,resource_id,outcome,severity,metadata) VALUES($1::uuid,$2::uuid,'billing.authorization.changed','fee_authorization',$3,'success','high',jsonb_build_object('action',$4::text))`, actor, org, id, action)

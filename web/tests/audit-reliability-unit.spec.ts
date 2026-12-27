@@ -369,3 +369,73 @@ test('a rate limit on a retry does not settle the earlier unconfirmed request', 
 	globalThis.fetch = async () => json({ title: 'collection_start_failed' }, 409);
 	await expect(intent.run({}, record)).rejects.toMatchObject({ outcome: 'unknown' });
 });
+
+test('private values stay out of the stored digest and a guarded change gets a new key', async () => {
+	const store = new MemoryStorage(),
+		keys: string[] = [];
+	globalThis.fetch = async (_url, init) => {
+		keys.push(new Headers(init?.headers).get('Idempotency-Key')!);
+		throw new TypeError('network');
+	};
+	const options = { storedDetails: { version: 1 }, guardedByRecord: true };
+	const send = (intent: MutationIntent, code: string) =>
+		expect(intent.run({ version: 1, code }, record, 'POST', options)).rejects.toMatchObject({ outcome: 'unknown' });
+	const fingerprint = () => JSON.parse(store.getItem(store.key(0)!)!).fingerprint;
+	const intent = new MutationIntent('user', '/check', store);
+	await send(intent, '1111');
+	const first = fingerprint();
+	await send(intent, '1111');
+	expect(keys[1]).toBe(keys[0]);
+	await send(intent, '2222');
+	expect(keys[2]).not.toBe(keys[0]);
+	expect(fingerprint()).toBe(first);
+	// After a reload only the server can tell that the code differs.
+	const restored = new MutationIntent('user', '/check', store);
+	globalThis.fetch = async (_url, init) => {
+		keys.push(new Headers(init?.headers).get('Idempotency-Key')!);
+		return json({ title: 'idempotency_conflict' }, 409);
+	};
+	await expect(restored.run({ version: 1, code: '3333' }, record, 'POST', options)).rejects.toMatchObject({
+		outcome: 'rejected',
+		code: 'idempotency_conflict'
+	});
+	expect(keys[3]).toBe(keys[2]);
+	expect(restored.unresolved).toBe(false);
+});
+
+test('private details without a record guard still block a changed request', async () => {
+	let calls = 0;
+	globalThis.fetch = async () => {
+		calls++;
+		throw new TypeError('network');
+	};
+	const intent = new MutationIntent('user', '/check', new MemoryStorage());
+	const options = { storedDetails: {} };
+	await expect(intent.run({ code: '1111' }, record, 'POST', options)).rejects.toMatchObject({ outcome: 'unknown' });
+	await expect(intent.run({ code: '2222' }, record, 'POST', options)).rejects.toMatchObject({ outcome: 'unknown' });
+	expect(calls).toBe(1);
+});
+
+test('only a declared final answer settles a conflict, and an old guarded request takes a new key', async () => {
+	const store = new MemoryStorage(),
+		keys: string[] = [];
+	let code = 'idempotency_in_progress';
+	globalThis.fetch = async (_url, init) => {
+		keys.push(new Headers(init?.headers).get('Idempotency-Key')!);
+		return json({ title: code }, 409);
+	};
+	const options = { guardedByRecord: true, settledCodes: ['verification_incomplete'] };
+	await expect(new MutationIntent('u', '/check', store).run({}, record, 'POST', options)).rejects.toMatchObject({
+		outcome: 'unknown'
+	});
+	const saved = JSON.parse(store.getItem(store.key(0)!)!);
+	store.setItem(
+		store.key(0)!,
+		JSON.stringify({ ...saved, createdAt: new Date(Date.now() - 16 * 60000).toISOString() })
+	);
+	code = 'verification_incomplete';
+	const intent = new MutationIntent('u', '/check', store);
+	await expect(intent.run({}, record, 'POST', options)).rejects.toMatchObject({ outcome: 'rejected', code });
+	expect(keys[1]).not.toBe(keys[0]);
+	expect(store.length).toBe(0);
+});

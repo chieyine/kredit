@@ -67,7 +67,7 @@ func (s *Server) monoAdminStatus() map[string]any {
 }
 
 func (s *Server) businessPolicies(w http.ResponseWriter, r *http.Request) {
-	_, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionManagePolicies)
+	_, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionReadPolicies)
 	if !ok {
 		return
 	}
@@ -121,7 +121,7 @@ func (s *Server) proposeBusinessPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) decideBusinessPolicy(w http.ResponseWriter, r *http.Request) {
-	session, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionManagePolicies)
+	session, user, _, ok := s.requirePlatformAccess(w, r, access.PermissionApproveChanges)
 	if !ok || !s.requireFreshMFA(w, session) || !s.requireCSRF(w, r) {
 		return
 	}

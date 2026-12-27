@@ -1,0 +1,13 @@
+[Unit]
+Description=Report a failed Kredit off-host database backup
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/kredit/infra/environments/.env.backup
+ExecStart=/usr/bin/logger --priority daemon.crit --tag kredit-backup "The off-host database backup failed. Run: journalctl -u kredit-backup.service"
+# Optional: BACKUP_ALERT_URL receives a plain message without any customer data.
+ExecStart=/bin/sh -c '[ -z "$BACKUP_ALERT_URL" ] || exec /usr/bin/curl --fail --silent --show-error --proto "=https" --max-time 20 --data "The Kredit off-host database backup failed." "$BACKUP_ALERT_URL"'
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

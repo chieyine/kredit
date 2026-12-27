@@ -20,9 +20,14 @@ set -euo pipefail
 # runtime roles a reviewed fact. A table becoming readable or writable by
 # kredit_app or kredit_worker must appear in the inventory, which is a diff a
 # human approves. That is the property the comment was claiming.
+#
+# The snapshot also covers single-column grants, functions (marking those that
+# run with their owner's rights), sequences, schemas, default privileges, the
+# backup role, the sign-in wrappers and PUBLIC.
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root_dir"
+source "$root_dir/scripts/pg-url.sh"
 : "${DATABASE_URL:?DATABASE_URL is required}"
 
 inventory="docs/compliance/runtime-grant-inventory.txt"
@@ -31,24 +36,29 @@ inventory="docs/compliance/runtime-grant-inventory.txt"
 actual="$(mktemp)"; expected="$(mktemp)"
 trap 'rm -f "$actual" "$expected"' EXIT
 
-psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -A -t -F' ' -c "
-SELECT grantee, table_schema||'.'||table_name,
-       string_agg(DISTINCT lower(privilege_type), ',' ORDER BY lower(privilege_type))
-FROM information_schema.role_table_grants
-WHERE grantee IN ('kredit_app','kredit_worker')
-  AND table_schema IN ('app','ledger','jobs')
-GROUP BY grantee, table_schema, table_name
-ORDER BY 1,2" > "$actual"
+# Sign-in wrappers are recorded, but a database that never had passwords
+# installed does not have them. Compare them only where they exist.
+logins="$(pg_with_url "$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 -A -t -c "SELECT CASE WHEN count(*)=3 THEN 'true' WHEN count(*)=0 THEN 'false' ELSE 'partial' END FROM pg_roles WHERE rolname IN ('kredit_app_login','kredit_worker_login','kredit_backup_login')")"
+[[ "$logins" != partial ]] || { printf 'Only some of the three sign-in roles exist; finish or remove them.\n' >&2; exit 1; }
 
-{ grep -vE '^\s*(#|$)' "$inventory" || true; } | sort > "$expected"
-sort -o "$actual" "$actual"
+pg_with_url "$DATABASE_URL" psql -X -v ON_ERROR_STOP=1 -v include_logins="$logins" -A -t -F' ' -f scripts/db-grant-snapshot.sql > "$actual"
+[[ -s "$actual" ]] || { printf 'No grants were read; refusing to treat that as a match.\n' >&2; exit 1; }
+
+{ grep -vE '^\s*(#|$)' "$inventory" || true; } > "$expected"
+if [[ "$logins" == false ]]; then
+  { grep -vE '^kredit_(app|worker|backup)_login ' "$expected" || true; } > "$expected.trimmed"
+  mv "$expected.trimmed" "$expected"
+fi
+LC_ALL=C sort -o "$expected" "$expected"
+LC_ALL=C sort -o "$actual" "$actual"
 
 if ! diff -u "$expected" "$actual" > /dev/null; then
-  printf 'Runtime role reach changed.\n\n' >&2
-  printf '+ lines are tables the runtime roles can now touch, or widened privileges.\n' >&2
+  printf 'Role reach changed.\n\n' >&2
+  printf '+ lines are things a role, or PUBLIC, can now touch, or widened privileges.\n' >&2
+  printf '  "definer-function" runs with its owner'"'"'s rights: read it before approving.\n' >&2
   printf '  Confirm the migration intended it, then record it in %s.\n' "$inventory" >&2
   printf -- '- lines are grants that disappeared; confirm that was intended.\n\n' >&2
   diff -u "$expected" "$actual" >&2 || true
   exit 1
 fi
-printf 'Runtime grants match the reviewed inventory (%s grant(s)).\n' "$(grep -c . "$actual" || true)"
+printf 'Role grants match the reviewed inventory (%s line(s)).\n' "$(grep -c . "$actual" || true)"

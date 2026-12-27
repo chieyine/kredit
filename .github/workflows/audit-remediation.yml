@@ -2,6 +2,7 @@ name: Audit remediation regression
 
 on:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +17,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18
+        image: postgres:18@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
         env:
           POSTGRES_USER: kredit
           POSTGRES_PASSWORD: kredit
@@ -55,7 +56,7 @@ jobs:
       - name: Restricted-role integration tests
         run: |
           set -euo pipefail
-          go run ./cmd/seed
+          APP_ENV=development go run ./cmd/seed
           KREDIT_INTEGRATION=1 go test -count=1 -p 1 -tags=integration ./internal/buyers ./internal/orders ./internal/erp ./internal/web
       - name: Audit concurrency regressions
         run: KREDIT_INTEGRATION=1 go test -race -count=1 -run '^TestAudit' ./internal/orders ./internal/buyers ./internal/erp ./internal/web

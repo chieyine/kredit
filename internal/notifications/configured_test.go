@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,11 +42,17 @@ func TestConfiguredDeliveryRotationDisableAndReadFailure(t *testing.T) {
 	}))
 	defer server.Close()
 	transport := http.DefaultTransport
-	http.DefaultTransport = server.Client().Transport
+	// Saved connectors may not target this computer, so the synthetic public name
+	// on the test certificate is routed to the local server.
+	routed := server.Client().Transport.(*http.Transport).Clone()
+	routed.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	http.DefaultTransport = routed
 	defer func() { http.DefaultTransport = transport }()
 	settings := &connectorSettings{}
 	update := func(enabled bool, token string) {
-		encoded, _ := json.Marshal(platformsettings.NotificationConnector{Adapter: "connector", Enabled: enabled, Endpoint: server.URL, Token: token})
+		encoded, _ := json.Marshal(platformsettings.NotificationConnector{Adapter: "connector", Enabled: enabled, Endpoint: "https://example.com", Token: token})
 		value, _ := json.Marshal(string(encoded))
 		settings.value = platformsettings.Setting{Key: "integrations.notifications.sms", Value: value}
 	}

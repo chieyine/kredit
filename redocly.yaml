@@ -2,11 +2,17 @@ extends:
   - recommended
 
 rules:
-  # Structural/schema correctness remains an error. These documentation-quality
-  # rules are useful but are not release blockers for the existing hand-written
-  # contract and are tracked as warnings during incremental cleanup.
-  operation-summary: warn
-  operation-description: warn
+  # Every rule that is on is an error, so that the lint result stays readable:
+  # a clean run means no findings, not hundreds of tolerated warnings.
+  operation-summary: error
+  # The summary is required. A description is added where the summary is not
+  # enough; requiring one everywhere only repeats the summary.
+  operation-description: off
   operation-operationId: error
   operation-operationId-unique: error
+  operation-4xx-response: error
+  operation-2xx-response: error
+  no-unused-components: error
+  no-ambiguous-paths: error
+  info-license: error
   spec-strict-refs: error

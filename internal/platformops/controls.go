@@ -73,7 +73,7 @@ func (s *Store) ReplayCommand(ctx context.Context, actorID string, in CommandInp
 	digest := sha256.Sum256(encoded)
 	var storedHash string
 	var command Command
-	err = s.pool.QueryRow(ctx, `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.reason,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.request_hash,'') FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actorID, in.IdempotencyKey).Scan(&command.ID, &command.Type, &command.TargetType, &command.TargetID, &command.Reason, &command.CurrentVersion, &command.Impact, &command.State, &command.Result, &command.CorrelationID, &command.CreatedAt, &storedHash)
+	err = s.pool.QueryRow(db.WithTenantContext(ctx, actorID, ""), `SELECT c.id::text,c.command_type,c.target_type,c.target_id,c.reason,c.expected_version,c.impact_preview,e.state,e.result,c.correlation_id,c.created_at,COALESCE(c.request_hash,'') FROM app.operations_commands c JOIN LATERAL (SELECT state,result FROM app.operations_command_events WHERE command_id=c.id ORDER BY occurred_at DESC,id DESC LIMIT 1)e ON true WHERE c.requested_by=$1::uuid AND c.idempotency_key=$2`, actorID, in.IdempotencyKey).Scan(&command.ID, &command.Type, &command.TargetType, &command.TargetID, &command.Reason, &command.CurrentVersion, &command.Impact, &command.State, &command.Result, &command.CorrelationID, &command.CreatedAt, &storedHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Command{}, false, nil
 	}

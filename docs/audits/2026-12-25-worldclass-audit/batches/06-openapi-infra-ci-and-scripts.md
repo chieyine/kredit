@@ -57,7 +57,7 @@
 
 ### 6. [HIGH] Kubernetes NetworkPolicy blocks metrics scraping and leaves all pod egress unrestricted
 
-- [ ] **Status**: pending fix
+- [ ] **Status**: pending (network policies written in `infra/environments/main.tf`, but Terraform is not installed here, so they have not been validated or planned)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/main.tf` (lines `383-439`)
 - **Category**: `Kubernetes Network Isolation`
@@ -87,7 +87,7 @@
 
 ### 9. [HIGH] Runtime grant gate silently omits column-level grants, `SECURITY DEFINER` function `EXECUTE` grants, sequence/schema grants, `PUBLIC`, and `kredit_backup`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/db-grant-snapshot.sql` covers column, function, sequence, schema, default and PUBLIC grants and all roles; both scripts use it)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/db-grant-check.sh; scripts/db-grant-inventory.sh` (lines `db-grant-check.sh:33-41; db-grant-inventory.sh:10-16`)
 - **Category**: `Tenant Isolation & RLS / Privilege Auditing`
@@ -97,7 +97,7 @@
 
 ### 10. [HIGH] Deployment gate accepts skipped/neutral/unrelated check runs and allows single-operator bypass of all release gates with raw override logging
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/deploy-production.sh` requires the named checks to succeed and a structured, logged override. One operator can still override: a second approver needs GitHub environment protection)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/deploy-production.sh` (lines `24-46, 116-118`)
 - **Category**: `Infra / CI / Deployment Gate Security`
@@ -107,7 +107,7 @@
 
 ### 11. [HIGH] Deploy cutover failure recovery leaves `kredit.service` deleted, swallows backup-schedule failure, omits rollback config state, and leaks remote upload artifacts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`scripts/deploy-production.sh` restores the service unit and release config, fails if the backup schedule fails, and removes its uploads)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/deploy-production.sh` (lines `59-74, 98-112, 131-147, 171, 187-196`)
 - **Category**: `Infra / Reliability / Recovery Safety`

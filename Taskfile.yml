@@ -24,7 +24,11 @@ tasks:
       - pnpm --dir web build
 
   test:
-    deps: ['test:unit', 'test:integration', 'web:test']
+    # In order, not as deps: both Go stages use the same database.
+    cmds:
+      - task: test:unit
+      - task: test:integration
+      - task: web:test
 
   test:unit:
     cmds:

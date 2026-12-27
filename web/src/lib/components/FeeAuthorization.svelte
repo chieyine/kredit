@@ -208,7 +208,7 @@
 						type="password"
 						inputmode="numeric"
 						bind:value={bvn}
-						pattern="[0-9]{11}"
+						pattern={'[0-9]{11}'}
 						required
 						autocomplete="off"
 					/></label

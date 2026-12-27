@@ -29,6 +29,9 @@ func (c *Client) CreateDestination(ctx context.Context, in settlement.Input) (se
 	if e != nil || holder.Number != in.AccountNumber || holder.Name == "" {
 		return settlement.Destination{}, settlement.ErrUnknown
 	}
+	if e := in.CheckName(holder.Name); e != nil {
+		return settlement.Destination{}, e
+	}
 	var out struct {
 		Code   string `json:"subaccount_id"`
 		Number string `json:"account_number"`

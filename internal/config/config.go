@@ -21,6 +21,10 @@ const defaultTimezone = "Africa/Lagos"
 // carries a password) is tagged json:"-" so the guarantee is enforced by the
 // struct rather than by nobody having marshalled it yet.
 type Config struct {
+	// BackgroundWorker marks a process that serves no browser requests, so it
+	// neither needs nor holds the web tier's signing keys. See ForWorker.
+	BackgroundWorker bool
+
 	SettlementEnabled           bool
 	SettlementProvider          string
 	SettlementEndpoint          string
@@ -487,8 +491,6 @@ func (c Config) Validate() error {
 			return errors.New("API_TRUSTED_PROXIES must name the reverse proxy in front of the API")
 		}
 		for name, value := range map[string]string{
-			"FRONTEND_PROXY_SIGNING_KEY":  c.FrontendProxySigningKey,
-			"SESSION_SIGNING_KEY":         c.SessionSigningKey,
 			"OTP_HMAC_KEY":                c.OTPHMACKey,
 			"TOKEN_HASH_KEY":              c.TokenHashKey,
 			"SETTINGS_ENCRYPTION_KEY":     c.SettingsEncryptionKey,
@@ -508,16 +510,27 @@ func (c Config) Validate() error {
 			}
 		}
 		for name, value := range map[string]string{
-			"FRONTEND_PROXY_SIGNING_KEY": c.FrontendProxySigningKey,
-			"SESSION_SIGNING_KEY":        c.SessionSigningKey,
-			"OTP_HMAC_KEY":               c.OTPHMACKey,
-			"TOKEN_HASH_KEY":             c.TokenHashKey,
-			"SETTINGS_ENCRYPTION_KEY":    c.SettingsEncryptionKey,
-			"FIELD_ENCRYPTION_KEY":       c.FieldEncryptionKey,
-			"OBJECT_STORAGE_SECRET_KEY":  c.ObjectStorageSecretKey,
+			"OTP_HMAC_KEY":              c.OTPHMACKey,
+			"TOKEN_HASH_KEY":            c.TokenHashKey,
+			"SETTINGS_ENCRYPTION_KEY":   c.SettingsEncryptionKey,
+			"FIELD_ENCRYPTION_KEY":      c.FieldEncryptionKey,
+			"OBJECT_STORAGE_SECRET_KEY": c.ObjectStorageSecretKey,
 		} {
 			if err := validateSecret(name, value); err != nil {
 				return err
+			}
+		}
+		if !c.BackgroundWorker {
+			for name, value := range map[string]string{
+				"FRONTEND_PROXY_SIGNING_KEY": c.FrontendProxySigningKey,
+				"SESSION_SIGNING_KEY":        c.SessionSigningKey,
+			} {
+				if strings.TrimSpace(value) == "" {
+					return fmt.Errorf("%s must be set to a production value", name)
+				}
+				if err := validateSecret(name, value); err != nil {
+					return err
+				}
 			}
 		}
 		for name, value := range map[string]string{"FIELD_ENCRYPTION_KEY_ID": c.FieldEncryptionKeyID, "OBJECT_STORAGE_ACCESS_KEY": c.ObjectStorageAccessKey} {

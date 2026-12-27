@@ -5,7 +5,7 @@ The user is handling production deployment and live provider/alert checks. Local
 ## Apply the coordinated release
 
 1. Preserve the personal account and take a restorable database backup. This implementation does not require a production reset.
-2. Apply all migrations through **199** using the repository's `cmd/migrate` and the deployment migration connection. Apply the updated `infra/postgres/roles.sql` using the role administrator. Do not use the migration role as the application login.
+2. Apply all migrations (this handoff was written at 199; use the current version in the [production cutover runbook](../operations/production-cutover-runbook.md)) using the repository's `cmd/migrate` and the deployment migration connection. Apply the updated `infra/postgres/roles.sql` using the role administrator. Do not use the migration role as the application login.
 3. Release the backend and workers together with the frontend. New import, approval and network-operation screens require PostgreSQL; unavailable persistence produces an explicit failure.
 4. Build the frontend with the normal Vercel adapter. Avoid sharing generated build files with an actively running development server.
 5. Update configured links and published content to `/workspace`, `/personal/purchases`, `/account`, `/signin` and `/start`. Removed `/app` and `/buyer` page routes have no compatibility redirects. Preserve provider references and reconcile provider callback/return configuration with the actual route handlers.

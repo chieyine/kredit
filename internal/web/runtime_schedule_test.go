@@ -12,7 +12,9 @@ import (
 
 func TestAcceptedInstalmentTermsCreateTheActivatedSchedule(t *testing.T) {
 	runtime := NewRuntime(config.Config{Environment: "development", TokenHashKey: "development-test-key", Timezone: "Africa/Lagos", Currency: "NGN"})
-	created, err := runtime.Credit.Create(credit.CreateInput{SupplierOrganizationID: "org-1", SupplierLegalName: "Supplier Ltd", BuyerUserID: "buyer-1", BuyerBusinessID: "business-1", BuyerLegalName: "Buyer Ltd", PrincipalKobo: 120000, GoodsDescription: "Inventory", DueDate: "2026-09-30", GraceHours: 24, CollectionAt: time.Date(2026, 9, 30, 8, 0, 0, 0, time.UTC), ScheduleType: "equal", ScheduleCount: 3, ScheduleCadence: "monthly", MonthEndPolicy: "last_day", CreatedBy: "supplier-1"})
+	now := time.Now().UTC()
+	due := time.Date(now.Year(), now.Month()+2, 0, 8, 0, 0, 0, time.UTC) // the last day of next month
+	created, err := runtime.Credit.Create(credit.CreateInput{SupplierOrganizationID: "org-1", SupplierLegalName: "Supplier Ltd", BuyerUserID: "buyer-1", BuyerBusinessID: "business-1", BuyerLegalName: "Buyer Ltd", PrincipalKobo: 120000, GoodsDescription: "Inventory", DueDate: due.Format(time.DateOnly), GraceHours: 24, CollectionAt: due.AddDate(0, 0, 2), ScheduleType: "equal", ScheduleCount: 3, ScheduleCadence: "monthly", MonthEndPolicy: "last_day", CreatedBy: "supplier-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +85,7 @@ func TestTradeLineReceiptCreatesItsOwnObligationScheduleAndBalancedLedger(t *tes
 		t.Fatalf("accepted debit date changed: %s != %s", items[0].CollectionAt, drawdown.CollectionAt)
 	}
 	verifyRevolvingRepayments(t, runtime, line.ID, activated.ObligationID, "supplier-1")
-	transactions, err := runtime.Ledger.GetByReference(activated.ObligationID)
+	transactions, err := runtime.Ledger.GetByReferenceContext(t.Context(), "org-1", "obligation", activated.ObligationID)
 	if err != nil || len(transactions) != 1 {
 		t.Fatalf("activation ledger missing: transactions=%+v err=%v", transactions, err)
 	}

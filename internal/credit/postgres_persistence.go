@@ -189,7 +189,7 @@ func (s *PostgresStore) AutoActivateMatured(ctx context.Context, asOf time.Time)
 	seconds := max(int64(s.deemedAcceptanceNoticeWindow()/time.Second), int64(259200))
 	var enabled bool
 	var hours int64
-	if err := s.pool.QueryRow(ctx, `SELECT COALESCE((SELECT value='true'::jsonb FROM app.platform_settings WHERE key='features.system_acceptance'),false),COALESCE((SELECT hours FROM app.system_acceptance_settings()),72)`).Scan(&enabled, &hours); err != nil {
+	if err := s.pool.QueryRow(ctx, `SELECT COALESCE(enabled,false),COALESCE(hours,72) FROM app.system_acceptance_settings()`).Scan(&enabled, &hours); err != nil {
 		return nil, err
 	}
 	if !enabled {

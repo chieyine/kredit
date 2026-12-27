@@ -18,6 +18,22 @@ import (
 	"kredit/internal/settlement"
 )
 
+// feeWorker is the role that issues bills and runs fee debits.
+func feeWorker(t *testing.T, f collectionFixture) *pgxpool.Pool {
+	t.Helper()
+	cfg, err := pgxpool.ParseConfig(f.pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["role"] = "kredit_worker"
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
 func feeApp(t *testing.T, f collectionFixture) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
@@ -159,24 +175,14 @@ func TestAuthorizedFeesOriginalAccountAndMoneyGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := billing.NewStore(app)
-	if err = store.Issue(ctx, f.organization, time.Now().AddDate(0, 0, -8)); err != nil {
+	if err = billing.NewStore(feeWorker(t, f)).Issue(ctx, f.organization, time.Now().AddDate(0, 0, -8)); err != nil {
 		t.Fatal(err)
 	}
 	bills, err := store.List(ctx, f.organization, f.user)
 	if err != nil || len(bills) != 1 {
 		t.Fatal("bill", bills, err)
 	}
-	workerCfg, e := pgxpool.ParseConfig(f.pool.Config().ConnString())
-	if e != nil {
-		t.Fatal(e)
-	}
-	workerCfg.ConnConfig.RuntimeParams["role"] = "kredit_worker"
-	worker, e := pgxpool.NewWithConfig(ctx, workerCfg)
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer worker.Close()
-	workerService := billing.NewFeeService(worker, p.Name(), svc.Providers, svc.Fingerprint)
+	workerService := billing.NewFeeService(feeWorker(t, f), p.Name(), svc.Providers, svc.Fingerprint)
 	if err = workerService.Run(ctx, f.organization); err != nil {
 		t.Fatal(err)
 	}
@@ -187,9 +193,9 @@ func TestAuthorizedFeesOriginalAccountAndMoneyGuards(t *testing.T) {
 	if _, err = store.RecordReceipt(ctx, f.organization, f.user, bills[0].ID, receipt); err == nil {
 		t.Fatal("double receipt while fee debit pending")
 	}
-	svc.Active = "replacement"
+	workerService.Active = "replacement"
 	p.state = "succeeded"
-	if err = svc.Run(ctx, f.organization); err != nil {
+	if err = workerService.Run(ctx, f.organization); err != nil {
 		t.Fatal(err)
 	}
 	if p.count != 1 {
@@ -211,7 +217,7 @@ func TestAuthorizedFeesOriginalAccountAndMoneyGuards(t *testing.T) {
 	if err != nil || len(banks) != 1 || banks[0].Outstanding != 0 || len(debits) != 1 {
 		t.Fatal("bank reconciliation", banks, err)
 	}
-	handled, noticeErr := svc.Notice(ctx, p.Name(), "fee-debit-"+debits[0].ID, p.auth.ID, "synthetic-review:"+a.ID, true)
+	handled, noticeErr := workerService.Notice(ctx, p.Name(), "fee-debit-"+debits[0].ID, p.auth.ID, "synthetic-review:"+a.ID, true)
 	if noticeErr != nil || !handled {
 		t.Fatal("fee webhook routing", handled, noticeErr)
 	}
@@ -264,7 +270,7 @@ func TestPartialSplitFeeInvoiceAndReversal(t *testing.T) {
 	}
 	store := billing.NewStore(app)
 	for i := 0; i < 2; i++ {
-		if err = store.Issue(ctx, f.organization, time.Now()); err != nil {
+		if err = billing.NewStore(feeWorker(t, f)).Issue(ctx, f.organization, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

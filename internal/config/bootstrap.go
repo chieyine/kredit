@@ -19,6 +19,16 @@ func LoadBootstrap() (Config, error) {
 	return loadEnvironment(Config.validateBootstrap)
 }
 
+// ForWorker drops the keys only the web tier uses, so the worker keeps running
+// without them and a compromised worker cannot sign sessions or proxy headers.
+func (c Config) ForWorker() Config {
+	c.BackgroundWorker = true
+	c.SessionSigningKey = ""
+	c.FrontendProxySigningKey = ""
+	c.MetricsScrapeToken = ""
+	return c
+}
+
 func (c Config) validateBootstrap() error {
 	if strings.TrimSpace(c.Version) == "" || strings.TrimSpace(c.APIListenAddr) == "" {
 		return errors.New("APP_VERSION and API_ADDR are required")

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"kredit/internal/db"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -49,7 +51,7 @@ type Store struct {
 	cases   map[string]Case
 	events  map[string][]Event
 	counter int64
-	pool    *pgxpool.Pool
+	pool    *db.ScopedDatabase
 }
 
 func NewStore() *Store { return &Store{cases: make(map[string]Case), events: make(map[string][]Event)} }
@@ -59,7 +61,7 @@ func NewStore() *Store { return &Store{cases: make(map[string]Case), events: mak
 // intentionally not used in this mode, so a second API or worker instance sees
 // the same support history.
 func NewPostgresStore(pool *pgxpool.Pool) *Store {
-	return &Store{cases: make(map[string]Case), events: make(map[string][]Event), pool: pool}
+	return &Store{cases: make(map[string]Case), events: make(map[string][]Event), pool: &db.ScopedDatabase{Pool: pool}}
 }
 
 func (s *Store) Open(subjectType, subjectID, actorID, organizationID string, breakGlass bool) (Case, error) {
@@ -87,6 +89,7 @@ func (s *Store) OpenWithNoteEvents(ctx context.Context, subjectType, subjectID, 
 		return Case{}, nil, fmt.Errorf("%w: subject and actor are required", ErrInvalidInput)
 	}
 	if s.pool != nil {
+		ctx = actingAs(ctx, actorID, organizationID)
 		tx, err := s.pool.Begin(ctx)
 		if err != nil {
 			return Case{}, nil, err
@@ -140,6 +143,7 @@ func (s *Store) TransitionContext(ctx context.Context, caseID, actorID string, s
 		return Case{}, Event{}, fmt.Errorf("%w: valid state and actor are required", ErrInvalidInput)
 	}
 	if s.pool != nil {
+		ctx = actingAs(ctx, actorID, "")
 		tx, err := s.pool.Begin(ctx)
 		if err != nil {
 			return Case{}, Event{}, err
@@ -267,7 +271,7 @@ func (s *Store) ReadForOrganization(ctx context.Context, organizationID string) 
 		return nil, err
 	}
 	if s.pool != nil {
-		rows, err := s.pool.Query(ctx, `SELECT id::text, COALESCE(organization_id::text,''), subject_type, subject_id, opened_by::text, state, break_glass, created_at, updated_at FROM app.support_cases WHERE organization_id = $1::uuid ORDER BY created_at DESC, id DESC`, organizationID)
+		rows, err := s.pool.Query(db.WithOrganizationContext(ctx, organizationID), `SELECT id::text, COALESCE(organization_id::text,''), subject_type, subject_id, opened_by::text, state, break_glass, created_at, updated_at FROM app.support_cases WHERE organization_id = $1::uuid ORDER BY created_at DESC, id DESC`, organizationID)
 		if err != nil {
 			return nil, err
 		}
@@ -300,6 +304,15 @@ func (s *Store) ReadForOrganization(ctx context.Context, organizationID string) 
 		return result[i].CreatedAt.After(result[j].CreatedAt)
 	})
 	return result, nil
+}
+
+// actingAs keeps the identity the request was authorised with. A caller without
+// one acts only as the named person and business.
+func actingAs(ctx context.Context, actorID, organizationID string) context.Context {
+	if _, ok := db.TenantFromContext(ctx); ok {
+		return ctx
+	}
+	return db.WithTenantContext(ctx, actorID, organizationID)
 }
 
 func validState(state State) bool {

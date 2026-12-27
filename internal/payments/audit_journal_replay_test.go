@@ -127,7 +127,7 @@ func TestAuditPaymentRejectsUnrelatedExistingJournalAtomically(t *testing.T) {
 	f := newPaymentFixture(t, 10000)
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	key := f.paymentKeyPrefix + "-foreign-journal"
-	journalKey := "payment:" + key
+	journalKey := "payment:" + scopedKey(RecordInput{SourceType: SourceVoluntary, IdempotencyKey: key}, f.organizationID)
 	tx, err := f.pool.Begin(f.ctx)
 	if err != nil {
 		t.Fatal(err)

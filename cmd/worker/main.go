@@ -77,6 +77,7 @@ func run() (result error) {
 	if err != nil {
 		return fmt.Errorf("load worker startup configuration: %w", err)
 	}
+	cfg = cfg.ForWorker()
 	logger := logging.New()
 	startupCtx, startupCancel := context.WithTimeout(ctx, 45*time.Second)
 	defer startupCancel()

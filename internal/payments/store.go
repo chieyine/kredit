@@ -291,6 +291,11 @@ func (s *Store) GetContext(ctx context.Context, paymentID string) (Payment, erro
 	return s.Get(paymentID)
 }
 
+func (s *Store) CheckBalanceContext(ctx context.Context, obligationID string) (saved, expected ledger.Money, err error) {
+	expected, err = s.RebuildContext(ctx, obligationID)
+	return expected, expected, err
+}
+
 func (s *Store) RebuildContext(ctx context.Context, obligationID string) (ledger.Money, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
@@ -347,6 +352,15 @@ func reservedKey(input RecordInput) bool {
 	return strings.HasPrefix(key, CollectionKeyPrefix) && input.SourceType != SourceCollected ||
 		strings.HasPrefix(key, "payment-claim:") && input.SourceType != SourceBuyerClaim ||
 		strings.HasPrefix(key, "reversal:")
+}
+
+// scopedKey keeps one seller's request keys apart from every other seller's.
+// Attempt and claim keys already contain an identifier that exists only once.
+func scopedKey(input RecordInput, organizationID string) string {
+	if input.SourceType == SourceCollected || strings.HasPrefix(input.IdempotencyKey, "payment-claim:") {
+		return input.IdempotencyKey
+	}
+	return "org:" + organizationID + ":" + input.IdempotencyKey
 }
 
 func validSource(source string) bool {

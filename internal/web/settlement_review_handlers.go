@@ -2,10 +2,11 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"kredit/internal/access"
+	"kredit/internal/onboarding"
 	"net/http"
 	"strings"
-	"time"
 )
 
 func (s *Server) listSettlementReview(w http.ResponseWriter, r *http.Request) {
@@ -68,39 +69,25 @@ func (s *Server) reviewSettlementDestination(w http.ResponseWriter, r *http.Requ
 		writeProblem(w, 409, "review_conflict", "The bank details changed. Refresh before reviewing.")
 		return
 	}
-	state := "rejected"
+	var next onboarding.Profile
+	var summary onboarding.Summary
 	if in.Action == "approve" {
 		if s.runtime.Database == nil || s.runtime.Settlement == nil || s.runtime.Settlement.Name() != p.SettlementProvider {
 			writeProblem(w, 409, "provider_changed", "The original bank provider is not active. Review its connection first.")
 			return
 		}
-		if p.KYBState != "approved" || (!p.KYBExpiresAt.IsZero() && !time.Now().Before(p.KYBExpiresAt)) {
-			writeProblem(w, 409, "business_verification_required", "Complete business verification before approving its bank account.")
+		next, summary, err = s.runtime.Onboarding.ApproveSettlement(org, user.ID, in.Reference, in.Version, onboarding.SettlementEvidence{Provider: p.SettlementProvider, ConnectionIdentity: s.runtime.Settlement.ConnectionIdentity()}, in.Reason)
+		if errors.Is(err, onboarding.ErrSettlementIdentity) {
+			writeProblem(w, 409, "business_verification_required", "Complete business verification before approving its bank account. An unregistered trader's account must be in the owner's own checked name.")
 			return
 		}
-		tx, err := s.runtime.Database.Raw().Begin(r.Context())
-		if err != nil {
-			writeProblem(w, 503, "review_unavailable", "Bank evidence is unavailable.")
-			return
-		}
-		defer func() { _ = tx.Rollback(r.Context()) }()
-		_, err = tx.Exec(r.Context(), `SELECT set_config('app.current_organization_id',$1,true)`, org)
-		var found bool
-		if err == nil {
-			err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM app.settlement_registrations WHERE organization_id=$1::uuid AND provider=$2 AND connection_identity=$3 AND state='REGISTERED' AND result->>'provider_reference'=$4 AND result->>'account_name'=$5 AND account_last4=$6)`, org, p.SettlementProvider, s.runtime.Settlement.ConnectionIdentity(), in.Reference, p.SettlementAccountName, p.SettlementAccountLast4).Scan(&found)
-		}
-		if err != nil || !found {
+		if errors.Is(err, onboarding.ErrSettlementEvidence) {
 			writeProblem(w, 409, "bank_evidence_missing", "The original provider registration could not be confirmed. Do not approve this account.")
 			return
 		}
-		// Release the evidence transaction before the onboarding store acquires one.
-		if err = tx.Commit(r.Context()); err != nil {
-			writeProblem(w, 503, "review_unavailable", "Bank evidence is unavailable.")
-			return
-		}
-		state = "verified"
+	} else {
+		next, summary, err = s.runtime.Onboarding.RecordSettlementDecisionForReference(org, user.ID, in.Reference, in.Version, "rejected", in.Reason)
 	}
-	next, summary, err := s.runtime.Onboarding.RecordSettlementDecisionForReference(org, user.ID, in.Reference, in.Version, state, in.Reason)
 	s.finishOnboardingChange(w, r, user, org, "supplier.onboarding.settlement.reviewed", next, summary, err)
 }
 

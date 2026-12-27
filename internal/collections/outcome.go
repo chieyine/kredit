@@ -74,6 +74,7 @@ func ResponseError(provider string, status int, body io.Reader) error {
 				continue
 			}
 			if strings.Contains(text, "no transaction was found") ||
+				strings.Contains(text, "transaction reference not found") ||
 				strings.Contains(text, "transaction not found") ||
 				strings.Contains(text, "debit not found") ||
 				strings.Contains(text, "collection not found") ||

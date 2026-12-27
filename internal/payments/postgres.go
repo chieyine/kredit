@@ -97,12 +97,19 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 	if err := db.SetObligationContext(ctx, tx, input.ObligationID); err != nil {
 		return Payment{}, Allocation{}, err
 	}
-	if existing, allocation, found, err := loadByIdempotency(ctx, tx, input.IdempotencyKey); err != nil {
+	identity, _ := db.TenantFromContext(ctx)
+	// Payments saved before keys were scoped still hold the key as it was sent.
+	// It is looked up within this seller only, so a retry finds its own payment.
+	replay := func() (Payment, Allocation, bool, error) {
+		existing, allocation, found, err := loadByIdempotency(ctx, tx, identity.OrganizationID, scopedKey(input, identity.OrganizationID), input.IdempotencyKey)
+		if err == nil && found && !samePaymentIntent(existing, input) {
+			err = errors.New("idempotency key was reused for a different payment")
+		}
+		return existing, allocation, found, err
+	}
+	if existing, allocation, found, err := replay(); err != nil {
 		return Payment{}, Allocation{}, err
 	} else if found {
-		if !samePaymentIntent(existing, input) {
-			return Payment{}, Allocation{}, errors.New("idempotency key was reused for a different payment")
-		}
 		return existing, allocation, nil
 	}
 
@@ -126,14 +133,12 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 	if err != nil {
 		return Payment{}, Allocation{}, fmt.Errorf("lock obligation: %w", err)
 	}
-	if existing, allocation, found, err := loadByIdempotency(ctx, tx, input.IdempotencyKey); err != nil {
+	if existing, allocation, found, err := replay(); err != nil {
 		return Payment{}, Allocation{}, err
 	} else if found {
-		if !samePaymentIntent(existing, input) {
-			return Payment{}, Allocation{}, errors.New("idempotency key was reused for a different payment")
-		}
 		return existing, allocation, nil
 	}
+	input.IdempotencyKey = scopedKey(input, identity.OrganizationID)
 
 	if defaultCurrency(input.Currency, snapshot.Currency) != snapshot.Currency {
 		return Payment{}, Allocation{}, errors.New("payment currency must match the obligation")
@@ -188,17 +193,8 @@ func (s *PostgresStore) RecordTx(ctx context.Context, tx pgx.Tx, input RecordInp
 		return Payment{}, Allocation{}, fmt.Errorf("insert payment: %w", err)
 	}
 	if command.RowsAffected() == 0 {
-		existing, allocation, found, loadErr := loadByIdempotency(ctx, tx, input.IdempotencyKey)
-		if loadErr != nil {
-			return Payment{}, Allocation{}, loadErr
-		}
-		if !found {
-			return Payment{}, Allocation{}, errors.New("concurrent idempotent payment could not be loaded")
-		}
-		if !samePaymentIntent(existing, input) {
-			return Payment{}, Allocation{}, errors.New("idempotency key was reused for a different payment")
-		}
-		return existing, allocation, nil
+		// The obligation is locked and this seller's key was free a moment ago.
+		return Payment{}, Allocation{}, errors.New("this payment was not recorded; try again with a new idempotency key")
 	}
 
 	allocations, err := allocateScheduleTx(ctx, tx, payment)
@@ -499,25 +495,9 @@ func (s *PostgresStore) RebuildContext(ctx context.Context, obligationID string)
 	if err := db.LockObligationRequest(ctx, tx, obligationID); err != nil {
 		return 0, err
 	}
-	var principal, current ledger.Money
-	var requestID string
-	if err := tx.QueryRow(ctx, `SELECT principal_kobo,outstanding_kobo,credit_request_id::text FROM app.obligations WHERE id=$1::uuid FOR UPDATE`, obligationID).Scan(&principal, &current, &requestID); err != nil {
+	principal, current, expected, requestID, err := balanceFromHistory(ctx, tx, obligationID)
+	if err != nil {
 		return 0, err
-	}
-	var paid ledger.Money
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount_kobo),0) FROM app.payments WHERE obligation_id=$1::uuid AND state='recognized'`, obligationID).Scan(&paid); err != nil {
-		return 0, err
-	}
-	var forgiven ledger.Money
-	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(p.credit_kobo-p.debit_kobo),0) FROM ledger.postings p JOIN ledger.accounts a ON a.id=p.account_id JOIN ledger.transactions t ON t.id=p.transaction_id WHERE a.code=$2 AND ((t.event_type='write_off' AND t.reference_type='obligation' AND t.reference_id=$1) OR (t.event_type='dispute_adjustment' AND t.reference_type='dispute' AND EXISTS(SELECT 1 FROM app.disputes d WHERE d.id::text=t.reference_id AND d.obligation_id=$1::uuid)) OR (t.event_type='credit_note' AND t.reference_type='credit_note' AND EXISTS(SELECT 1 FROM app.order_credit_notes n WHERE n.id::text=t.reference_id AND n.obligation_id=$1::uuid AND n.status IN ('approved','applied'))))`, obligationID, ledger.AccountTradeReceivable).Scan(&forgiven); err != nil {
-		return 0, err
-	}
-	if paid < 0 || paid > principal || forgiven < 0 || forgiven > principal-paid {
-		return 0, errors.New("recognized reductions exceed principal")
-	}
-	expected := principal - paid - forgiven
-	if expected < 0 {
-		return 0, errors.New("payments exceed principal")
 	}
 	if expected != current {
 		if err := db.GuardUnreservedReduction(ctx, tx, obligationID, int64(expected)); err != nil {
@@ -537,6 +517,51 @@ func (s *PostgresStore) RebuildContext(ctx context.Context, obligationID string)
 		s.invalidate(obligationID)
 	}
 	return expected, nil
+}
+
+// CheckBalanceContext compares the saved balance with the payment and adjustment
+// history in one read-only snapshot. It never changes either.
+func (s *PostgresStore) CheckBalanceContext(ctx context.Context, obligationID string) (saved, expected ledger.Money, err error) {
+	if s == nil || s.pool == nil {
+		return 0, 0, errors.New("payment database is not configured")
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY`); err != nil {
+		return 0, 0, err
+	}
+	if err = db.SetObligationContext(ctx, tx, obligationID); err != nil {
+		return 0, 0, err
+	}
+	_, saved, expected, _, err = balanceFromHistory(ctx, tx, obligationID)
+	return saved, expected, err
+}
+
+// balanceFromHistory recalculates what is owed from recognized payments,
+// write-offs, dispute adjustments and credit notes.
+func balanceFromHistory(ctx context.Context, tx pgx.Tx, obligationID string) (principal, current, expected ledger.Money, requestID string, err error) {
+	if err := tx.QueryRow(ctx, `SELECT principal_kobo,outstanding_kobo,credit_request_id::text FROM app.obligations WHERE id=$1::uuid`, obligationID).Scan(&principal, &current, &requestID); err != nil {
+		return 0, 0, 0, "", err
+	}
+	var paid ledger.Money
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(amount_kobo),0) FROM app.payments WHERE obligation_id=$1::uuid AND state='recognized'`, obligationID).Scan(&paid); err != nil {
+		return 0, 0, 0, "", err
+	}
+	var forgiven ledger.Money
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(p.credit_kobo-p.debit_kobo),0) FROM ledger.postings p JOIN ledger.accounts a ON a.id=p.account_id JOIN ledger.transactions t ON t.id=p.transaction_id WHERE a.code=$2 AND ((t.event_type='write_off' AND t.reference_type='obligation' AND t.reference_id=$1) OR (t.event_type='dispute_adjustment' AND t.reference_type='dispute' AND EXISTS(SELECT 1 FROM app.disputes d WHERE d.id::text=t.reference_id AND d.obligation_id=$1::uuid)) OR (t.event_type='credit_note' AND t.reference_type='credit_note' AND EXISTS(SELECT 1 FROM app.order_credit_notes n WHERE n.id::text=t.reference_id AND n.obligation_id=$1::uuid AND n.status IN ('approved','applied'))))`, obligationID, ledger.AccountTradeReceivable).Scan(&forgiven); err != nil {
+		return 0, 0, 0, "", err
+	}
+	if paid < 0 || paid > principal || forgiven < 0 || forgiven > principal-paid {
+		return 0, 0, 0, "", errors.New("recognized reductions exceed principal")
+	}
+	expected = principal - paid - forgiven
+	if expected < 0 {
+		return 0, 0, 0, "", errors.New("payments exceed principal")
+	}
+	return principal, current, expected, requestID, nil
 }
 
 const paymentSelect = `SELECT p.id::text,p.obligation_id::text,p.buyer_user_id::text,p.supplier_organization_id::text,p.source_type,p.amount_kobo,p.currency,COALESCE(p.provider,''),COALESCE(p.provider_reference,''),p.state,p.paid_at,p.recognized_at,p.recorded_by_reference,COALESCE(p.reversal_of::text,''),p.collection_fee_kobo FROM app.payments p`
@@ -561,8 +586,8 @@ func loadPayment(ctx context.Context, q interface {
 	}
 	return p, err
 }
-func loadByIdempotency(ctx context.Context, tx pgx.Tx, key string) (Payment, Allocation, bool, error) {
-	p, err := scanPayment(tx.QueryRow(ctx, paymentSelect+` WHERE p.idempotency_key=$1`, key))
+func loadByIdempotency(ctx context.Context, tx pgx.Tx, organizationID string, keys ...string) (Payment, Allocation, bool, error) {
+	p, err := scanPayment(tx.QueryRow(ctx, paymentSelect+` WHERE p.idempotency_key=ANY($1) AND p.supplier_organization_id=$2::uuid ORDER BY p.idempotency_key<>$3 LIMIT 1`, keys, organizationID, keys[0]))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Payment{}, Allocation{}, false, nil
 	}

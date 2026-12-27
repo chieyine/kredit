@@ -573,16 +573,22 @@ func (s *PostgresStore) StepUpSession(token, code string) (Session, string, erro
 		return Session{}, "", errors.New("session not found")
 	}
 	now := s.now()
-	var revokedAt *time.Time
-	if err = tx.QueryRow(ctx, `SELECT revoked_at FROM app.sessions WHERE id=$1::uuid AND token_hash=$2 FOR UPDATE`, session.ID, s.hashTokenBytes(token)).Scan(&revokedAt); err != nil || revokedAt != nil || !now.Before(session.ExpiresAt) || now.Sub(session.LastSeenAt) >= sessionIdleTimeout {
-		return Session{}, "", errors.New("session not found")
-	}
+	// Every path that takes both locks takes the verification method before the
+	// session: account recovery does the same, so the two cannot deadlock.
 	var methodID string
 	var ciphertext []byte
 	var methodRevokedAt, lockedUntil *time.Time
 	var lastUsedCounter *int64
 	var failedAttempts int
-	if err = tx.QueryRow(ctx, `SELECT id::text,secret_ciphertext,revoked_at,failed_attempts,locked_until,last_used_counter FROM app.mfa_methods WHERE user_id=$1::uuid AND method_type='totp' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, userID).Scan(&methodID, &ciphertext, &methodRevokedAt, &failedAttempts, &lockedUntil, &lastUsedCounter); err != nil || methodRevokedAt != nil {
+	if err = tx.QueryRow(ctx, `SELECT id::text,secret_ciphertext,revoked_at,failed_attempts,locked_until,last_used_counter FROM app.mfa_methods WHERE user_id=$1::uuid AND method_type='totp' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, userID).Scan(&methodID, &ciphertext, &methodRevokedAt, &failedAttempts, &lockedUntil, &lastUsedCounter); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return Session{}, "", err
+	}
+	enrolled := err == nil && methodRevokedAt == nil
+	var revokedAt *time.Time
+	if err = tx.QueryRow(ctx, `SELECT revoked_at FROM app.sessions WHERE id=$1::uuid AND token_hash=$2 FOR UPDATE`, session.ID, s.hashTokenBytes(token)).Scan(&revokedAt); err != nil || revokedAt != nil || !now.Before(session.ExpiresAt) || now.Sub(session.LastSeenAt) >= sessionIdleTimeout {
+		return Session{}, "", errors.New("session not found")
+	}
+	if !enrolled {
 		return Session{}, "", errors.New("mfa method is not enrolled")
 	}
 	if lockedUntil != nil && now.Before(*lockedUntil) {

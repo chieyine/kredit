@@ -10,7 +10,7 @@ import (
 )
 
 func TestPortalReadDistinguishesAbsentProfileFromFailure(t *testing.T) {
-	memory := NewStore("test-key", identity.NewMockProvider())
+	memory := NewStore(testKey, identity.NewMockProvider())
 	if _, err := memory.ReadPortal(context.Background(), "unknown"); !errors.Is(err, ErrPortalNotFound) {
 		t.Fatalf("missing profile: %v", err)
 	}
@@ -19,33 +19,33 @@ func TestPortalReadDistinguishesAbsentProfileFromFailure(t *testing.T) {
 	if _, err := memory.ReadPortal(ctx, "unknown"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled read: %v", err)
 	}
-	store := NewPostgresStore(nil, "test-key", identity.NewMockProvider())
+	store := NewPostgresStore(nil, testKey, identity.NewMockProvider())
 	if _, err := store.ReadPortal(context.Background(), "unknown"); err == nil || errors.Is(err, ErrPortalNotFound) {
 		t.Fatalf("database failure must remain distinct from missing profile: %v", err)
 	}
 }
 
 func TestPostgresBuyerStoreImplementsServiceAndFailsClosedWithoutDatabase(t *testing.T) {
-	store := NewPostgresStore(nil, "test-key", identity.NewMockProvider())
+	store := NewPostgresStore(nil, testKey, identity.NewMockProvider())
 	var _ Service = store
 	if got := store.CountBusinesses(); got != 0 {
 		t.Fatalf("nil database must report no durable businesses, got %d", got)
 	}
-	if _, err := store.CreateInvitation("user-1", "org-1", CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "pharmacy"}); err == nil {
+	if _, err := store.CreateInvitation(context.Background(), "user-1", "org-1", CreateInvitationInput{Target: "buyer@example.test", TargetType: "email", LegalName: "Buyer Ltd", BusinessType: "limited_company", BusinessAddress: "Lagos", Industry: "pharmacy"}); err == nil {
 		t.Fatal("create invitation must fail closed without a database")
 	}
 }
 
 func TestPostgresBuyerStoreEncryptionRoundTrip(t *testing.T) {
-	store := NewPostgresStore(nil, "test-key", identity.NewMockProvider())
-	ciphertext, err := store.encrypt([]byte("buyer@example.test"))
+	store := NewPostgresStore(nil, testKey, identity.NewMockProvider())
+	ciphertext, err := store.keys.encrypt(invitationPlace("target_ciphertext", "org", "row"), []byte("buyer@example.test"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Equal(ciphertext, []byte("buyer@example.test")) {
 		t.Fatal("invitation target must not be stored as plaintext")
 	}
-	plaintext, err := store.decrypt(ciphertext)
+	plaintext, err := store.keys.decrypt(invitationPlace("target_ciphertext", "org", "row"), ciphertext)
 	if err != nil || string(plaintext) != "buyer@example.test" {
 		t.Fatalf("round trip failed: %q %v", plaintext, err)
 	}

@@ -227,7 +227,7 @@ func (s *PostgresStore) ListForOrganization(ctx context.Context, org string) ([]
 	if s == nil || s.pool == nil {
 		return nil, errors.New("operations database is not configured")
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id::text,actor_user_id::text,organization_id::text,action,resource_id::text,reason,COALESCE((metadata->>'amount_kobo')::bigint,0),COALESCE(metadata->>'approved_by',''),COALESCE(metadata->>'ledger_transaction_id',''),created_at FROM app.operation_actions WHERE organization_id=$1::uuid ORDER BY created_at DESC,id DESC`, org)
+	rows, err := (&db.ScopedDatabase{Pool: s.pool}).Query(db.WithOrganizationContext(ctx, org), `SELECT id::text,actor_user_id::text,organization_id::text,action,resource_id::text,reason,COALESCE((metadata->>'amount_kobo')::bigint,0),COALESCE(metadata->>'approved_by',''),COALESCE(metadata->>'ledger_transaction_id',''),created_at FROM app.operation_actions WHERE organization_id=$1::uuid ORDER BY created_at DESC,id DESC`, org)
 	if err != nil {
 		return nil, err
 	}

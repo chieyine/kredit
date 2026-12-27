@@ -1,9 +1,11 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
+	import { ACCOUNT_CONTEXT, type AccountContext } from '$lib/account-context';
 	import { checkedJSON, record, rows, text, publicError } from '$lib/api/reliable';
 	import { MutationIntent } from '$lib/api/mutation';
 	import { localTime } from '$lib/admin-client';
 	type Registration = { id: string; business_id: string; created_at: string };
+	const account = getContext<AccountContext>(ACCOUNT_CONTEXT);
 	let items = $state<Registration[]>([]);
 	let loading = $state(true);
 	let busy = $state(false);
@@ -38,7 +40,7 @@
 		action = 'link';
 		message = '';
 		intent = new MutationIntent(
-			'customer-registration',
+			`${account.userID}:customer-registration`,
 			`/api/v1/ops/customer-registrations/${encodeURIComponent(item.id)}`
 		);
 	}

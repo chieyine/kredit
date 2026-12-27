@@ -278,10 +278,10 @@
 		<h1>Opening your account…</h1>
 	{/if}
 	<IdentityChecks />
-	{#if portal?.business?.id}<RepaymentCustomer
-			businessID={portal.business.id}
-			businessName={portal.business.legal_name}
-		/>{/if}
+	{#if portal?.business?.id}{#key portal.business.id}<RepaymentCustomer
+				businessID={portal.business.id}
+				businessName={portal.business.legal_name}
+			/>{/key}{/if}
 </main>
 
 <style>

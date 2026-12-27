@@ -1,5 +1,5 @@
-# syntax=docker/dockerfile:1.7
-FROM node:24.20.0-alpine AS build
+# syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
+FROM node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS build
 WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@11.17.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -11,14 +11,14 @@ RUN KREDIT_WEB_ADAPTER=node pnpm --dir web build
 
 # Production dependencies only; devDependencies (playwright, svelte-check,
 # typescript) never reach the runtime image.
-FROM node:24.20.0-alpine AS deps-prod
+FROM node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS deps-prod
 WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@11.17.0 --activate
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY web/package.json web/package.json
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --prod --frozen-lockfile && mkdir -p node_modules web/node_modules
 
-FROM node:24.20.0-alpine AS runtime
+FROM node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS runtime
 WORKDIR /app
 # A 2 MB document is about 2.7 MB as base64; adapter-node allows only 512 KB
 # unless told otherwise. hooks.server.ts still applies its own tighter limits.

@@ -118,6 +118,7 @@ type Service interface {
 	RecordKYBDecisionForReference(organizationID, actorUserID, providerReference string, expectedVersion int64, state, reason string, expiresAt time.Time) (Profile, Summary, error)
 	UpdateSettlement(organizationID, actorUserID string, input SettlementInput) (Profile, Summary, error)
 	RecordSettlementDecision(organizationID, actorUserID, state, reason string) (Profile, Summary, error)
+	ApproveSettlement(organizationID, actorUserID, providerReference string, expectedVersion int64, evidence SettlementEvidence, reason string) (Profile, Summary, error)
 	RecordSettlementDecisionForReference(organizationID, actorUserID, providerReference string, expectedVersion int64, state, reason string) (Profile, Summary, error)
 	UpdateBilling(organizationID, actorUserID string, input BillingInput) (Profile, Summary, error)
 	ApproveInvoiceBilling(organizationID, actorUserID, reference string, version int64, instructions string) (Profile, Summary, error)
@@ -288,6 +289,22 @@ func (s *Store) UpdateSettlement(org, actor string, in SettlementInput) (Profile
 }
 func (s *Store) RecordSettlementDecision(org, actor, state, reason string) (Profile, Summary, error) {
 	return s.RecordSettlementDecisionForReference(org, actor, "", 0, state, reason)
+}
+
+// SettlementEvidence names the provider connection that must have registered the
+// account being approved.
+type SettlementEvidence struct{ Provider, ConnectionIdentity string }
+
+// ErrSettlementEvidence means the account could not be approved from its records.
+var ErrSettlementEvidence = errors.New("the original provider registration could not be confirmed")
+
+// ErrSettlementIdentity means the seller's own verification does not support it.
+var ErrSettlementIdentity = errors.New("complete business verification before approving its bank account")
+
+// ApproveSettlement needs the durable registration record, which this
+// development store does not keep.
+func (s *Store) ApproveSettlement(string, string, string, int64, SettlementEvidence, string) (Profile, Summary, error) {
+	return Profile{}, Summary{}, ErrSettlementEvidence
 }
 func (s *Store) RecordSettlementDecisionForReference(org, actor, ref string, version int64, state, reason string) (Profile, Summary, error) {
 	return s.mutate(org, actor, "settlement.decision", version, func(p *Profile, _ legalpublication.Versions) error {

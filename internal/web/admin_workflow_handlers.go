@@ -43,7 +43,7 @@ func (s *Server) adminCapabilities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"actor_id": user.ID, "roles": roles, "permissions": permissions})
 }
 func (s *Server) adminRoles(r *http.Request, actor string) ([]access.PlatformRole, error) {
-	rows, err := s.runtime.Database.Raw().Query(r.Context(), `SELECT role FROM app.platform_role_assignments WHERE user_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`, actor)
+	rows, err := s.runtime.scoped().Query(r.Context(), `SELECT role FROM app.platform_role_assignments WHERE user_id=$1::uuid AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now())`, actor)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +85,7 @@ func (s *Server) adminInbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var result []byte
-	err = s.runtime.Database.Raw().QueryRow(r.Context(), `SELECT COALESCE(jsonb_agg(item ORDER BY due_at,id,kind),'[]'::jsonb) FROM (SELECT q.id,q.kind,COALESCE(a.due_at,q.due_at) due_at,to_jsonb(q)||jsonb_build_object('owner_id',a.owner_id,'owner',CASE WHEN a.owner_id IS NOT NULL THEN app.admin_actor_name(a.owner_id) END,'due_at',COALESCE(a.due_at,q.due_at),'author',app.admin_actor_name(q.author_id)) item FROM app.admin_review_queue q LEFT JOIN app.admin_review_assignments a ON a.kind=q.kind AND a.resource_id=q.id WHERE q.kind=ANY($1::text[]) AND ($2='' OR strpos(lower(q.title),lower($2))>0 OR q.id::text=$2) ORDER BY COALESCE(a.due_at,q.due_at),q.id,q.kind LIMIT 201 OFFSET $3) page`, kinds, strings.TrimSpace(r.URL.Query().Get("q")), adminOffset(r)).Scan(&result)
+	err = s.runtime.scoped().QueryRow(r.Context(), `SELECT COALESCE(jsonb_agg(item ORDER BY due_at,id,kind),'[]'::jsonb) FROM (SELECT q.id,q.kind,COALESCE(a.due_at,q.due_at) due_at,to_jsonb(q)||jsonb_build_object('owner_id',a.owner_id,'owner',CASE WHEN a.owner_id IS NOT NULL THEN app.admin_actor_name(a.owner_id) END,'due_at',COALESCE(a.due_at,q.due_at),'author',app.admin_actor_name(q.author_id)) item FROM app.admin_review_queue q LEFT JOIN app.admin_review_assignments a ON a.kind=q.kind AND a.resource_id=q.id WHERE q.kind=ANY($1::text[]) AND ($2='' OR strpos(lower(q.title),lower($2))>0 OR q.id::text=$2) ORDER BY COALESCE(a.due_at,q.due_at),q.id,q.kind LIMIT 201 OFFSET $3) page`, kinds, strings.TrimSpace(r.URL.Query().Get("q")), adminOffset(r)).Scan(&result)
 	if err != nil {
 		writeProblem(w, 503, "inbox_unavailable", "Inbox could not be loaded")
 		return
@@ -329,7 +329,7 @@ func (s *Server) adminHistory(w http.ResponseWriter, r *http.Request) {
 		allowed = append(allowed, "assignment")
 	}
 	var result []byte
-	err = s.runtime.Database.Raw().QueryRow(r.Context(), `SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.created_at DESC,h.id DESC),'[]'::jsonb) FROM (SELECT * FROM app.admin_change_history WHERE kind=ANY($1::text[]) AND ($2='' OR strpos(lower(reason),lower($2))>0 OR strpos(lower(proposer),lower($2))>0 OR strpos(lower(approver),lower($2))>0 OR id::text=$2) AND ($3='' OR kind=$3) AND (kind<>'assignment' OR after_values->>'kind'=ANY($5::text[])) ORDER BY created_at DESC,id DESC LIMIT 101 OFFSET $4)h`, allowed, strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("kind"), adminOffset(r), kinds).Scan(&result)
+	err = s.runtime.scoped().QueryRow(r.Context(), `SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.created_at DESC,h.id DESC),'[]'::jsonb) FROM (SELECT * FROM app.admin_change_history WHERE kind=ANY($1::text[]) AND ($2='' OR strpos(lower(reason),lower($2))>0 OR strpos(lower(proposer),lower($2))>0 OR strpos(lower(approver),lower($2))>0 OR id::text=$2) AND ($3='' OR kind=$3) AND (kind<>'assignment' OR after_values->>'kind'=ANY($5::text[])) ORDER BY created_at DESC,id DESC LIMIT 101 OFFSET $4)h`, allowed, strings.TrimSpace(r.URL.Query().Get("q")), r.URL.Query().Get("kind"), adminOffset(r), kinds).Scan(&result)
 	if err != nil {
 		writeProblem(w, 503, "history_unavailable", "Change history could not be loaded")
 		return

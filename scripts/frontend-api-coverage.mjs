@@ -138,6 +138,10 @@ const noSeparateScreen = new Map([
     "internal repair and diagnostic action",
   ],
   [
+    "POST /api/v1/organizations/{id}/credit-requests/{id}/reconciliation/rebuild",
+    "internal repair and diagnostic action",
+  ],
+  [
     "GET /api/v1/buyer/credit-requests/{id}/agreement",
     "included in the full buyer sale response",
   ],
@@ -166,6 +170,14 @@ const noSeparateScreen = new Map([
 // string matching cannot reconstruct those paths, so each one is tied to the
 // component that exposes it. Removing that component makes this check fail.
 const coveredThroughComponent = new Map([
+  [
+    "GET /api/v1/identity/checks/{id}/{id}/document",
+    "web/src/lib/components/IdentityChecks.svelte",
+  ],
+  [
+    "POST /api/v1/identity/checks/{id}/{id}/document",
+    "web/src/lib/components/IdentityChecks.svelte",
+  ],
   [
     "POST /api/v1/organizations/{id}/credit-notes/{id}/approve",
     "web/src/routes/workspace/sales/[id]/deliveries/+page.svelte",
@@ -402,6 +414,18 @@ const coveredThroughComponent = new Map([
     "web/src/routes/workspace/purchases/orders/[requestID]/+page.svelte",
   ],
   [
+    "POST /api/v1/buyer/relationships/consents",
+    "web/src/routes/account/suppliers/+page.svelte",
+  ],
+  [
+    "POST /api/v1/buyer/bank-authorization/{id}",
+    "web/src/routes/workspace/purchases/bank-authorization/[reference]/+page.svelte",
+  ],
+  [
+    "POST /api/v1/ops/business-policies",
+    "web/src/routes/admin/settings/+page.svelte",
+  ],
+  [
     "GET /api/v1/organizations/{id}/due",
     "web/src/routes/workspace/today/+page.svelte",
   ],
@@ -480,9 +504,14 @@ for (const action of [
   if (!buyerController.includes(`perform('${action}'`))
     throw new Error(`Buyer ${action} controller is missing`);
 }
+const methodKnown = new Set(
+  [...knownOperations].map((operation) => operation.split(" ")[1]),
+);
 const missing = routes.filter(({ method, path }) => {
   if (knownOperations.has(`${method} ${path}`)) return false;
-  if (directPaths.has(path)) return false;
+  // A bare mention cannot say which method it uses. It counts only while no call
+  // on that path is known; a resolved GET must not hide an unused POST.
+  if (directPaths.has(path) && !methodKnown.has(path)) return false;
   const key = `${method} ${path}`;
   return !noSeparateScreen.has(key) && !coveredThroughComponent.has(key);
 });

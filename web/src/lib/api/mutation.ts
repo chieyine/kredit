@@ -22,6 +22,23 @@ export class MutationError extends UserFacingError {
 		this.outcome = outcome;
 	}
 }
+export type RunOptions = {
+	/**
+	 * The fields that may be digested into browser storage. Pass this when the
+	 * payload holds a value short enough to guess from its digest, such as a BVN,
+	 * phone number or one-time code. The whole payload is then compared in memory
+	 * only, and after a reload the server's keyed digest makes that comparison.
+	 */
+	storedDetails?: unknown;
+	/**
+	 * The server's own record stops this action taking effect twice under two
+	 * keys, for example by checking an expected version. Changed details, or a
+	 * request too old to retry, may then go out under a new key.
+	 */
+	guardedByRecord?: boolean;
+	/** 409 codes that are the server's final answer, so the same key can add nothing. */
+	settledCodes?: readonly string[];
+};
 function canonical(value: unknown): unknown {
 	if (Array.isArray(value)) return value.map(canonical);
 	if (value && typeof value === 'object')
@@ -40,6 +57,8 @@ export class MutationIntent {
 	private storage: Storage | null = null;
 	private storageKey: string;
 	private saved: StoredIntent | null = null;
+	/** Digest of the whole payload last sent. Never stored. */
+	private sentDigest = '';
 	private blocked = false;
 	private busy = false;
 	private bornAt = new Date().toISOString();
@@ -101,9 +120,16 @@ export class MutationIntent {
 			);
 		}
 		this.saved = null;
+		this.sentDigest = '';
 		this.bornAt = new Date().toISOString();
 	}
-	async run<T>(payload: unknown, decode: Decoder<T>, method = 'POST'): Promise<T> {
+	private async digest(method: string, body: string | undefined): Promise<string> {
+		const bytes = new TextEncoder().encode(`${method}\n${this.url}\n${body ?? ''}`);
+		return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+			byte.toString(16).padStart(2, '0')
+		).join('');
+	}
+	async run<T>(payload: unknown, decode: Decoder<T>, method = 'POST', options: RunOptions = {}): Promise<T> {
 		if (this.busy) throw new MutationError('This request is still being checked.', 'not_sent');
 		if (this.blocked)
 			throw new MutationError(
@@ -122,25 +148,32 @@ export class MutationIntent {
 		}
 		this.busy = true;
 		let sent = false;
-		const wasUnresolved = this.saved !== null;
+		let wasUnresolved = this.saved !== null;
 		try {
 			const body = payload === undefined ? undefined : JSON.stringify(canonical(payload));
 			if (!globalThis.crypto?.subtle)
 				throw new MutationError('Use an updated, secure browser to submit this request.', 'not_sent');
-			const fingerprint = Array.from(
-				new Uint8Array(
-					await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${method}\n${this.url}\n${body ?? ''}`))
-				),
-				(byte) => byte.toString(16).padStart(2, '0')
-			).join('');
-			if (this.saved && this.saved.fingerprint !== fingerprint)
+			const digest = await this.digest(method, body);
+			const fingerprint =
+				options.storedDetails === undefined
+					? digest
+					: await this.digest(method, JSON.stringify(canonical(options.storedDetails)));
+			const changed =
+				this.saved !== null &&
+				(this.saved.fingerprint !== fingerprint || (this.sentDigest !== '' && this.sentDigest !== digest));
+			const tooOld = this.saved !== null && Date.now() - Date.parse(this.saved.createdAt) > 15 * 60 * 1000;
+			if (options.guardedByRecord && (changed || tooOld)) {
+				this.clear();
+				wasUnresolved = false;
+			}
+			if (this.saved && changed)
 				throw new MutationError(
 					'Your earlier request may already have completed. Check the record or retry with the same details before making a different request.',
 					'unknown',
 					this.recoveryReference
 				);
 			// Do not silently expire unknown requests and submit them under a fresh key.
-			if (this.saved && Date.now() - Date.parse(this.saved.createdAt) > 15 * 60 * 1000)
+			if (this.saved && tooOld)
 				throw new MutationError(
 					'This earlier request needs a record check. Do not submit it again; open the sale history or contact support.',
 					'unknown',
@@ -153,6 +186,7 @@ export class MutationIntent {
 				createdAt: new Date().toISOString()
 			};
 			this.retain(item);
+			this.sentDigest = digest;
 			sent = true;
 			const result = await checkedJSON(this.url, decode, {
 				method,
@@ -170,6 +204,24 @@ export class MutationIntent {
 			if (sent && error instanceof RequestError && error.status === 409 && error.code === 'purchase_changed') {
 				this.clear();
 				throw new MutationError('The record changed. Refresh it before making another change.', 'rejected');
+			}
+			if (sent && error instanceof RequestError && error.status === 409) {
+				// This key already belongs to other details, so these were not acted on.
+				const conflict = error.code === 'idempotency_conflict';
+				const recorded = error.code === 'idempotency_access_changed';
+				if (options.settledCodes?.includes(error.code) || (options.guardedByRecord && (conflict || recorded))) {
+					this.clear();
+					throw new MutationError(
+						conflict
+							? 'These details differ from your earlier request, so they were not used. Refresh the record, check the details and try again.'
+							: recorded
+								? error.message
+								: 'This was not completed. Refresh the record to check its result before trying again.',
+						'rejected',
+						'',
+						error.code
+					);
+				}
 			}
 			// This response is emitted only before a financial-review write occurs.
 			if (

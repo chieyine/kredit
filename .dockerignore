@@ -41,3 +41,6 @@ coverage
 web/test-results
 web/test-results-*
 web/playwright-report
+docs/audits
+docs/launch-audit-*
+docs/launch-readiness

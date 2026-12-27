@@ -3,11 +3,31 @@ Description=Kredit off-host database backup
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+OnFailure=kredit-backup-failed.service
 
 [Service]
 Type=oneshot
 # Credentials for the backup bucket only; see env.backup.example.
 EnvironmentFile=/opt/kredit/infra/environments/.env.backup
+# Do not start in the middle of a release and its migrations. The lock is let go
+# at once, so a running backup never blocks an urgent release.
+ExecStartPre=/usr/bin/flock --wait 1200 /opt/kredit/deploy.lock /usr/bin/true
 ExecStart=/opt/kredit/bin/kredit-backup -local-dir /opt/kredit/offsite-backups -keep-days 14
 UMask=0077
-TimeoutStartSec=45min
+TimeoutStartSec=70min
+# The job talks to Docker, so it is as powerful as root. These limits contain
+# mistakes; they are not a boundary against a hostile binary.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/kredit/offsite-backups
+ReadWritePaths=-/opt/kredit/deploy.lock
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryMax=1G

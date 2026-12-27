@@ -102,6 +102,9 @@ func (s *Store) FinishExternalCommand(ctx context.Context, actor string, in Comm
 		return Command{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = tx.Exec(ctx, `SELECT set_config('app.current_user_id',$1,true)`, actor); err != nil {
+		return Command{}, err
+	}
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "external-operation:"+in.TargetID); err != nil {
 		return Command{}, err
 	}

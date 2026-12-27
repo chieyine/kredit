@@ -8,12 +8,13 @@ customer/provider evidence. Human deployment approval remains mandatory.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from evidence_files import load_manifest, text, verify_file
 
 GATES = {
     'security_review': 'documented_review',
@@ -77,6 +78,12 @@ def validate(manifest: dict, root: Path, commit: str, environment: str,
                 errors.append('invalid finding record')
             elif item['severity'] in ('critical', 'high') and item['status'] != 'resolved':
                 errors.append('unresolved critical/high finding blocks release')
+            elif item['status'] == 'accepted_risk':
+                try:
+                    if not text(item.get('accepted_by')) or timestamp(item.get('expires_at')) <= now:
+                        raise ValueError('acceptance is incomplete or over')
+                except ValueError:
+                    errors.append('an accepted risk needs accepted_by and a future expires_at')
     gates = manifest.get('gates')
     if not isinstance(gates, dict) or set(gates) != set(GATES):
         return errors + ['all required readiness gates, and no unknown gates, must be present']
@@ -102,21 +109,7 @@ def validate(manifest: dict, root: Path, commit: str, environment: str,
         except (ValueError, KeyError, TypeError):
             errors.append(name + ': invalid, expired or future-dated review')
         try:
-            relative = Path(gate['path'])
-            if relative.is_absolute() or '..' in relative.parts:
-                raise ValueError('evidence path escapes the root')
-            path = (root / relative).resolve(strict=True)
-            if not path.is_relative_to(root) or not path.is_file() or not 0 < path.stat().st_size <= MAX_BYTES:
-                raise ValueError('invalid evidence file')
-            expected = gate['sha256']
-            if not isinstance(expected, str) or re.fullmatch('[0-9a-f]{64}', expected) is None:
-                raise ValueError('invalid digest')
-            digest = hashlib.sha256()
-            with path.open('rb') as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b''):
-                    digest.update(chunk)
-            if digest.hexdigest() != expected:
-                raise ValueError('digest mismatch')
+            verify_file(root, gate['path'], gate['sha256'], MAX_BYTES)
         except (OSError, ValueError, KeyError, TypeError):
             errors.append(name + ': missing, unsafe, oversized or changed evidence file')
     return errors
@@ -136,10 +129,8 @@ def main() -> int:
         return 0
     if args.manifest is None or args.evidence_root is None:
         raise ValueError('manifest and protected evidence root are required')
-    raw = args.manifest.read_bytes()
-    if len(raw) > 1024 * 1024:
-        raise ValueError('manifest is too large')
-    errors = validate(json.loads(raw), args.evidence_root, args.commit, args.environment, args.environment_sha256)
+    manifest = load_manifest(args.manifest, 1024 * 1024)
+    errors = validate(manifest, args.evidence_root, args.commit, args.environment, args.environment_sha256)
     if errors:
         print('Release evidence REJECTED:\n' + '\n'.join(errors), file=sys.stderr)
         return 1

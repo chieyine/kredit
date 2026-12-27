@@ -70,12 +70,20 @@ func TestAuditForgivenessPreservedAndOperationKeysScoped(t *testing.T) {
 	if _, err := ops.WriteOffWithKey(f.user, f.organization, f.id, 2000, "approved small write-off", "", key); err == nil {
 		t.Fatal("changed operation accepted under same key")
 	}
-	ds := disputes.NewPostgresStore(f.pool, nil)
+	ds := disputes.NewPostgresStore(f.pool, nil).ForContext(db.WithTenantContext(t.Context(), f.user, f.organization))
 	d, err := ds.Open(disputes.OpenInput{ObligationID: f.id, OpenedBy: f.user, DisputedAmountKobo: 2000, Reason: "damaged goods"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := disputes.DecideInput{DisputeID: d.ID, ReviewerID: f.user, Outcome: "partial", AdjustmentKobo: 1000, RemainingDisputedKobo: 2000, Reason: "documented return"}
+	var reviewer string
+	if err := f.pool.QueryRow(t.Context(), `INSERT INTO app.users(normalized_email) VALUES($1) RETURNING id::text`, "reviewer-"+f.id+"@example.test").Scan(&reviewer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(t.Context(), `INSERT INTO app.platform_role_assignments(user_id,role,granted_by,reason) VALUES($1::uuid,'dispute_reviewer',$1::uuid,'Synthetic dispute review')`, reviewer); err != nil {
+		t.Fatal(err)
+	}
+	ds = disputes.NewPostgresStore(f.pool, nil).ForContext(db.WithTenantContext(t.Context(), reviewer, ""))
+	in := disputes.DecideInput{DisputeID: d.ID, ReviewerID: reviewer, Outcome: "partial", AdjustmentKobo: 1000, RemainingDisputedKobo: 2000, Reason: "documented return"}
 	if _, _, err := ds.Decide(in); err == nil {
 		t.Fatal("adjustment retained disputed principal")
 	}

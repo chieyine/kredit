@@ -59,7 +59,7 @@ on `admin_change_requests`, `admin_change_events`, `admin_review_assignments`, a
 
 ### 5. [HIGH] kredit_worker retains SELECT access to app.platform_settings including secret connector keys
 
-- [x] **Status**: fixed (`db/migrations/222_audit_rls_and_constraints.sql` and `infra/postgres/roles.sql` revoke `SELECT` on `app.platform_settings` from `kredit_worker`)
+- [x] **Status**: fixed (`db/migrations/228_invitations_and_worker_settings.sql` replaces the worker's table access with `app.connection_setting`, which returns only the connection settings it needs at startup. The earlier revoke alone had to be undone on the VPS because it broke worker startup)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/087_owner_super_admin_controls.sql` (lines `208-226`)
 - **Category**: `Security & Auth`
@@ -71,7 +71,7 @@ on `admin_change_requests`, `admin_change_events`, `admin_review_assignments`, a
 
 ### 6. [HIGH] Mandate reservation guard double-counts COMPLETED debits and bypasses NULL validity/supplier checks
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/224_mandate_capacity.sql` counts taken money once, requires validity dates from providers that issue them, and binds an unassigned permission to its first supplier. Paystack permissions have no end date and are exempt from the date rule)
 - **Shard**: `14_db_migrations_early`
 - **File**: `db/migrations/119_launch_financial_boundaries.sql` (lines `21-35`)
 - **Category**: `Financial & Ledger Correctness`
@@ -89,7 +89,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 7. [HIGH] Buyers can forge state transitions and resolved_by metadata on verification and mandate authorization intents
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/225_workflow_authority.sql` guards the starting state and every later step of both intent tables. `FORCE ROW LEVEL SECURITY` was deliberately not used: the application and worker roles do not own these tables, so their row rules already apply)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/125_buyer_verification_intents.sql` (lines `10-25 (also db/migrations/126_mandate_authorization_intents.sql:9-19)`)
 - **Category**: `Security & Auth / RLS & Triggers`
@@ -109,7 +109,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 9. [HIGH] Supplier tenant RLS allows self-approving invoice_billing_approvals and inserting fee_invoice_receipts
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/225_workflow_authority.sql` lets businesses read their bills, and only the platform owner or billing worker write them. `FORCE ROW LEVEL SECURITY` was deliberately not used: the application and worker roles do not own these tables, so their row rules already apply)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/135_fee_billing.sql` (lines `43-57, 74-78 (also infra/postgres/roles.sql:232-236)`)
 - **Category**: `Security & Auth / Tenant Isolation / RLS`
@@ -119,7 +119,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 10. [HIGH] Users can self-verify native_identity_sessions via unrestricted INSERT/UPDATE transitions
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/225_workflow_authority.sql` a check starts unverified and passes only on a registry answer or a named reviewer. `FORCE ROW LEVEL SECURITY` was deliberately not used: the application and worker roles do not own these tables, so their row rules already apply)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/144_identity_review_history.sql` (lines `9-20 (also db/migrations/137_native_identity.sql:23-32)`)
 - **Category**: `Security & Auth / RLS & Triggers`
@@ -129,7 +129,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 11. [HIGH] Tenant RLS and trigger gaps permit forging fee_authorizations approvals and fee_debits outcomes
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/225_workflow_authority.sql` guards fee permission steps, approvals and debit creation, and adds the period check. `FORCE ROW LEVEL SECURITY` was deliberately not used: the application and worker roles do not own these tables, so their row rules already apply)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/145_fee_evidence_guards.sql` (lines `3-24 (also db/migrations/141_authorized_fee_billing.sql:19-21,34)`)
 - **Category**: `Security & Auth / Financial Integrity / RLS`
@@ -139,7 +139,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 12. [HIGH] Consumer sales, events, and settings lack INSERT/state-transition guards and cross-org registration FK
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/225_workflow_authority.sql` adds action, amount, step and author checks and a same-business registration key. `FORCE ROW LEVEL SECURITY` was deliberately not used: the application and worker roles do not own these tables, so their row rules already apply)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/149_consumer_sales.sql` (lines `24-30, 50-97 (also db/migrations/150_consumer_acceptance_guards.sql:5-16; db/migrations/152_consumer_automatic_activation.sql:11)`)
 - **Category**: `Financial & Ledger Correctness / Authz / RLS`
@@ -149,7 +149,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 13. [HIGH] DSA agents can bypass initial onboarding_limit on INSERT and bank_updated_at cooldown on UPDATE
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/225_workflow_authority.sql` caps the starting limit and restarts the payout wait when bank details change. `FORCE ROW LEVEL SECURITY` was deliberately not used: the application and worker roles do not own these tables, so their row rules already apply)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/153_dsa_referrals.sql` (lines `12-17, 46-57, 172-181`)
 - **Category**: `Financial & Ledger Correctness / Privilege Escalation`
@@ -159,7 +159,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 14. [HIGH] Mandate commitment guard misses principal increases, reopened requests, and all trade_lines changes
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/224_mandate_capacity.sql` covers larger, reopened and new sales, and trade lines)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/219_payment_evidence_and_commitments.sql` (lines `97-118`)
 - **Category**: `Financial & Ledger Correctness / Race Conditions`
@@ -169,7 +169,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 15. [HIGH] platform_role_update omits OLD.role check, enabling owner/admin demotion and revocation; platform_role_read is global
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/225_workflow_authority.sql` and `226_tenant_and_staff_isolation.sql` protect higher roles from change and narrow who can read roles)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `db/migrations/220_access_and_privacy_boundaries.sql` (lines `18-23`)
 - **Category**: `Security & Auth / Privilege Escalation / RLS`
@@ -179,7 +179,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 16. [HIGH] Customer-data tables in RLS baseline still lack row-level tenant policies
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/226_tenant_and_staff_isolation.sql` adds business and staff rules; `rls-missing-tenant-policy-baseline.txt` has no entries left)
 - **Shard**: `25_docs_active`
 - **File**: `docs/compliance/rls-missing-tenant-policy-baseline.txt` (lines `12-23`)
 - **Category**: `Tenant Isolation & RLS`
@@ -189,7 +189,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 17. [HIGH] Blanket ALL TABLES grants in roles.sql leak broad write privileges to kredit_app and kredit_worker
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`infra/postgres/roles.sql` adds explicit REVOKEs after the baseline grants and checks all four roles for drift; `db-grant-check.sh` compares the result with the reviewed inventory)
 - **Shard**: `15_db_migrations_recent_and_roles`
 - **File**: `infra/postgres/roles.sql` (lines `34-35, 308-319 (cross-ref docs/compliance/runtime-grant-inventory.txt)`)
 - **Category**: `Security & Auth / Least Privilege / Grants`
@@ -199,7 +199,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 18. [HIGH] Buyer invitation lookup_attempts cap is dead code in PostgreSQL (never incremented)
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`db/migrations/228_invitations_and_worker_settings.sql` `app.record_invitation_lookup` counts lookups per time window)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `166-192, 545-552`)
 - **Category**: `Security & Auth / Rate Limiting`
@@ -209,7 +209,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 19. [HIGH] Accept silently bypasses suspended or revoked business workspaces by minting a new organization
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/buyers/postgres.go` refuses when a matching workspace is suspended, closed or has lost its owner)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `284-345`)
 - **Category**: `Security & Auth / Tenant Isolation`
@@ -219,7 +219,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 20. [HIGH] CreateInvitation lacks in-transaction membership/org-status locking and strict input validation
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/buyers/postgres.go` locks membership, user and business status inside the transaction and uses the import validation rules)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/buyers/postgres.go` (lines `78-165`)
 - **Category**: `Security & Auth / Tenant Isolation`
@@ -229,7 +229,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 21. [HIGH] Consumer sales bypass organization suspension, closure, and risk-hold enforcement
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/consumer/store.go` and `app.consumer_retailer_ready` in `225_workflow_authority.sql` refuse suspended or closed businesses)
 - **Shard**: `10_internal_buyers_mandates_onboarding`
 - **File**: `internal/consumer/store.go` (lines `134-141, 142-196, 301-389`)
 - **Category**: `Security & Auth / Tenant Isolation`
@@ -269,7 +269,7 @@ Note `starts_at`, `ends_at` (022 lines 28-29) and `supplier_organization_id` (05
 
 ### 25. [HIGH] Global payment idempotency keys allow cross-tenant collision DoS and existence probing
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/payments/postgres.go` stores caller keys per business and still recognises keys saved earlier)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/payments/postgres.go` (lines `99-107, 183-201, 216-226`)
 - **Category**: `Tenant Isolation & Security`

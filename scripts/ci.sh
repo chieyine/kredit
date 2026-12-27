@@ -20,9 +20,14 @@ bash scripts/sub-processor-check.sh
 bash scripts/implementation-plan-conformance-test.sh
 bash scripts/load-env-test.sh
 bash scripts/deploy-gate-test.sh
+bash scripts/database-safety-test.sh
+bash scripts/security-exit-test.sh
+(cd scripts && python3 -m unittest discover -p 'test_*.py')
+# The scanner is optional on a workstation, required in CI.
+if [[ "${SECURITY_STRICT:-0}" == 1 ]] || command -v trivy >/dev/null 2>&1; then bash scripts/trivy-fixture-test.sh; fi
 pnpm run audit
 go test ./...
-go test -race ./internal/collections ./internal/credit ./internal/payments ./internal/reports
+go test -race ./...
 # lint.sh runs gofmt, go vet and golangci-lint, and fails closed when the linter
 # is missing. Calling it here is what makes .golangci.yml enforceable.
 bash scripts/lint.sh

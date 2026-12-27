@@ -121,9 +121,16 @@ func (s *PostgresStore) Get(ctx context.Context, key string, includeSecret bool)
 func (s *PostgresStore) get(ctx context.Context, reader settingQuerier, key string, includeSecret bool) (Setting, error) {
 	var item Setting
 	var rawVal []byte
+	source := "app.platform_settings"
+	if strings.HasPrefix(key, "integrations.") {
+		// The background worker needs saved connections but may not read the rest
+		// of the settings table, so connections come through a narrow function.
+		source = "app.connection_setting($1)"
+	}
+	// #nosec G202 -- source is one of the two constants above.
 	err := reader.QueryRow(ctx, `
 		SELECT key, category, value, is_secret, COALESCE(secret_fingerprint, ''), description, version, updated_at, COALESCE(updated_by::text, ''), COALESCE(reason, '')
-		FROM app.platform_settings
+		FROM `+source+`
 		WHERE key = $1
 	`, key).Scan(
 		&item.Key, &item.Category, &rawVal, &item.IsSecret,

@@ -30,6 +30,7 @@ func TestUnansweredFeeDebitsAndSetupsCanBeClosed(t *testing.T) {
 	app := feeApp(t, f)
 	p := &absentFeeProvider{feeProviderFixture: &feeProviderFixture{state: "pending"}}
 	svc := billing.NewFeeService(app, p.Name(), map[string]billing.FeeProvider{p.Name(): p}, func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) })
+	worker := billing.NewFeeService(feeWorker(t, f), p.Name(), svc.Providers, svc.Fingerprint)
 	os := onboarding.NewPostgresStore(app)
 	profile, err := os.Ensure(f.organization, f.user, true, true)
 	if err != nil {
@@ -66,10 +67,10 @@ func TestUnansweredFeeDebitsAndSetupsCanBeClosed(t *testing.T) {
 	if _, err = f.pool.Exec(ctx, `INSERT INTO app.fees(supplier_organization_id,obligation_id,fee_type,basis_amount_kobo,rate_basis_points,amount_kobo,currency,state,accrued_at) VALUES($1::uuid,$2::uuid,'base_service',50000000,1,30000,'NGN','accrued',now()-interval '40 days')`, f.organization, f.id); err != nil {
 		t.Fatal(err)
 	}
-	if err = billing.NewStore(app).Issue(ctx, f.organization, time.Now().AddDate(0, 0, -8)); err != nil {
+	if err = billing.NewStore(feeWorker(t, f)).Issue(ctx, f.organization, time.Now().AddDate(0, 0, -8)); err != nil {
 		t.Fatal(err)
 	}
-	if err = svc.Run(ctx, f.organization); err != nil {
+	if err = worker.Run(ctx, f.organization); err != nil {
 		t.Fatal(err)
 	}
 	state := func() (id, state string) {
@@ -83,7 +84,7 @@ func TestUnansweredFeeDebitsAndSetupsCanBeClosed(t *testing.T) {
 		t.Fatalf("state=%s", before)
 	}
 	p.answer = billing.ErrDebitNotFound
-	if err = svc.Run(ctx, f.organization); err == nil {
+	if err = worker.Run(ctx, f.organization); err == nil {
 		t.Fatal("a fresh debit was given up on")
 	}
 	if err = svc.ReviewDebit(ctx, f.organization, f.user, debit, "not_received", evidence); err == nil {
@@ -112,14 +113,14 @@ func TestUnansweredFeeDebitsAndSetupsCanBeClosed(t *testing.T) {
 		t.Fatal("a debit the provider can show was closed")
 	}
 	p.answer = errors.New("provider unavailable")
-	if err = svc.Run(ctx, f.organization); err == nil {
+	if err = worker.Run(ctx, f.organization); err == nil {
 		t.Fatal("an outage was treated as an answer")
 	}
 	if _, now := state(); now != "pending" {
 		t.Fatalf("an outage closed the debit: %s", now)
 	}
 	p.answer = billing.ErrDebitNotFound
-	if err = svc.Run(ctx, f.organization); err != nil {
+	if err = worker.Run(ctx, f.organization); err != nil {
 		t.Fatal(err)
 	}
 	if _, now := state(); now != "failed" {
