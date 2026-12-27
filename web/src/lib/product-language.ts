@@ -136,8 +136,9 @@ export function privacyRequestLabel(value: unknown, fallback = 'Your request') {
 export function productLabel(value: unknown, fallback = 'Not available') {
 	if (value === null || value === undefined || value === '') return fallback;
 	const raw = String(value);
+	const upper = raw.toUpperCase();
 	return (
-		labels[raw.toUpperCase()] ??
+		(Object.hasOwn(labels, upper) ? labels[upper] : undefined) ??
 		raw
 			.replaceAll('_', ' ')
 			.toLowerCase()
@@ -156,9 +157,10 @@ const providerNames: Record<string, string> = {
 /** A payment company's name as its customers know it, not its internal adapter key. */
 export function providerName(value: string, adapter = '') {
 	const key = value.toLowerCase();
+	const adapterKey = adapter.toLowerCase();
 	return (
-		providerNames[key] ??
-		providerNames[adapter.toLowerCase()] ??
+		(Object.hasOwn(providerNames, key) ? providerNames[key] : undefined) ??
+		(Object.hasOwn(providerNames, adapterKey) ? providerNames[adapterKey] : undefined) ??
 		(key.startsWith('mock') ? 'Test bank' : productLabel(value))
 	);
 }

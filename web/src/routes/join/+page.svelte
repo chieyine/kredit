@@ -1,15 +1,24 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { read } from '$lib/consumer';
-	import { record } from '$lib/api/reliable';
+	import { record, text } from '$lib/api/reliable';
 	let code = $state(''),
 		name = $state(''),
 		error = $state('');
 	onMount(() => {
 		code = (new URLSearchParams(location.search).get('ref') ?? '').trim();
+		if (!code) {
+			error = 'This referral link is missing its agent code. Ask the agent to send you the full link.';
+			return;
+		}
 		void read('/api/v1/dsa/code/' + encodeURIComponent(code))
 			.then((v) => {
-				name = String(record(v).name);
+				const resolved = text(record(v).name).trim();
+				if (!resolved) {
+					error = 'This referral link is unavailable. Ask the agent to check their code.';
+					return;
+				}
+				name = resolved;
 			})
 			.catch(() => (error = 'This referral link is unavailable. Ask the agent to check their code.'));
 	});

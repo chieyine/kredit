@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import { UserFacingError } from '$lib/api/reliable';
 
 /** Changing business starts a fresh page; in-flight reads from the previous page are discarded. */
 export function chooseWorkspace(organizationID: string) {
@@ -10,6 +11,6 @@ export function chooseWorkspace(organizationID: string) {
 export function requestedWorkspace<T extends { id: string }>(items: T[]): string {
 	const requested = new URLSearchParams(location.search).get('organization');
 	if (requested && !items.some((item) => item.id === requested))
-		throw new Error('This business is not available in your account.');
+		throw new UserFacingError('This business is not available in your account.');
 	return requested || items[0]?.id || '';
 }

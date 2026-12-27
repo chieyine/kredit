@@ -817,7 +817,7 @@
 
 ### 82. [LOW] MockProvider.VerifyWebhook fails open on empty secret and uses collision-prone UnixNano IDs
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/collections/provider.go` fails closed in `MockProvider.VerifyWebhook` on empty secret or signature)
 - **Shard**: `05_internal_collections`
 - **File**: `internal/collections/provider.go` (lines `189-192, 223-229`)
 - **Category**: `Security / Fail-Open Default`

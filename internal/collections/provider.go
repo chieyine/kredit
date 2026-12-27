@@ -231,8 +231,8 @@ func (p *MockProvider) Sign(event Webhook) string {
 	return hex.EncodeToString(mac.Sum(nil))
 }
 func (p *MockProvider) VerifyWebhook(event Webhook) bool {
-	if len(p.secret) == 0 {
-		return event.Signature == ""
+	if len(p.secret) == 0 || event.Signature == "" {
+		return false
 	}
 	expected := p.Sign(event)
 	return hmac.Equal([]byte(expected), []byte(event.Signature))

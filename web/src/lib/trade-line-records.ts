@@ -74,6 +74,7 @@ export function drawdown(value: unknown): Drawdown {
 	])
 		text(row[key]);
 	kobo(row.principal_kobo);
+	if (row.outstanding_kobo != null) kobo(row.outstanding_kobo);
 	if (row.legal_versions != null) {
 		const versions = record(row.legal_versions);
 		if (!text(versions.terms_version) || !text(versions.privacy_version))

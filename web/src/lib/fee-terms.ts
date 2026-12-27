@@ -3,9 +3,15 @@ export type FeeTerms = { policy_revision: number; base_bps: number; collection_b
 export function validFeeTerms(value: unknown): value is FeeTerms {
 	if (!value || typeof value !== 'object') return false;
 	const item = value as Partial<FeeTerms>;
-	if (item.min_fee_kobo !== undefined && (exactKobo(item.min_fee_kobo) === null || exactKobo(item.min_fee_kobo)! < 0n))
+	if (
+		item.min_fee_kobo !== undefined &&
+		item.min_fee_kobo !== null &&
+		(exactKobo(item.min_fee_kobo) === null || exactKobo(item.min_fee_kobo)! < 0n)
+	)
 		return false;
 	return (
+		Number.isInteger(item.policy_revision) &&
+		Number(item.policy_revision) >= 0 &&
 		Number.isInteger(item.base_bps) &&
 		Number.isInteger(item.collection_bps) &&
 		Number(item.base_bps) >= 0 &&

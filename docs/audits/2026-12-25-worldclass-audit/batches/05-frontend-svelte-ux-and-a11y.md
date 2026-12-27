@@ -457,7 +457,7 @@
 
 ### 46. [LOW] validFeeTerms omits policy_revision check and rejects null min_fee_kobo
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/fee-terms.ts` checks non-negative integer `policy_revision` and allows null `min_fee_kobo`)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/fee-terms.ts` (lines `3-16`)
 - **Category**: `Data Validation & Schema Strictness`
@@ -467,7 +467,7 @@
 
 ### 47. [LOW] Unguarded lowercase dictionary lookups can return Object.prototype properties
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/product-language.ts` guards `labels` and `providerNames` lookups with `Object.hasOwn`)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/product-language.ts` (lines `160`)
 - **Category**: `Reliability / Prototype Lookup`
@@ -487,7 +487,7 @@
 
 ### 49. [LOW] drawdown() decoder does not validate optional outstanding_kobo
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/trade-line-records.ts` validates optional `outstanding_kobo` with `kobo(...)`)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/trade-line-records.ts` (lines `64-86`)
 - **Category**: `Data Validation & Schema Strictness`
@@ -507,7 +507,7 @@
 
 ### 51. [LOW] requestedWorkspace throws plain Error masked by publicError as a connection failure
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/lib/workspace-context.ts` throws `UserFacingError` so `publicError` preserves the message)
 - **Shard**: `17_web_lib_2`
 - **File**: `web/src/lib/workspace-context.ts` (lines `10-15`)
 - **Category**: `UX / Error Handling`
@@ -517,7 +517,7 @@
 
 ### 52. [LOW] Uncancelled 15-second background polling in admin/setup
 
-- [ ] **Status**: pending fix
+- [x] **Status**: no change needed (`web/src/routes/admin/setup/+page.svelte` already returns `() => clearInterval(timer)` from `onMount`)
 - **Shard**: `18_web_routes_public_auth_admin`
 - **File**: `web/src/routes/admin/setup/+page.svelte` (lines `134-138`)
 - **Category**: `Frontend / Reliability`
@@ -527,7 +527,7 @@
 
 ### 53. [LOW] Missing empty-code check and unvalidated String(name) cast in /join referral page
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`web/src/routes/join/+page.svelte` rejects empty referral codes and validates `name` with `text(...)`)
 - **Shard**: `18_web_routes_public_auth_admin`
 - **File**: `web/src/routes/join/+page.svelte` (lines `8-16`)
 - **Category**: `Frontend / UX`
