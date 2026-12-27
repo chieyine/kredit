@@ -157,7 +157,7 @@
 
 ### 16. [LOW] Local deployment backups on the VPS remain unencrypted on disk
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`docs/runbooks/backup-restore.md` documents `BACKUP_AGE_RECIPIENT` encryption for local `scripts/backup.sh` archives)
 - **Shard**: `25_docs_active`
 - **File**: `docs/runbooks/backup-restore.md` (lines `17-17`)
 - **Category**: `Infra / Backup Security`
@@ -187,7 +187,7 @@
 
 ### 19. [LOW] secure_link_handlers_test.go under-tests redirect bypass and signature/expiry edge cases
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (`internal/web/secure_link_handlers_test.go` covers `https://`, `javascript:`, expired, and tampered-signature cases)
 - **Shard**: `04_internal_web_tests`
 - **File**: `internal/web/secure_link_handlers_test.go` (lines `34-46`)
 - **Category**: `Security & Auth / Open Redirect Testing`

@@ -387,7 +387,7 @@
 
 ### 39. [LOW] Dead/misnamed env vars (`TIMEZONE`, `CURRENCY`, `MONEY_UNIT`, `ORIGIN`) and template drift vs `config.go`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`infra/environments/env.runtime.example` removes unused `ORIGIN`, `TIMEZONE`, `CURRENCY`, and `MONEY_UNIT`)
 - **Shard**: `23_infra_ci_root_config`
 - **File**: `infra/environments/env.runtime.example` (lines `6,10-12,59`)
 - **Category**: `Configuration Drift & Docs`
@@ -417,7 +417,7 @@
 
 ### 42. [LOW] Conformance loop drops trailing row without newline, `data-inventory.py` hardcodes 3-digit migrations, and `database-safety-test.sh` assumes `shasum`
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`scripts/implementation-plan-conformance.sh` processes trailing row even without final newline)
 - **Shard**: `24_scripts_all`
 - **File**: `scripts/implementation-plan-conformance.sh; scripts/data-inventory.py; scripts/database-safety-test.sh` (lines `implementation-plan-conformance.sh:43, 77; data-inventory.py:23; database-safety-test.sh:15`)
 - **Category**: `Portability & Conformance Edge Cases`

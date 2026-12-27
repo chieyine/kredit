@@ -14,7 +14,7 @@ Set up once:
 4. As root, run `bash scripts/install-backup-schedule.sh kredit-api:<release>` from the release directory. Later deployments refresh the job themselves.
 5. Run `systemctl start kredit-backup.service`, then check `journalctl -u kredit-backup.service` and the new object in R2.
 
-Each archive is encrypted on the server with [age](https://age-encryption.org) before it is written or uploaded, so the bucket token alone does not expose customer data. Archives ending in `.dump.gz` predate this and are not encrypted. The backup that each deployment writes to `/opt/kredit/backups` stays on the server and is not encrypted.
+Each archive is encrypted on the server with [age](https://age-encryption.org) before it is written or uploaded, so the bucket token alone does not expose customer data. Archives ending in `.dump.gz` predate this and are not encrypted. Local deployment backups written by `scripts/backup.sh` are encrypted to `.dump.age` (removing the plaintext `.dump`) whenever `BACKUP_AGE_RECIPIENT` is set; otherwise they remain unencrypted on the server disk.
 
 ## Prepare evidence and isolation
 

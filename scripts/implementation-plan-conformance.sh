@@ -40,7 +40,7 @@ if [[ "$first_line" != "$header" ]]; then
 fi
 
 seen_ids=""
-while IFS=$'\t' read -r id wave status product_owner engineering_owner compliance_owner operations_owner code_evidence test_evidence reviewed_at extra; do
+while IFS=$'\t' read -r id wave status product_owner engineering_owner compliance_owner operations_owner code_evidence test_evidence reviewed_at extra || [[ -n "${id:-}" ]]; do
   [[ "$id" == "workstream_id" || -z "$id" ]] && continue
   if [[ -n "${extra:-}" ]]; then
     fail "$id has more than ten columns"
