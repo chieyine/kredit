@@ -1,9 +1,23 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
 	import AuthGate from '$lib/components/AuthGate.svelte';
 	import { signOut } from '$lib/api/client';
-	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
+	import { awaitPersonalSalesEnabled, isPersonalSalesEnabled } from '$lib/capabilities.svelte';
+
 	let leaving = $state(false),
+		checking = $state(true),
 		error = $state('');
+
+	onMount(async () => {
+		const enabled = await awaitPersonalSalesEnabled();
+		if (!enabled) {
+			await goto('/workspace/today', { replaceState: true });
+			return;
+		}
+		checking = false;
+	});
+
 	async function leave() {
 		leaving = true;
 		try {
@@ -19,30 +33,29 @@
 <svelte:head><title>Welcome to Kredit</title></svelte:head>
 <AuthGate area="account">
 	<main class="shell account-entry">
-		<header>
-			<a class="wordmark" href="/" aria-label="Kredit home"><span>K</span><b>Kredit</b></a><button
-				disabled={leaving}
-				onclick={leave}>{leaving ? 'Signing out…' : 'Sign out'}</button
-			>
-		</header>
-		<section>
-			<p class="eyebrow">Your Kredit account</p>
-			<h1>Where would you like to go?</h1>
-			<p>
-				{isPersonalSalesEnabled()
-					? 'Your business workspace for trade, or the purchases you made for yourself.'
-					: 'Open your business workspace to track sales on credit and supplier balances.'}
-			</p>
-			<div class="entry-options">
-				<a href="/workspace/today"
-					><span class="eyebrow">Manufacturers · Distributors · Retailers</span>
-					<h2>Business workspace</h2>
-					<p>
-						Your customers, what you bought from suppliers, the terms you set and the payments against them. New here?
-						Add your business first.
-					</p>
-					<strong>Open workspace →</strong></a
-				>{#if isPersonalSalesEnabled()}<a href="/personal/purchases"
+		{#if checking && !isPersonalSalesEnabled()}
+			<p role="status">Opening your workspace…</p>
+		{:else}
+			<header>
+				<a class="wordmark" href="/" aria-label="Kredit home"><span>K</span><b>Kredit</b></a><button
+					disabled={leaving}
+					onclick={leave}>{leaving ? 'Signing out…' : 'Sign out'}</button
+				>
+			</header>
+			<section>
+				<p class="eyebrow">Your Kredit account</p>
+				<h1>Where would you like to go?</h1>
+				<p>Your business workspace for trade, or the purchases you made for yourself.</p>
+				<div class="entry-options">
+					<a href="/workspace/today"
+						><span class="eyebrow">Manufacturers · Distributors · Retailers</span>
+						<h2>Business workspace</h2>
+						<p>
+							Your customers, what you bought from suppliers, the terms you set and the payments against them. New here?
+							Add your business first.
+						</p>
+						<strong>Open workspace →</strong></a
+					><a href="/personal/purchases"
 						><span class="eyebrow">Individual consumers</span>
 						<h2>Personal purchases</h2>
 						<p>
@@ -50,14 +63,15 @@
 							setup needed.
 						</p>
 						<strong>View purchases →</strong></a
-					>{/if}
-			</div>
-			<p class="entry-note">
-				Been sent an invitation? Open the private link from your supplier or retailer. It takes you straight to that
-				trade.
-			</p>
-			{#if error}<p role="alert">{error}</p>{/if}
-		</section>
+					>
+				</div>
+				<p class="entry-note">
+					Been sent an invitation? Open the private link from your supplier or retailer. It takes you straight to that
+					trade.
+				</p>
+				{#if error}<p role="alert">{error}</p>{/if}
+			</section>
+		{/if}
 	</main>
 </AuthGate>
 
