@@ -130,9 +130,11 @@ func (s *Server) changeWebsiteContent(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, 503, "content_unavailable", "Website content could not be saved.")
 		return
 	}
-	if err := platformsettings.ValidateWebsitePageCopy(page, in.Copy); err != nil {
-		writeProblem(w, 422, "invalid_content", err.Error())
-		return
+	if in.Action != "restore" {
+		if err := platformsettings.ValidateWebsitePageCopy(page, in.Copy); err != nil {
+			writeProblem(w, 422, "invalid_content", err.Error())
+			return
+		}
 	}
 	key := platformsettings.WebsitePrefix + page
 	initial, _ := json.Marshal(platformsettings.WebsiteContent{Draft: in.Copy})

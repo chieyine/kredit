@@ -277,7 +277,11 @@ func (s *Server) createRepaymentCustomer(w http.ResponseWriter, r *http.Request)
 		writeProblem(w, 503, "registration_unconfirmed", "Registration needs reconciliation.")
 		return
 	}
-	defer func() { _ = completionTx.Rollback(context.Background()) }()
+	defer func() {
+		rollbackCtx, rollbackCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer rollbackCancel()
+		_ = completionTx.Rollback(rollbackCtx)
+	}()
 	if _, err = completionTx.Exec(completionCtx, `SELECT set_config('app.current_user_id',$1,true)`, user.ID); err != nil {
 		writeProblem(w, 503, "registration_unconfirmed", "Registration needs reconciliation.")
 		return

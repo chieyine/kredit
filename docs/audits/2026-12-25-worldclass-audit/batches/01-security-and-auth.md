@@ -787,7 +787,7 @@
 
 ### 79. [LOW] Context propagation, SessionFromToken TOCTOU, overwritten verified_at, and Nigerian phone normalization edge cases
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/auth/store.go` `NormalizePhone` now canonicalizes `00234...` and `+2340...` Nigerian formats to `+234...`; context threading through `auth.Service` deferred)
 - **Shard**: `09_internal_auth_access_tenancy`
 - **File**: `internal/auth/postgres.go` (lines `26-41,317,363-412,518,546,585,616`)
 - **Category**: `Correctness, Context Propagation & Phone Normalization`
@@ -997,7 +997,7 @@
 
 ### 100. [LOW] Orphaned identity uploads on attach failure, restore copy validation bug, unbounded rollback context, and misaligned receipt endpoint
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/web/website_content_handlers.go` skips `ValidateWebsitePageCopy` on `restore`; `internal/web/mono_handlers.go` bounds `completionTx.Rollback` with a 5s timeout)
 - **Shard**: `03_internal_web_handlers`
 - **File**: `internal/web/native_identity_documents.go` (lines `49-58`)
 - **Category**: `Reliability & API Correctness`

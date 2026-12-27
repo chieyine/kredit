@@ -592,6 +592,10 @@ func NormalizePhone(value string) string {
 	switch {
 	case digits == "":
 		return ""
+	case len(digits) == 15 && strings.HasPrefix(digits, "00"+nigeriaCallingCode):
+		return "+" + digits[2:]
+	case len(digits) == 14 && strings.HasPrefix(digits, nigeriaCallingCode+"0"):
+		return "+" + nigeriaCallingCode + digits[4:]
 	case len(digits) == 13 && strings.HasPrefix(digits, nigeriaCallingCode):
 		return "+" + digits
 	case len(digits) == 11 && strings.HasPrefix(digits, "0"):
