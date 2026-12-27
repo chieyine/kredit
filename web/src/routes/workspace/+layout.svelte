@@ -31,16 +31,14 @@ the workspace behind "Checking your account". Purchases watches its own address.
 <AuthGate area="business workspace">
 	<div class="workspace-shell">
 		<ConnectivityBanner />
-		{#key page.url.pathname}
-			<PortalNav
-				label="Your business"
-				homeHref={workspaceHref('/workspace/today', page.url)}
-				{links}
-				mobilePrimary={primary}
-				mobileMore={more}
-				onsignout={signOut}
-			/>
-		{/key}
+		<PortalNav
+			label="Your business"
+			homeHref={workspaceHref('/workspace/today', page.url)}
+			{links}
+			mobilePrimary={primary}
+			mobileMore={more}
+			onsignout={signOut}
+		/>
 		<div class="portal-content">
 			{#key page.url.pathname}<BankReturnNotice />{/key}{#key contentKey}{@render children()}{/key}
 		</div>

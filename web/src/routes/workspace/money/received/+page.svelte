@@ -11,6 +11,7 @@
 	import Skeleton from '$lib/components/Skeleton.svelte';
 	import PaymentReview from '$lib/components/PaymentReview.svelte';
 	import ConsumerPayments from '$lib/components/ConsumerPayments.svelte';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
 	type Payment = {
 		id: string;
 		payment_id: string;
@@ -390,7 +391,7 @@
 				</div>{/if}
 		</section>
 	{/if}
-	{#if organizationID}<ConsumerPayments {organizationID} />{/if}
+	{#if organizationID && isPersonalSalesEnabled()}<ConsumerPayments {organizationID} />{/if}
 </main>
 {#if review}<PaymentReview
 		amount={review.claim.amount_kobo}

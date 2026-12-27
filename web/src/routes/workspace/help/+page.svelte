@@ -154,39 +154,44 @@
 		</p>{/if}
 	<section class="card">
 		<h2>Send a message</h2>
-		{#if organizations.length > 1}<label
-				>Business<select
-					disabled={busy || loading}
-					bind:value={organizationID}
-					onchange={() => chooseWorkspace(organizationID)}
-					>{#each organizations as organization (organization.id)}<option value={organization.id}
-							>{organization.trading_name || organization.legal_name}</option
-						>{/each}</select
-				></label
-			>{/if}
-		<form onsubmit={send}>
-			<label
-				>What do you need help with?<textarea
-					disabled={busy || loading}
-					bind:value={message}
-					maxlength="2000"
-					rows="6"
-					placeholder="For example: My customer paid, but I cannot see the payment."
-					required
-				></textarea></label
-			><button class="primary" disabled={busy || loading || !organizationID || message.trim().length < 5}
-				>{busy ? 'Sending…' : 'Send to support'}</button
-			>
-		</form>
-		<p><small>Never send your password, verification code, bank PIN or full card number.</small></p>
+		{#if !loading && !organizationID}
+			<p>
+				Add your business first to message support from here, or email <a href="mailto:hello@kredit.ng"
+					>hello@kredit.ng</a
+				>.
+			</p>
+		{:else}
+			{#if organizations.length > 1}<label
+					>Business<select
+						disabled={busy || loading}
+						bind:value={organizationID}
+						onchange={() => chooseWorkspace(organizationID)}
+						>{#each organizations as organization (organization.id)}<option value={organization.id}
+								>{organization.trading_name || organization.legal_name}</option
+							>{/each}</select
+					></label
+				>{/if}
+			<form onsubmit={send}>
+				<label
+					>What do you need help with?<textarea
+						disabled={busy || loading}
+						bind:value={message}
+						maxlength="2000"
+						rows="6"
+						placeholder="For example: My customer paid, but I cannot see the payment."
+						required
+					></textarea></label
+				><button class="primary" disabled={busy || loading || !organizationID || message.trim().length < 5}
+					>{busy ? 'Sending…' : 'Send to support'}</button
+				>
+			</form>
+			<p><small>Never send your password, verification code, bank PIN or full card number.</small></p>
+		{/if}
 	</section>
-	<section class="card">
-		<h2>Your help requests</h2>
-		{#if loading}<p role="status">Opening your help requests…</p>{:else if error}<p>
-				Your help requests have not been verified. Try again above.
-			</p>{:else if !organizationID}<p>
-				Create a business account to send and track help requests, or use the complaint link below.
-			</p>{:else if cases.length}<div class="cases">
+	{#if cases.length}
+		<section class="card">
+			<h2>Open help requests</h2>
+			<div class="cases">
 				{#each cases as item (item.id)}<article>
 						<strong>Help number {shortReference(item.id)}</strong><span>{productLabel(item.state)}</span><small
 							>Sent {readableDate(item.created_at)}</small
@@ -196,9 +201,9 @@
 								>My problem is solved</button
 							>{/if}
 					</article>{/each}
-			</div>{:else}<p>You have not asked for help yet.</p>{/if}
-	</section>
-	<p><a href="/legal/complaints">Make a formal complaint →</a></p>
+			</div>
+		</section>
+	{/if}
 </main>
 
 <style>

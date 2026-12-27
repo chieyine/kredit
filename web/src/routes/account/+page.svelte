@@ -3,7 +3,7 @@
 	const groups = [
 		{
 			title: 'Your account',
-			description: 'These settings apply to you whether you buy, sell or use Kredit for personal purchases.',
+			description: 'These settings apply to your Kredit sign-in, security, and alerts.',
 			links: [
 				['Security', '/account/security', 'Manage extra sign-in checks, recovery codes and signed-in devices.'],
 				['Notifications', '/account/notifications', 'Choose your channels and quiet hours.'],

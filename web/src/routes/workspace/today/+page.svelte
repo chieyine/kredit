@@ -394,7 +394,7 @@
 					<span><small>Due now or within 7 days</small><strong>{dueThisWeek ?? 'Not confirmed'}</strong></span>
 				</div>
 			{:else}<strong class="balance">Not confirmed</strong>
-				<p>Checking business and personal sales before showing your total.</p>{/if}
+				<p>Checking your sales before showing your total.</p>{/if}
 		</section>
 		{#if totalOwed === null}<ResourceNotice resource={summary} label="Balance" retry={loadRequests} />{/if}
 

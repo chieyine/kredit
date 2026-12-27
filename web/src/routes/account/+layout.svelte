@@ -1,18 +1,25 @@
 <script lang="ts">
-	import { page } from '$app/state';
 	import AuthGate from '$lib/components/AuthGate.svelte';
 	import PortalNav from '$lib/components/PortalNav.svelte';
 	import { signOut } from '$lib/api/client';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
+	import { workspacePrimary, workspaceMore } from '$lib/workspace-navigation';
 	let { children } = $props();
-	const links: [string, string][] = [
+	const links = $derived([
 		['Account settings', '/account'],
 		['Business workspace', '/workspace/today'],
-		['Personal purchases', '/personal/purchases']
-	];
+		...(isPersonalSalesEnabled() ? [['Personal purchases', '/personal/purchases']] : [])
+	] as [string, string][]);
 </script>
 
-{#key page.url.pathname}
-	<AuthGate area="account settings"
-		><PortalNav label="Your account" homeHref="/start" {links} onsignout={signOut} />{@render children()}</AuthGate
-	>
-{/key}
+<AuthGate area="account settings">
+	<PortalNav
+		label="Your account"
+		homeHref="/workspace/today"
+		{links}
+		mobilePrimary={workspacePrimary}
+		mobileMore={workspaceMore}
+		onsignout={signOut}
+	/>
+	{@render children()}
+</AuthGate>

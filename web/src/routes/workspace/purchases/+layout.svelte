@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { checkedJSON, LatestRequest, publicError, record, RequestError, rows, text } from '$lib/api/reliable';
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
 	let { children } = $props();
 	type Business = { id: string; workspaceID: string; name: string };
 	let businesses = $state<Business[]>([]),
@@ -150,7 +151,9 @@
 					instead of creating it again.
 				</p>
 				<a href={workspaceHref('/workspace/today', page.url)}>Back to your workspace →</a>
-				<p>Buying for yourself? <a href="/personal/purchases">Open personal purchases</a>.</p>
+				{#if isPersonalSalesEnabled()}<p>
+						Buying for yourself? <a href="/personal/purchases">Open personal purchases</a>.
+					</p>{/if}
 			</section>{/if}
 	</div>
 	{#if !error && current}{#key page.url.pathname + page.url.search}{@render children()}{/key}{/if}

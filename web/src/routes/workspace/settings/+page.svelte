@@ -1,6 +1,7 @@
 <script lang="ts">
 	import WorkspaceHub from '$lib/components/WorkspaceHub.svelte';
-	const groups = [
+	import { isPersonalSalesEnabled } from '$lib/capabilities.svelte';
+	const groups = $derived([
 		{
 			title: 'Your business',
 			description: 'Your business details and payment settings.',
@@ -11,11 +12,15 @@
 				['Default sale terms', '/workspace/settings/credit-policy', 'Your usual payment date and grace period.'],
 				['Existing customer limits', '/workspace/sales/limits', 'View earlier credit limits and finish their sales.'],
 				['Purchasing setup', '/workspace/purchases', 'Identity checks and bank setup for buying from suppliers.'],
-				[
-					'Personal sales',
-					'/workspace/sales/consumers',
-					'Connect your receiving account and review individual purchases.'
-				]
+				...(isPersonalSalesEnabled()
+					? [
+							[
+								'Personal sales',
+								'/workspace/sales/consumers',
+								'Connect your receiving account and review individual purchases.'
+							] as [string, string, string]
+						]
+					: [])
 			]
 		},
 		{
@@ -23,7 +28,7 @@
 			description: 'Your sign-in, your phone number and the messages we send you.',
 			links: [['My account', '/account', 'Sign-in, security, messages and privacy.']]
 		}
-	] as { title: string; description: string; links: [string, string, string][] }[];
+	] as { title: string; description: string; links: [string, string, string][] }[]);
 </script>
 
 <WorkspaceHub title="Settings" description="" eyebrow="" {groups} />
