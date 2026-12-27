@@ -447,7 +447,7 @@
 
 ### 45. [LOW] AutoActivateMatured reads platform_settings directly instead of system_acceptance_settings() and leaves dead evidence helper
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (verified `internal/credit/postgres_persistence.go:162` already reads `enabled` and `hours` from `app.system_acceptance_settings()` and documents DB-time evaluation)
 - **Shard**: `07_internal_money_core`
 - **File**: `internal/credit/postgres_persistence.go` (lines `183-195`)
 - **Category**: `Least Privilege & Code Hygiene`
@@ -537,7 +537,7 @@
 
 ### 54. [LOW] TradeLines Store timezone mismatch, CancelDrawdown delegate gap, and missing input/state guards
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`internal/tradelines/store.go` now parses `DueDate` in `lagosLocation()` and refuses `SetMandateState` on `CLOSED`/`EXPIRED` lines; delegate check and exposure bound follow-up noted)
 - **Shard**: `08_internal_money_workflows`
 - **File**: `internal/tradelines/store.go` (lines `250-295, 409-415, 610-618, 682-708, 798-810`)
 - **Category**: `financial_integrity`

@@ -404,7 +404,7 @@ func (s *Store) ReserveDrawdown(input CreateDrawdownInput) (Drawdown, Reservatio
 	if strings.TrimSpace(input.DueDate) == "" {
 		input.DueDate = s.now().In(lagosLocation()).AddDate(0, 1, 0).Format("2006-01-02")
 	}
-	due, err := time.Parse("2006-01-02", input.DueDate)
+	due, err := time.ParseInLocation("2006-01-02", input.DueDate, lagosLocation())
 	if err != nil {
 		return Drawdown{}, Reservation{}, TradeLine{}, errors.New("due date must use YYYY-MM-DD")
 	}
@@ -743,6 +743,9 @@ func (s *Store) SetMandateState(lineID string, mandateID string, active bool) (T
 	line := s.lines[lineID]
 	if line == nil {
 		return TradeLine{}, errors.New("trade line not found")
+	}
+	if line.State == LineClosed || line.State == LineExpired {
+		return TradeLine{}, errors.New("closed or expired line cannot change mandate state")
 	}
 	if strings.TrimSpace(mandateID) == "" {
 		return TradeLine{}, errors.New("bank permission reference is required")

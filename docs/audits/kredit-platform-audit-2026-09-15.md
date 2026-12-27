@@ -264,17 +264,17 @@ SECURITY_STRICT=1 OPENAPI_LINT_STRICT=1 bash scripts/security.sh
 ```sh
 docker compose up -d postgres
 
-export DATABASE_URL='postgres://kredit:kredit@127.0.0.1:5432/kredit?sslmode=disable'
+export DATABASE_URL='postgres://kredit:<PASSWORD>@127.0.0.1:5432/kredit?sslmode=disable'
 export DATABASE_DIRECT_URL="$DATABASE_URL"
-export APP_DATABASE_URL='postgres://kredit_app_login:kredit-app-development-only@127.0.0.1:5432/kredit?sslmode=disable'
-export RIVER_DATABASE_URL='postgres://kredit_worker_login:kredit-worker-development-only@127.0.0.1:5432/kredit?sslmode=disable'
+export APP_DATABASE_URL='postgres://kredit_app_login:<APP_PASSWORD>@127.0.0.1:5432/kredit?sslmode=disable'
+export RIVER_DATABASE_URL='postgres://kredit_worker_login:<WORKER_PASSWORD>@127.0.0.1:5432/kredit?sslmode=disable'
 
 go run ./cmd/migrate
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f infra/postgres/roles.sql
 psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 \
-  -v app_login_password=kredit-app-development-only \
-  -v worker_login_password=kredit-worker-development-only \
-  -v backup_login_password=kredit-backup-development-only \
+  -v app_login_password=<APP_PASSWORD> \
+  -v worker_login_password=<WORKER_PASSWORD> \
+  -v backup_login_password=<BACKUP_PASSWORD> \
   -v demote_owner=false \
   -f infra/postgres/development-logins.sql
 

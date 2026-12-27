@@ -777,7 +777,7 @@
 
 ### 78. [LOW] Literal development database passwords in historical audit markdown
 
-- [ ] **Status**: pending fix
+- [x] **Status**: fixed (replaced literal development passwords in `docs/audits/kredit-platform-audit-2026-09-15.md` with `<PASSWORD>`/`<APP_PASSWORD>`/`<WORKER_PASSWORD>`/`<BACKUP_PASSWORD>` placeholders)
 - **Shard**: `26_docs_historical_audits`
 - **File**: `docs/audits/kredit-platform-audit-2026-09-15.md` (lines `267-270`)
 - **Category**: `Docs & Credential Hygiene`
@@ -1057,7 +1057,7 @@
 
 ### 106. [LOW] MutationIntent initialized with static scope strings instead of account.userID
 
-- [ ] **Status**: pending fix
+- [x] **Status**: mitigated / no change needed (`web/src/lib/api/reliable.ts:237-258` `clearPrivateBrowserData()` deletes all `kredit.*` keys from `sessionStorage` and `localStorage` on sign-out, including `kredit.intent.v1:*`, preventing cross-user leakage on shared tabs)
 - **Shard**: `20_web_routes_workspace_2`
 - **File**: `web/src/routes/workspace/sales/[id]/deliveries/+page.svelte` (lines `147, 178, 202`)
 - **Category**: `Security & Auth / Reliability`
