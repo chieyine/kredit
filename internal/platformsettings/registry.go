@@ -161,7 +161,7 @@ func init() {
 				if adapter == "" {
 					adapter = "connector"
 					if channel == "email" {
-						adapter = "sendly"
+						adapter = "brevo"
 					}
 					if channel == "sms" {
 						adapter = "mesaj"
@@ -176,7 +176,7 @@ func init() {
 				if adapter == "connector" {
 					return nil
 				}
-				if (adapter != "sendly" || channel != "email") && (adapter != "mesaj" || channel != "sms") {
+				if (adapter != "brevo" && adapter != "sendly" || channel != "email") && (adapter != "mesaj" || channel != "sms") {
 					return errors.New("select an installed adapter for this channel")
 				}
 				if channel == "sms" {
@@ -186,8 +186,14 @@ func init() {
 					return nil
 				}
 				sender, err := mail.ParseAddress(config.From)
-				if config.Endpoint != "https://api.sendlyai.com/v1/messages" || !strings.HasPrefix(config.Token, "sk_live_") || len(config.WebhookSecret) < 32 || err != nil || !strings.HasSuffix(strings.ToLower(sender.Address), "@kredit.ng") {
-					return errors.New("email requires Sendly's endpoint, a live API key, its webhook secret, and a kredit.ng sender")
+				if adapter == "sendly" {
+					if config.Endpoint != "https://api.sendlyai.com/v1/messages" || !strings.HasPrefix(config.Token, "sk_live_") || len(config.WebhookSecret) < 32 || err != nil || !strings.HasSuffix(strings.ToLower(sender.Address), "@kredit.ng") {
+						return errors.New("email requires Sendly's endpoint, a live API key, its webhook secret, and a kredit.ng sender")
+					}
+					return nil
+				}
+				if config.Endpoint != "https://api.brevo.com/v3/smtp/email" || !strings.HasPrefix(config.Token, "xkeysib-") || len(config.WebhookSecret) < 32 || err != nil || !strings.HasSuffix(strings.ToLower(sender.Address), "@kredit.ng") {
+					return errors.New("email requires Brevo's endpoint, an API key starting with xkeysib-, a webhook secret, and a kredit.ng sender")
 				}
 				return nil
 			},

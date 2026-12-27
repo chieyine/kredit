@@ -13,6 +13,11 @@ func NewAdapter(channel string, config platformsettings.NotificationConnector) (
 		adapter = DefaultAdapter(channel)
 	}
 	switch adapter {
+	case "brevo":
+		if channel != ChannelEmail {
+			return nil, errors.New("brevo adapter requires email")
+		}
+		return NewBrevoProvider(config.Endpoint, config.Token, config.From)
 	case "sendly":
 		if channel != ChannelEmail {
 			return nil, errors.New("sendly adapter requires email")
@@ -37,7 +42,7 @@ func NewAdapter(channel string, config platformsettings.NotificationConnector) (
 func DefaultAdapter(channel string) string {
 	switch channel {
 	case ChannelEmail:
-		return "sendly"
+		return "brevo"
 	case ChannelSMS:
 		return "mesaj"
 	default:

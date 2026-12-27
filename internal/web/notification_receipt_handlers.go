@@ -3,12 +3,14 @@ package web
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"kredit/internal/notifications"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -71,6 +73,27 @@ func (s *Server) notificationDeliveryReceipt(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
+		writeJSON(w, 200, map[string]any{"status": "accepted"})
+		return
+	}
+	if channel == notifications.ChannelEmail && adapter == "brevo" {
+		provided := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if provided == r.Header.Get("Authorization") {
+			provided = r.Header.Get("X-Webhook-Secret")
+		}
+		if sendlySecret == "" || subtle.ConstantTimeCompare([]byte(provided), []byte(sendlySecret)) != 1 {
+			writeProblem(w, 401, "invalid_signature", "Brevo authentication failed")
+			return
+		}
+		var envelope struct {
+			Event     string `json:"event"`
+			Email     string `json:"email"`
+			MessageID string `json:"message-id"`
+		}
+		if json.Unmarshal(body, &envelope) != nil || envelope.Event == "" || envelope.Email == "" || envelope.MessageID == "" {
+			writeProblem(w, 400, "invalid_request", "Invalid Brevo event")
+			return
+		}
 		writeJSON(w, 200, map[string]any{"status": "accepted"})
 		return
 	}

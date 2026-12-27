@@ -21,7 +21,7 @@ func (s *Server) providerWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	connections := []map[string]string{}
-	for _, cfg := range []struct{ channel, name, endpoint, token, adapter string }{{"email", "Sendly", s.config.NotificationEmailEndpoint, s.config.NotificationEmailToken, s.config.NotificationEmailAdapter}, {"sms", "Mesaj", s.config.NotificationSMSEndpoint, s.config.NotificationSMSToken, s.config.NotificationSMSAdapter}, {"whatsapp", "WhatsApp Cloud API", s.config.NotificationWhatsAppEndpoint, s.config.NotificationWhatsAppToken, s.config.NotificationWhatsAppAdapter}} {
+	for _, cfg := range []struct{ channel, name, endpoint, token, adapter string }{{"email", "Brevo", s.config.NotificationEmailEndpoint, s.config.NotificationEmailToken, s.config.NotificationEmailAdapter}, {"sms", "Mesaj", s.config.NotificationSMSEndpoint, s.config.NotificationSMSToken, s.config.NotificationSMSAdapter}, {"whatsapp", "WhatsApp Cloud API", s.config.NotificationWhatsAppEndpoint, s.config.NotificationWhatsAppToken, s.config.NotificationWhatsAppAdapter}} {
 		state := "not_configured"
 		adapter := cfg.adapter
 		if adapter == "" {

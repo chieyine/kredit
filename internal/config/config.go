@@ -206,7 +206,7 @@ func loadEnvironment(validate func(Config) error) (Config, error) {
 		PilotAllowedProviderAccounts:       envOr("PILOT_ALLOWED_PROVIDER_ACCOUNTS", ""),
 		PilotAllowedIndustries:             envOr("PILOT_ALLOWED_INDUSTRIES", ""),
 		NotificationEmailFrom:              os.Getenv("NOTIFICATION_EMAIL_FROM"),
-		NotificationEmailWebhookSecret:     os.Getenv("SENDLY_WEBHOOK_SECRET"),
+		NotificationEmailWebhookSecret:     envOr("BREVO_WEBHOOK_SECRET", os.Getenv("SENDLY_WEBHOOK_SECRET")),
 		NotificationEmailAdapter:           envOr("NOTIFICATION_EMAIL_ADAPTER", ""),
 		NotificationEmailEndpoint:          envOr("NOTIFICATION_EMAIL_ENDPOINT", ""),
 		NotificationEmailToken:             envOr("NOTIFICATION_EMAIL_TOKEN", ""),
@@ -565,8 +565,8 @@ func (c Config) Validate() error {
 			}
 		}
 
-		for _, selection := range []struct{ channel, adapter, native string }{{"email", c.NotificationEmailAdapter, "sendly"}, {"sms", c.NotificationSMSAdapter, "mesaj"}, {"whatsapp", c.NotificationWhatsAppAdapter, "connector"}} {
-			if selection.adapter != "" && selection.adapter != selection.native && selection.adapter != "connector" {
+		for _, selection := range []struct{ channel, adapter, native string }{{"email", c.NotificationEmailAdapter, "brevo"}, {"sms", c.NotificationSMSAdapter, "mesaj"}, {"whatsapp", c.NotificationWhatsAppAdapter, "connector"}} {
+			if selection.adapter != "" && selection.adapter != selection.native && selection.adapter != "connector" && !(selection.channel == "email" && selection.adapter == "sendly") {
 				return fmt.Errorf("unsupported %s notification adapter", selection.channel)
 			}
 		}
@@ -602,14 +602,24 @@ func (c Config) Validate() error {
 		}
 
 		if c.NotificationEmailEndpoint != "" && c.NotificationEmailAdapter != "connector" {
-			if c.NotificationEmailEndpoint != "https://api.sendlyai.com/v1/messages" || !strings.HasPrefix(c.NotificationEmailToken, "sk_live_") {
-				return errors.New("production email requires the Sendly /v1/messages endpoint and a live API key")
+			emailAdapter := c.NotificationEmailAdapter
+			if emailAdapter == "" {
+				emailAdapter = "brevo"
+			}
+			if emailAdapter == "sendly" {
+				if c.NotificationEmailEndpoint != "https://api.sendlyai.com/v1/messages" || !strings.HasPrefix(c.NotificationEmailToken, "sk_live_") {
+					return errors.New("production email requires the Sendly /v1/messages endpoint and a live API key")
+				}
+			} else {
+				if c.NotificationEmailEndpoint != "https://api.brevo.com/v3/smtp/email" || !strings.HasPrefix(c.NotificationEmailToken, "xkeysib-") {
+					return errors.New("production email requires the Brevo /v3/smtp/email endpoint and an API key starting with xkeysib-")
+				}
 			}
 			sender, err := mail.ParseAddress(c.NotificationEmailFrom)
 			if err != nil || !strings.HasSuffix(strings.ToLower(sender.Address), "@kredit.ng") {
 				return errors.New("NOTIFICATION_EMAIL_FROM must use the verified kredit.ng domain")
 			}
-			if err := validateSecret("SENDLY_WEBHOOK_SECRET", c.NotificationEmailWebhookSecret); err != nil {
+			if err := validateSecret("BREVO_WEBHOOK_SECRET", c.NotificationEmailWebhookSecret); err != nil {
 				return err
 			}
 		}

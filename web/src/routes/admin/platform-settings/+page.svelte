@@ -496,8 +496,8 @@
 								<label for="connector-adapter">Provider adapter</label>
 								<select id="connector-adapter" bind:value={connectorAdapter} disabled={busy}>
 									<option value="">Default for this channel</option>
-									{#if editingSetting.key === 'integrations.notifications.email'}<option value="sendly">Sendly</option
-										>{/if}
+									{#if editingSetting.key === 'integrations.notifications.email'}<option value="brevo">Brevo</option
+										><option value="sendly">Sendly</option>{/if}
 									{#if editingSetting.key === 'integrations.notifications.sms'}<option value="mesaj">Mesaj</option>{/if}
 									{#if editingSetting.key === 'integrations.notifications.whatsapp'}<option value="meta"
 											>Meta WhatsApp Cloud API</option
@@ -562,10 +562,17 @@
 										connection applies to new messages; existing messages retain their original provider.
 									</p>
 								{:else if editingSetting.key === 'integrations.notifications.email'}
-									<p>
-										Use https://api.sendlyai.com/v1/messages and a live Sendly API key. Verify your kredit.ng sending
-										domain in Sendly first.
-									</p>
+									{#if connectorAdapter === 'sendly'}
+										<p>
+											Use https://api.sendlyai.com/v1/messages and a live Sendly API key. Verify your kredit.ng sending
+											domain in Sendly first.
+										</p>
+									{:else}
+										<p>
+											Use https://api.brevo.com/v3/smtp/email and a Brevo API key starting with xkeysib-. Verify your
+											kredit.ng sending domain in Brevo first.
+										</p>
+									{/if}
 									<label for="connector-from">Sender email</label>
 									<input
 										id="connector-from"
@@ -575,7 +582,11 @@
 										required
 										disabled={busy}
 									/>
-									<label for="connector-webhook-secret">Sendly webhook signing secret</label>
+									<label for="connector-webhook-secret"
+										>{connectorAdapter === 'sendly'
+											? 'Sendly webhook signing secret'
+											: 'Brevo webhook bearer token'}</label
+									>
 									<input
 										id="connector-webhook-secret"
 										type="password"
