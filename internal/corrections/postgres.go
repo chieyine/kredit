@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -58,7 +59,7 @@ func (s *PostgresStore) StartReview(id, reviewerID string) (Request, error) {
 	if err := access.LockPlatformAuthority(ctx, tx, reviewerID, access.PermissionReviewCompliance); err != nil {
 		return Request{}, err
 	}
-	row := tx.QueryRow(ctx, `UPDATE app.correction_requests SET state='UNDER_REVIEW',updated_at=now() WHERE id=$1::uuid AND state='OPEN' AND requested_by<>$2::uuid RETURNING id::text,organization_id::text,subject_type,subject_id::text,COALESCE(source_event_id,''),requested_by::text,reason,evidence,state,created_at,updated_at`, id, reviewerID)
+	row := tx.QueryRow(ctx, `UPDATE app.correction_requests SET state='UNDER_REVIEW',updated_at=now() WHERE id=$1::uuid AND state='OPEN' AND (requested_by<>$2::uuid OR (app.current_governance_mode()='solo_owner' AND app.is_platform_owner($2::uuid))) RETURNING id::text,organization_id::text,subject_type,subject_id::text,COALESCE(source_event_id,''),requested_by::text,reason,evidence,state,created_at,updated_at`, id, reviewerID)
 	request, err := scanRequest(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Request{}, errors.New("correction request cannot enter review")
@@ -100,7 +101,13 @@ func (s *PostgresStore) Decide(id, reviewerID, outcome, reason string) (Request,
 		return Request{}, Decision{}, errors.New("correction request is already decided")
 	}
 	if request.RequestedBy == reviewerID {
-		return Request{}, Decision{}, errors.New("correction requester cannot approve or reject their own request")
+		var isSoloOwner bool
+		if err := tx.QueryRow(ctx, `SELECT (app.current_governance_mode()='solo_owner' AND app.is_platform_owner($1::uuid))`, reviewerID).Scan(&isSoloOwner); err != nil {
+			return Request{}, Decision{}, fmt.Errorf("verify solo-owner governance mode: %w", err)
+		}
+		if !isSoloOwner {
+			return Request{}, Decision{}, errors.New("correction requester cannot approve or reject their own request")
+		}
 	}
 	if _, err := tx.Exec(ctx, `UPDATE app.correction_requests SET state=$2,updated_at=now() WHERE id=$1::uuid`, id, outcome); err != nil {
 		return Request{}, Decision{}, err
