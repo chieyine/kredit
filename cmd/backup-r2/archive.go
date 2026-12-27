@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"filippo.io/age"
@@ -47,6 +48,9 @@ func openBackupRoot(directory string) (*os.Root, error) {
 	}
 	if !before.IsDir() || before.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("backup directory must be a real, owner-only directory (0700)")
+	}
+	if stat, ok := before.Sys().(*syscall.Stat_t); ok && stat.Uid != uint32(os.Geteuid()) {
+		return nil, errors.New("backup directory must be owned by the current user")
 	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {

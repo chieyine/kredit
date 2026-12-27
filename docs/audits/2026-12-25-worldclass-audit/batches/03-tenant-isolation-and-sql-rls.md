@@ -611,7 +611,7 @@ And `guard_collection_notice()` is defined without `SECURITY DEFINER`.
 
 ### 54. [LOW] backup-r2 lacks root UID ownership check on backup dir, self-validated backupEvidence SQL, and explicit AWS config
 
-- [ ] **Status**: pending fix
+- [x] **Status**: partially fixed (`cmd/backup-r2/archive.go` `openBackupRoot` now verifies `stat.Uid == uint32(os.Geteuid())`; remaining `aws.Config`/env-example polish low priority)
 - **Shard**: `01_cmd_all`
 - **File**: `cmd/backup-r2/archive.go` (lines `38-60, 212-214`)
 - **Category**: `Security Hardening / Defense in Depth`
